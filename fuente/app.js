@@ -63,8 +63,9 @@ function estadoInicial(seed = SEED) {
     fuente: seed.fuente,
     mps: seed.mps.map((m) => ({ ...m, alias: [...m.alias] })),
     compras: [],
-    bases: seed.bases.map((b) => ({ ...JSON.parse(JSON.stringify(b)), activa: true, creadaEn: new Date().toISOString() })),
-    helados: [], producciones: [], ajustes: [], ventas: [], cierres: [], precios: [],
+    bases: seed.bases.map((b) => ({ ...JSON.parse(JSON.stringify(b)), activa: b.activa !== false, creadaEn: b.creadaEn || new Date().toISOString() })),
+    helados: (seed.helados || []).map((h) => JSON.parse(JSON.stringify(h))),
+    producciones: [], ajustes: [], ventas: [], cierres: [], precios: [],
     config: { ultimoRespaldo: null },
   };
 }
@@ -394,7 +395,7 @@ V['base-ver'] = (st) => {
       <p class="mut">${esc(b.uso || '')}</p>
       <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Ingrediente</th><th class="n">Cantidad</th></tr></thead><tbody>
       ${b.ingredientes.map((i) => `<tr><td>${esc(mpNombre(i.mp))}${i.nombreOriginal && i.nombreOriginal !== mpNombre(i.mp) ? `<small class="mut"> (en receta: ${esc(i.nombreOriginal)})</small>` : ''}${!i.sumaTotal ? '<small class="mut"> · no suma al total</small>' : ''}${i.nota ? `<small class="mut"> · ${esc(i.nota)}</small>` : ''}</td><td class="n">${fNum(i.cant, i.cant % 1 ? 1 : 0)} ${esc(i.unidad)}</td></tr>`).join('')}
-      </tbody><tfoot><tr><td>Suma</td><td class="n">${fG(tot)}</td></tr><tr><td>Rendimiento declarado</td><td class="n">${b.rendimiento ? fG(b.rendimiento) : '<span class="warn-t">sin dato</span>'}</td></tr></tfoot></table></div>
+      </tbody><tfoot><tr><td>Suma</td><td class="n">${fNum(tot)} g</td></tr><tr><td>Rendimiento declarado</td><td class="n">${b.rendimiento ? fNum(b.rendimiento) + ' g' : '<span class="warn-t">sin dato</span>'}</td></tr></tfoot></table></div>
       ${b.rendimiento && b.rendimiento !== tot ? `<p class="note warn">Diferencia de ${fG(b.rendimiento - tot)} entre lo declarado y la suma. Se conservan ambos valores como histórico.</p>` : ''}
       ${(b.pendientes || []).length ? `<p class="note crit">${b.pendientes.map(esc).join('<br>')}</p>` : ''}
       ${(b.extrasSugeridos || []).length ? `<p class="note">Va al helado terminado, no a la base: ${b.extrasSugeridos.map((x) => esc(mpNombre(x.mp)) + ' ' + x.cant + ' ' + x.unidad).join(', ')}.</p>` : ''}
@@ -956,6 +957,48 @@ V.mermas = (st) => {
     : '<div class="empty"><p>Todavía no hay helados con la base vinculada. La merma se calcula cuando al producir el helado marcás qué base del día 1 usaste.</p></div>' };
 };
 
+
+/* ----- Actualizar recetas desde archivo (versiones nuevas; nunca borra) ----- */
+function aplicarRecetas(d) {
+  const res = { mps: 0, bases: [], helados: [] };
+  for (const m of d.mps || []) {
+    if (mpPor(m.id) || S.mps.some((x) => norm(x.nombre) === norm(m.nombre))) continue;
+    S.mps.push({ alias: [], controlStock: true, minimo: 0, unificado: false, nota: '', ...m }); res.mps++;
+  }
+  for (const b of d.bases || []) {
+    if (baseVersion(b.id, b.version)) continue;
+    const act = baseActiva(b.id);
+    if (act && act.version > b.version) { S.bases.push({ ...b, activa: false }); continue; }
+    S.bases.forEach((x) => { if (x.id === b.id) x.activa = false; });
+    S.bases.push({ ...JSON.parse(JSON.stringify(b)), activa: true, creadaEn: b.creadaEn || new Date().toISOString() });
+    res.bases.push(`${b.id} v${b.version}`);
+  }
+  for (const h of d.helados || []) {
+    const ex = S.helados.find((x) => x.id === h.id) || heladoPorNombre(h.nombre);
+    if (!ex) { S.helados.push({ activa: true, version: 1, creado: new Date().toISOString(), ...JSON.parse(JSON.stringify(h)) }); res.helados.push(h.nombre + ' (nuevo)'); continue; }
+    const igual = ex.base === h.base && JSON.stringify(ex.extras) === JSON.stringify(h.extras || []);
+    if (igual) continue;
+    ex.historial = [...(ex.historial || []), { ...JSON.parse(JSON.stringify(ex)), historial: undefined, hasta: new Date().toISOString() }];
+    Object.assign(ex, { base: h.base, extras: h.extras || [], nota: h.nota ?? ex.nota, origen: h.origen, version: (ex.version || 1) + 1, activa: true });
+    if (h.pesos) ex.pesos = { ...ex.pesos, ...h.pesos };
+    res.helados.push(h.nombre);
+  }
+  return res;
+}
+function importarRecetas(f) {
+  if (!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    let d; try { d = JSON.parse(r.result); } catch (e) { toast('El archivo no es válido', 'err'); return; }
+    if (!d || (!Array.isArray(d.bases) && !Array.isArray(d.helados))) { toast('No es un archivo de recetas de esta app', 'err'); return; }
+    const res = aplicarRecetas(d); guardar();
+    const partes = [res.bases.length ? 'bases: ' + res.bases.join(', ') : '', res.helados.length ? 'helados: ' + res.helados.join(', ') : '', res.mps ? res.mps + ' materias primas nuevas' : ''].filter(Boolean);
+    toast(partes.length ? 'Actualizado. ' + partes.join(' · ') : 'No había nada nuevo en el archivo', partes.length ? 'ok' : '');
+    render();
+  };
+  r.readAsText(f);
+}
+
 /* ----- Respaldo ----- */
 function descargar(nombre, contenido, tipo) {
   const blob = new Blob([contenido], { type: tipo });
@@ -985,6 +1028,9 @@ V.respaldo = () => {
     <button class="btn primary wide" id="r-json">Bajar copia completa (.json)</button>
     <button class="btn ghost wide" id="r-xls">Bajar planilla Excel</button>
     <button class="btn ghost wide" id="r-copy">Copiar copia completa al portapapeles</button>
+    <h2 class="sec">Actualizar recetas</h2>
+    <p class="hint">Para un archivo <b>recetas-….json</b> con versiones nuevas de bases o fórmulas de helado. Suma lo nuevo y deja lo anterior como histórico. No toca stock, compras ni ventas.</p>
+    <div class="form"><label for="r-rec">Archivo de recetas</label><input type="file" id="r-rec" accept=".json,application/json"></div>
     <h2 class="sec">Recuperar o pasar a otro equipo</h2>
     <p class="hint">Elegí un archivo .json bajado de esta app. Reemplaza todos los datos de este dispositivo.</p>
     <div class="form"><label for="r-file">Archivo de respaldo</label><input type="file" id="r-file" accept=".json,application/json"></div>
@@ -996,6 +1042,7 @@ V.respaldo = () => {
       $('#r-json').onclick = () => { descargar(nombre('json'), JSON.stringify({ ...S, historial: HIST || undefined }), 'application/json'); marcar(); toast('Copia bajada. Guardala en Drive o en la PC.', 'ok'); setTimeout(render, 400); };
       $('#r-xls').onclick = () => { descargar(nombre('xls'), xmlExcel(), 'application/vnd.ms-excel'); toast('Planilla bajada', 'ok'); };
       $('#r-copy').onclick = async () => { try { await navigator.clipboard.writeText(JSON.stringify({ ...S, historial: HIST || undefined })); marcar(); toast('Copiado. Pegalo en un archivo o en un mail a vos mismo.', 'ok'); render(); } catch (e) { toast('Este navegador no deja copiar. Usá "Bajar copia completa".', 'err'); } };
+      $('#r-rec').onchange = (e) => importarRecetas(e.target.files[0]);
       $('#r-file').onchange = (e) => {
         const f = e.target.files[0]; if (!f) return;
         const r = new FileReader();
