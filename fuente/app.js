@@ -183,6 +183,7 @@ V.inicio = () => {
       <button class="li" data-go="precios"><span>Precios de venta</span><span class="mut">${(() => { const p = precioVigente('pote', hoy()); return p ? 'Pote ' + fPesos(p.precio) : 'sin cargar'; })()}</span></button>
       <button class="li" data-go="hist-ventas"><span>Historial de ventas 2021-2026</span><span class="mut">${HIST ? fNum(HIST.filas.length) + ' registros' : 'sin importar'}</span></button>
       <button class="li" data-go="mermas"><span>Mermas</span><span class="mut">por sabor y por mes</span></button>
+      <button class="li" data-go="huevos"><span>Pesaje de huevos</span><span class="mut">huevo ${fNum(promHuevo('entero').g, 1)} g · yema ${fNum(promHuevo('yema').g, 1)} g</span></button>
       <button class="li" data-go="historial"><span>Historial de producciones</span><span class="mut">${prodsValidas().length}</span></button>
       <button class="li" data-go="respaldo"><span>Respaldo</span><span class="mut ${dias === null || dias > 7 ? 'warn-t' : ''}">${ult ? 'Último: ' + fFecha(ult) : 'Sin respaldo todavía'}</span></button>
     </div>
@@ -394,7 +395,7 @@ V['base-ver'] = (st) => {
       <div class="row-between"><span class="mono mut">${b.id} · versión ${b.version}${b.activa ? '' : ' (histórica)'}</span><span class="pill ${e.cls}">${e.txt}</span></div>
       <p class="mut">${esc(b.uso || '')}</p>
       <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Ingrediente</th><th class="n">Cantidad</th></tr></thead><tbody>
-      ${b.ingredientes.map((i) => `<tr><td>${esc(mpNombre(i.mp))}${i.nombreOriginal && i.nombreOriginal !== mpNombre(i.mp) ? `<small class="mut"> (en receta: ${esc(i.nombreOriginal)})</small>` : ''}${!i.sumaTotal ? '<small class="mut"> · no suma al total</small>' : ''}${i.nota ? `<small class="mut"> · ${esc(i.nota)}</small>` : ''}</td><td class="n">${fNum(i.cant, i.cant % 1 ? 1 : 0)} ${esc(i.unidad)}</td></tr>`).join('')}
+      ${b.ingredientes.map((i) => `<tr><td>${esc(mpNombre(i.mp))}${i.nombreOriginal && i.nombreOriginal !== mpNombre(i.mp) ? `<small class="mut"> (en receta: ${esc(i.nombreOriginal)})</small>` : ''}${!i.sumaTotal ? '<small class="mut"> · no suma al total</small>' : ''}${i.nota ? `<small class="mut"> · ${esc(i.nota)}</small>` : ''}</td><td class="n">${fNum(i.cant, i.cant % 1 ? 1 : 0)} ${esc(i.unidad)}${i.unidad === 'g' ? equivHuevo(i.mp, i.cant) : ''}</td></tr>`).join('')}
       </tbody><tfoot><tr><td>Suma</td><td class="n">${fNum(tot)} g</td></tr><tr><td>Rendimiento declarado</td><td class="n">${b.rendimiento ? fNum(b.rendimiento) + ' g' : '<span class="warn-t">sin dato</span>'}</td></tr></tfoot></table></div>
       ${b.rendimiento && b.rendimiento !== tot ? `<p class="note warn">Diferencia de ${fG(b.rendimiento - tot)} entre lo declarado y la suma. Se conservan ambos valores como histórico.</p>` : ''}
       ${(b.pendientes || []).length ? `<p class="note crit">${b.pendientes.map(esc).join('<br>')}</p>` : ''}
@@ -548,7 +549,7 @@ function prodBase(st, seg) {
       <p class="hint">${mult === 1 ? 'Receta original, sin redondear.' : 'Escalado: cada ingrediente redondeado a 5 g.'}</p>
       <div class="tbl-wrap"><table class="tbl prod"><thead><tr><th>Ingrediente y lote</th><th class="n">Pesar</th></tr></thead><tbody>
       ${ls.map((l, k) => { const m = mpPor(l.mp); const stock = m?.controlStock ? stockMP(l.mp) : null; const opciones = S.compras.filter((c) => c.mp === l.mp && !c.anulada);
-        const pesar = l.unidad === 'g' ? fNum(l.g) + ' g' : fCant(l.g, l.unidad);
+        const pesar = l.unidad === 'g' ? fNum(l.g) + ' g' + equivHuevo(l.mp, l.g) : fCant(l.g, l.unidad);
         return `<tr><td><span class="ing-n">${esc(m?.nombre)}</span>${l.otraUnidad ? `<small class="warn-t"> · receta en ${esc(l.unidad)}, se maneja en ${esc(m.unidad)}: pendiente de pesar, no se descuenta</small>` : ''}${l.chico ? '<small class="warn-t"> · menos de 5 g: pendiente de balanza precisa</small>' : ''}${stock !== null && stock < l.g ? `<small class="crit-t"> · stock: ${fCant(stock, m.unidad)}</small>` : ''}
         <div class="lote-w">${l.sinControl ? '' : opciones.length ? `<select class="lote" data-ov="${k}" aria-label="Lote de ${esc(m?.nombre)}"><option value="">${l.lotes.length ? 'Lote auto: ' + esc(l.lotes.map((x) => marcaDe(x.compra)).join(' + ')) : 'Sin lote'}</option>${opciones.map((c) => `<option value="${c.id}" ${ov[k] === c.id ? 'selected' : ''}>${esc(c.marca || 'sin marca')} · ${fFecha(c.fecha)}</option>`).join('')}</select>${l.sinLote > 0 ? `<small class="warn-t">${fCant(l.sinLote, m.unidad)} sin compra registrada</small>` : ''}` : '<small class="warn-t">sin compras registradas</small>'}</div></td><td class="n strong">${pesar}</td></tr>`; }).join('')}
       </tbody><tfoot><tr><td>Total</td><td class="n">${fNum(tot)} g</td></tr></tfoot></table></div>
@@ -670,6 +671,51 @@ function prodExprimido(st, seg) {
       };
     } };
 }
+/* ----- Pesaje de huevos ----- */
+const HUEVOS = { entero: { mp: 'mp-huevo-entero', nombre: 'Huevo entero', plural: 'huevos', ref: 57.25 }, yema: { mp: 'mp-yema', nombre: 'Yema', plural: 'yemas', ref: 18.25 } };
+function promHuevo(tipo) {
+  const xs = (S.pesajesHuevos || []).filter((x) => x.tipo === tipo && !x.anulado && x.unidades > 0 && x.g > 0);
+  if (!xs.length) return { g: HUEVOS[tipo].ref, n: 0, unidades: 0, ref: true };
+  const u = xs.reduce((a, x) => a + x.unidades, 0), g = xs.reduce((a, x) => a + x.g, 0);
+  return { g: g / u, n: xs.length, unidades: u, ref: false };
+}
+function equivHuevo(mpId, g) {
+  const t = Object.keys(HUEVOS).find((k) => HUEVOS[k].mp === mpId); if (!t || !(g > 0)) return '';
+  const p = promHuevo(t); const n = g / p.g;
+  return ` <small class="mut">≈ ${fNum(n, n < 10 ? 1 : 0)} ${HUEVOS[t].plural} (${fNum(p.g, 1)} g c/u${p.ref ? ', pesaje 21/10/2026' : ', promedio real'})</small>`;
+}
+V.huevos = (st) => {
+  const tipo = st.tipo || 'yema';
+  const xs = (S.pesajesHuevos || []).filter((x) => !x.anulado).sort((a, b) => b.fecha.localeCompare(a.fecha) || b.creado.localeCompare(a.creado));
+  const porMes = (t) => { const r = {}; for (const x of xs.filter((y) => y.tipo === t)) { const k = x.fecha.slice(5, 7); const o = (r[k] = r[k] || { u: 0, g: 0 }); o.u += x.unidades; o.g += x.g; } return r; };
+  return { titulo: 'Pesaje de huevos', html: `
+    <div class="grid2">${Object.entries(HUEVOS).map(([k, h]) => { const p = promHuevo(k); return `<div class="card"><p class="lbl">${h.nombre}</p><p class="big-name">${fNum(p.g, 1)} g</p><p class="mut">${p.ref ? 'Pesaje del 21/10/2026 (todavía sin pesajes en la app)' : `promedio de ${fNum(p.unidades)} ${h.plural} en ${p.n} ${p.n === 1 ? 'pesaje' : 'pesajes'}`}</p></div>`; }).join('')}</div>
+    <form id="f-hu" class="form">
+      <div class="chips" role="group" aria-label="Qué pesás">${Object.entries(HUEVOS).map(([k, h]) => `<button type="button" class="chip" aria-pressed="${k === tipo}" data-tipo="${k}">${k === 'entero' ? 'Huevos enteros (sin cáscara)' : 'Yemas solas'}</button>`).join('')}</div>
+      <label for="hu-u">Cantidad de ${HUEVOS[tipo].plural}</label><input id="hu-u" inputmode="numeric" required autocomplete="off" placeholder="ej.: 12">
+      <label for="hu-g">Peso total (g)</label><input id="hu-g" inputmode="decimal" required autocomplete="off" placeholder="ej.: 220">
+      <p class="big-name" id="hu-r"></p>
+      <label for="hu-f">Fecha</label><input id="hu-f" type="date" value="${hoy()}">
+      <label for="hu-n">Nota (opcional)</label><input id="hu-n" autocomplete="off" placeholder="ej.: maple de huevos grandes">
+      <button class="btn primary wide" type="submit">Guardar pesaje</button>
+      <p class="hint">Pesá sin cáscara (y sin clara, si son yemas). Con más pesajes el promedio es más preciso. Las bases muestran cuántos huevos o yemas equivalen a los gramos de la receta usando este promedio.</p>
+    </form>
+    ${xs.length ? `${Object.entries(HUEVOS).map(([k, h]) => { const pm = porMes(k); const ks = Object.keys(pm).sort(); return ks.length > 1 ? `<p class="lbl">${h.nombre}: por mes</p><div class="list">${ks.map((m) => `<div class="li static"><span>${MESES[+m - 1]}</span><span class="qty">${fNum(pm[m].g / pm[m].u, 1)} g</span></div>`).join('')}</div>` : ''; }).join('')}
+    <p class="lbl">Pesajes</p><div class="list">${xs.slice(0, 30).map((x) => `<div class="li static"><span><small class="mut">${fFecha(x.fecha)}</small><br>${fNum(x.unidades)} ${HUEVOS[x.tipo].plural} = ${fG(x.g)}${x.nota ? `<small class="mut"> · ${esc(x.nota)}</small>` : ''}</span><span class="qty">${fNum(x.g / x.unidades, 1)} g<button type="button" class="linkbtn danger-t hu-del" data-id="${x.id}">anular</button></span></div>`).join('')}</div>` : ''}`,
+    after() {
+      document.querySelectorAll('[data-tipo]').forEach((b) => (b.onclick = () => reemplazar('huevos', { tipo: b.dataset.tipo })));
+      const rr = () => { const u = numIn($('#hu-u').value), g = numIn($('#hu-g').value); $('#hu-r').textContent = u > 0 && g > 0 ? `${fNum(g / u, 1)} g por ${tipo === 'entero' ? 'huevo' : 'yema'}` : ''; };
+      $('#hu-u').oninput = rr; $('#hu-g').oninput = rr;
+      $('#f-hu').onsubmit = (e) => {
+        e.preventDefault();
+        const u = Math.round(numIn($('#hu-u').value)), g = numIn($('#hu-g').value);
+        if (!(u > 0) || !(g > 0)) { toast('Anotá la cantidad y el peso', 'err'); return; }
+        const guardarP = () => { S.pesajesHuevos = S.pesajesHuevos || []; S.pesajesHuevos.push({ id: uid('hu'), tipo, unidades: u, g, fecha: $('#hu-f').value || hoy(), nota: $('#hu-n').value.trim(), creado: new Date().toISOString() }); guardar(); toast('Pesaje guardado', 'ok'); reemplazar('huevos', { tipo }); };
+        const c = g / u, ref = HUEVOS[tipo].ref; if (c > ref * 1.6 || c < ref * 0.5) confirmar('Revisá los números', `Da ${fNum(c, 1)} g por ${tipo === 'entero' ? 'huevo' : 'yema'}, muy distinto de lo habitual (${fNum(ref, 1)} g). ¿Lo guardo igual?`, 'Guardar', guardarP); else guardarP();
+      };
+      document.querySelectorAll('.hu-del').forEach((b) => (b.onclick = () => confirmar('Anular pesaje', 'Deja de contar para el promedio.', 'Anular', () => { const x = S.pesajesHuevos.find((y) => y.id === b.dataset.id); if (x) x.anulado = true; guardar(); render(); }, true)));
+    } };
+};
 const MULTS = [[1 / 3, '1 vuelta'], [2 / 3, '2 vueltas'], [1, '1'], [1.5, '1,5'], [2, '2'], [3, '3']];
 const fMult = (m) => (Math.abs(m - 1 / 3) < 1e-9 ? '⅓' : Math.abs(m - 2 / 3) < 1e-9 ? '⅔' : fNum(m, m % 1 ? 1 : 0));
 function prodHelado(st, seg) {
