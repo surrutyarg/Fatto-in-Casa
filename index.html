@@ -1486,6 +1486,8 @@ function datosReporte(tipo, r, F = {}) {
 /* ===================== Hoja de resultados (solo lectura) ===================== */
 const GASTO_CAT = ['Luz', 'Gas', 'Agua', 'Alquiler', 'Sueldos', 'Impuestos y tasas', 'Mantenimiento', 'Limpieza', 'Transporte', 'Otros'];
 const gastosValidos = () => (S.gastos || []).filter((g) => !g.anulado);
+/* Parte que absorbe el negocio (los gastos de la casa se cargan enteros con el % que corresponde a la heladería) */
+const gastoNeg = (g) => (g.monto * (g.pct ?? 100)) / 100;
 /* Costo real de una producción de helado. La base del grupo se reparte entre los sabores según la base que usó cada uno (helado − agregados).
    El costo de la base incluye lo que se tiró (merma). Los envases van aparte. */
 function costoRealHelado(p) {
@@ -1549,7 +1551,7 @@ function datosResultados(r, F = {}) {
   }
   const totIns = Object.values(ins).reduce((a, o) => a + o.pesos, 0);
   const gs = F.sabor || F.envase || F.canal ? [] : gastosValidos().filter((g) => enRango(g.fecha, r));
-  const totG = gs.reduce((a, g) => a + g.monto, 0);
+  const totG = gs.reduce((a, g) => a + gastoNeg(g), 0);
   const compras = S.compras.filter((c) => !c.anulada && !c.exprimido && enRango(c.fecha, r)).reduce((a, c) => a + (c.precio || 0), 0);
   T.resumen = [['Ventas', fPesos(ing)], ['Costo de lo vendido', fPesos(costo)], ['Margen bruto', `${fPesos(margen)}${ingC ? ' (' + fPct(margen / ingC) + ')' : ''}`]];
   if (ingSin) T.resumen.push(['Ventas todavía sin costo', fPesos(ingSin)]);
@@ -1558,7 +1560,7 @@ function datosResultados(r, F = {}) {
   T.tablas.push({ nombre: 'Dónde ganás por sabor', cab: ['Sabor', 'Envases', 'Ventas $', 'Costo $', 'Margen $', 'Margen %', 'Costo $/kg'], filas: Object.entries(porSabor).sort((a, b) => (b[1].ingC - b[1].costo) - (a[1].ingC - a[1].costo)).map(([n, o]) => [n + (o.sin && !o.ingC ? ' (sin costo)' : o.teor ? ' (teórico)' : ''), o.u, Math.round(o.ing), o.ingC ? Math.round(o.costo) : '', o.ingC ? Math.round(o.ingC - o.costo) : '', o.ingC ? Math.round(((o.ingC - o.costo) / o.ingC) * 100) : '', o.porKg ? Math.round(o.porKg) : '']) });
   T.tablas.push({ nombre: 'Por envase y canal', cab: ['Envase', 'Canal', 'Unidades', 'Precio prom. $', 'Costo prom. $', 'Margen por unidad $', 'Margen %'], filas: Object.entries(porEnv).sort((a, b) => b[1].ing - a[1].ing).map(([k, o]) => { const [env, can] = k.split('|'); return [ENVASES.find((e) => e.id === env)?.nombre || env, can, o.u, Math.round(o.ing / o.u), o.uC ? Math.round(o.costo / o.uC) : '', o.uC ? Math.round((o.ingC - o.costo) / o.uC) : '', o.ingC ? Math.round(((o.ingC - o.costo) / o.ingC) * 100) : '']; }) });
   T.tablas.push({ nombre: 'En qué se va la plata', cab: ['Insumo usado en producción', 'Cantidad', '$', '% del total'], filas: Object.entries(ins).filter(([, o]) => o.pesos > 0 || o.sin).sort((a, b) => b[1].pesos - a[1].pesos).map(([n, o]) => [n + (o.sin ? ' (sin precio en parte)' : ''), fCant(o.cant, o.u), Math.round(o.pesos), totIns ? Math.round((o.pesos / totIns) * 100) : '']) });
-  if (gs.length) { const pc = {}; gs.forEach((g) => (pc[g.categoria] = (pc[g.categoria] || 0) + g.monto)); T.tablas.push({ nombre: 'Gastos fijos', cab: ['Categoría', '$', '% de las ventas'], filas: Object.entries(pc).sort((a, b) => b[1] - a[1]).map(([c, m]) => [c, Math.round(m), ing ? Math.round((m / ing) * 100) : '']) }); }
+  if (gs.length) { const pc = {}; gs.forEach((g) => (pc[g.categoria] = (pc[g.categoria] || 0) + gastoNeg(g))); T.tablas.push({ nombre: 'Gastos fijos', cab: ['Categoría', '$ (parte del negocio)', '% de las ventas'], filas: Object.entries(pc).sort((a, b) => b[1] - a[1]).map(([c, m]) => [c, Math.round(m), ing ? Math.round((m / ing) * 100) : '']) }); }
   if (sinCosto.size) T.avisos.push(`Sin costo todavía (faltan precios de compra o producciones con base vinculada): ${[...sinCosto].join(', ')}. Esas ventas no entran en el margen.`);
   if (teor.size) T.avisos.push(`Costo teórico (fórmula con el último precio, todavía sin producción real con precios completos): ${[...teor].join(', ')}.`);
   if (sinEnv.size) T.avisos.push(`Sin precio de envase: ${[...sinEnv].join(', ')}. El costo no incluye ese envase.`);
@@ -1572,23 +1574,30 @@ function datosResultados(r, F = {}) {
 }
 
 /* ----- Gastos fijos ----- */
+const pctDe = (cat) => S.config?.gastoPct?.[cat] ?? 100;
 V.gastos = (st) => {
   const gs = gastosValidos().sort((a, b) => b.fecha.localeCompare(a.fecha) || b.creado.localeCompare(a.creado));
   const meses = {}; gs.forEach((g) => { const k = g.fecha.slice(0, 7); (meses[k] = meses[k] || []).push(g); });
   return { titulo: 'Gastos fijos', html: `
-    <p class="hint">Luz, gas, alquiler, sueldos y todo lo que no es materia prima ni envase. Se restan en la Hoja de resultados.</p>
+    <p class="hint">Luz, gas, alquiler, sueldos y todo lo que no es materia prima ni envase. Si el gasto es de la casa, cargá la factura entera y el porcentaje que le toca a la heladería: en la Hoja de resultados se resta solo esa parte.</p>
     <form id="f-ga" class="form">
       <div class="two"><div><label for="ga-f">Fecha</label><input id="ga-f" type="date" value="${hoy()}" required></div>
       <div><label for="ga-c">Tipo</label><select id="ga-c">${GASTO_CAT.map((c) => `<option ${c === st.cat ? 'selected' : ''}>${c}</option>`).join('')}</select></div></div>
       <label for="ga-d">Detalle (opcional)</label><input id="ga-d" autocomplete="off" placeholder="ej.: factura EDEA noviembre">
-      <label for="ga-m">Monto ($)</label><input id="ga-m" inputmode="decimal" required autocomplete="off">
+      <div class="two"><div><label for="ga-m">Monto total ($)</label><input id="ga-m" inputmode="decimal" required autocomplete="off"></div>
+      <div><label for="ga-p">Parte del negocio (%)</label><input id="ga-p" inputmode="decimal" autocomplete="off" value="${pctDe(st.cat || GASTO_CAT[0])}"></div></div>
+      <p class="hint" id="ga-hint"></p>
       <button class="btn primary wide" type="submit">Guardar gasto</button>
     </form>
-    ${Object.entries(meses).map(([k, xs]) => `<h2 class="sec">${MESES[+k.slice(5) - 1]} ${k.slice(0, 4)} · ${fPesos(xs.reduce((a, g) => a + g.monto, 0))}</h2><div class="list">${xs.map((g) => `<div class="li static"><span>${esc(g.categoria)}<small class="mut"> · ${fFecha(g.fecha)}${g.concepto ? ' · ' + esc(g.concepto) : ''}</small></span><span class="qty">${fPesos(g.monto)} <button type="button" class="linkbtn ga-del" data-id="${g.id}" aria-label="Anular gasto">Anular</button></span></div>`).join('')}</div>`).join('') || '<p class="hint">Todavía no cargaste gastos.</p>'}`,
+    ${Object.entries(meses).map(([k, xs]) => `<h2 class="sec">${MESES[+k.slice(5) - 1]} ${k.slice(0, 4)} · ${fPesos(xs.reduce((a, g) => a + gastoNeg(g), 0))} del negocio</h2><div class="list">${xs.map((g) => `<div class="li static"><span>${esc(g.categoria)}<small class="mut"> · ${fFecha(g.fecha)}${g.concepto ? ' · ' + esc(g.concepto) : ''}</small></span><span class="qty">${fPesos(gastoNeg(g))}${(g.pct ?? 100) !== 100 ? `<br><small class="mut">${fNum(g.pct, g.pct % 1 ? 1 : 0)} % de ${fPesos(g.monto)}</small>` : ''} <button type="button" class="linkbtn ga-del" data-id="${g.id}" aria-label="Anular gasto">Anular</button></span></div>`).join('')}</div>`).join('') || '<p class="hint">Todavía no cargaste gastos.</p>'}`,
     after() {
       $('#f-ga').onsubmit = (e) => { e.preventDefault(); const monto = numIn($('#ga-m').value); if (!(monto > 0)) { toast('Anotá el monto', 'err'); return; }
         S.gastos = S.gastos || []; const cat = $('#ga-c').value;
-        S.gastos.push({ id: uid('ga'), fecha: $('#ga-f').value || hoy(), categoria: cat, concepto: $('#ga-d').value.trim(), monto, creado: new Date().toISOString() }); guardar(); toast('Gasto guardado', 'ok'); reemplazar('gastos', { cat }); };
+        const pct = $('#ga-p').value.trim() === '' ? 100 : numIn($('#ga-p').value); if (!(pct > 0 && pct <= 100)) { toast('El porcentaje va de 1 a 100', 'err'); return; }
+        S.config.gastoPct = { ...(S.config.gastoPct || {}), [cat]: pct };
+        S.gastos.push({ id: uid('ga'), fecha: $('#ga-f').value || hoy(), categoria: cat, concepto: $('#ga-d').value.trim(), monto, pct, creado: new Date().toISOString() }); guardar(); toast('Gasto guardado', 'ok'); reemplazar('gastos', { cat }); };
+      const calc = () => { const m = numIn($('#ga-m').value), q = numIn($('#ga-p').value); $('#ga-hint').textContent = m > 0 && q > 0 && q < 100 ? `Se cuentan ${fPesos((m * q) / 100)} para la heladería.` : ''; };
+      $('#ga-m').oninput = calc; $('#ga-p').oninput = calc; $('#ga-c').onchange = () => { $('#ga-p').value = pctDe($('#ga-c').value); calc(); };
       document.querySelectorAll('.ga-del').forEach((b) => (b.onclick = () => confirmar('Anular gasto', 'Deja de contar en los resultados. Queda en el registro como anulado.', 'Anular', () => { const g = S.gastos.find((x) => x.id === b.dataset.id); if (g) g.anulado = true; guardar(); render(); }, true)));
     } };
 };
