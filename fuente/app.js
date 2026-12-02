@@ -182,6 +182,7 @@ V.inicio = () => {
       <button class="li" data-go="costos"><span>Costos y márgenes</span><span class="mut">por sabor y envase</span></button>
       <button class="li" data-go="precios"><span>Precios de venta</span><span class="mut">${(() => { const p = precioVigente('pote', hoy()); return p ? 'Pote ' + fPesos(p.precio) : 'sin cargar'; })()}</span></button>
       <button class="li" data-go="hist-ventas"><span>Historial de ventas 2021-2026</span><span class="mut">${HIST ? fNum(HIST.filas.length) + ' registros' : 'sin importar'}</span></button>
+      <button class="li" data-go="reportes"><span>Reportes</span><span class="mut">producción, ventas, compras y mermas</span></button>
       <button class="li" data-go="mermas"><span>Mermas</span><span class="mut">por sabor y por mes</span></button>
       <button class="li" data-go="huevos"><span>Pesaje de huevos</span><span class="mut">huevo ${fNum(promHuevo('entero').g, 1)} g · yema ${fNum(promHuevo('yema').g, 1)} g</span></button>
       <button class="li" data-go="historial"><span>Historial de producciones</span><span class="mut">${prodsValidas().length}</span></button>
@@ -1288,6 +1289,108 @@ V.respaldo = () => {
 };
 
 /* ---------- render ---------- */
+
+
+/* ===================== Reportes (solo lectura) ===================== */
+const isoMas = (iso, d) => { const x = new Date(iso + 'T12:00:00'); x.setDate(x.getDate() + d); return x.toISOString().slice(0, 10); };
+function rangoRep(per, ref) {
+  const d = new Date(ref + 'T12:00:00');
+  if (per === 'dia') return { desde: ref, hasta: ref, txt: fFecha(ref), prev: isoMas(ref, -1), next: isoMas(ref, 1) };
+  if (per === 'semana') { const l = lunesDe(ref); return { desde: l, hasta: isoMas(l, 6), txt: `Semana del ${fFecha(l)} al ${fFecha(isoMas(l, 6))}`, prev: isoMas(l, -7), next: isoMas(l, 7) }; }
+  if (per === 'mes') { const y = d.getFullYear(), m = d.getMonth(); const f = (yy, mm) => new Date(yy, mm, 15, 12).toISOString().slice(0, 10); const ult = new Date(y, m + 1, 0, 12).toISOString().slice(0, 10); return { desde: `${y}-${String(m + 1).padStart(2, '0')}-01`, hasta: ult, txt: `${MESES[m]} ${y}`, prev: f(y, m - 1), next: f(y, m + 1) }; }
+  const y = d.getFullYear(); return { desde: `${y}-01-01`, hasta: `${y}-12-31`, txt: String(y), prev: `${y - 1}-06-15`, next: `${y + 1}-06-15` };
+}
+const enRango = (f, r) => f >= r.desde && f <= r.hasta;
+/* La venta del local se registra en el cierre del lunes y corresponde a la semana anterior: se fecha el domingo previo. */
+const fechaVenta = (v) => (v.tipo === 'local' ? isoMas(v.fecha, -1) : v.fecha);
+function datosReporte(tipo, r, F = {}) {
+  const okSabor = (hid) => !F.sabor || hid === F.sabor;
+  const esEnvaseMP = (mp) => Object.values(ENV_MP).some((e) => e.id === mp);
+  const T = { titulo: '', resumen: [], tablas: [] }; // tablas: { nombre, cab, filas, totales? }
+  if (tipo === 'prod') {
+    const ps = prodsValidas().filter((p) => enRango(p.fecha, r)).filter((p) => p.tipo !== 'helado' || (okSabor(p.helado) && (!F.envase || p.envases?.[F.envase] > 0))).filter((p) => !F.sabor || p.tipo === 'helado' || (p.tipo === 'base' && heladoPor(F.sabor)?.base === p.base));
+    const bases = {}; ps.filter((p) => p.tipo === 'base').forEach((p) => { const n = prodTitulo({ ...p, mult: 1 }); const o = (bases[n] = bases[n] || { t: 0, n: 0, g: 0 }); o.t += p.mult || 1; o.n++; o.g += kgBaseProd(p); });
+    const hs = {}; ps.filter((p) => p.tipo === 'helado').forEach((p) => { const n = heladoPor(p.helado)?.nombre || '?'; const o = (hs[n] = hs[n] || { env: {}, kg: 0, n: 0 }); ENVASES.forEach((e) => (o.env[e.id] = (o.env[e.id] || 0) + (p.envases?.[e.id] || 0))); o.kg += p.kgEstimados || 0; o.n++; });
+    const ex = {}; ps.filter((p) => p.tipo === 'exprimido').forEach((p) => { const n = frutaDe(p).nombre; const o = (ex[n] = ex[n] || { f: 0, j: 0 }); o.f += p.limonG; o.j += p.jugoG; });
+    const totEnv = Object.fromEntries(ENVASES.map((e) => [e.id, Object.values(hs).reduce((a, o) => a + o.env[e.id], 0)]));
+    T.resumen = [['Tandas de base', fNum(Object.values(bases).reduce((a, o) => a + o.t, 0), 1)], ...ENVASES.map((e) => [e.corto, fNum(totEnv[e.id])]), ['Helado envasado (estimado)', fG(Object.values(hs).reduce((a, o) => a + o.kg, 0))]];
+    T.tablas.push({ nombre: 'Helado por sabor', cab: ['Sabor', ...ENVASES.map((e) => e.col), 'Kg'], filas: Object.entries(hs).sort((a, b) => b[1].kg - a[1].kg).map(([n, o]) => [n, ...ENVASES.map((e) => o.env[e.id]), Math.round(o.kg) / 1000]) });
+    T.tablas.push({ nombre: 'Bases (día 1)', cab: ['Base', 'Tandas', 'Kg'], filas: Object.entries(bases).sort((a, b) => b[1].t - a[1].t).map(([n, o]) => [n, Math.round(o.t * 100) / 100, Math.round(o.g) / 1000]) });
+    if (Object.keys(ex).length) T.tablas.push({ nombre: 'Exprimidos', cab: ['Fruta', 'Kg fruta', 'Kg jugo', '% jugo'], filas: Object.entries(ex).map(([n, o]) => [n, o.f / 1000, o.j / 1000, Math.round((o.j / o.f) * 100)]) });
+  } else if (tipo === 'ventas') {
+    const vs = ventasValidas().filter((v) => enRango(fechaVenta(v), r) && okSabor(v.helado) && (!F.envase || v.envase === F.envase) && (!F.canal || (F.canal === 'local' ? v.tipo === 'local' : v.tipo !== 'local')) && (!F.cliente || v.cliente === F.cliente));
+    const imp = (v) => v.cantidad * (v.precioUnit || 0);
+    const loc = vs.filter((v) => v.tipo === 'local'), gas = vs.filter((v) => v.tipo !== 'local');
+    T.resumen = [['Total', fPesos(vs.reduce((a, v) => a + imp(v), 0))], ['Local (cierres del lunes)', fPesos(loc.reduce((a, v) => a + imp(v), 0))], ['Gastronomía', fPesos(gas.reduce((a, v) => a + imp(v), 0))], ...ENVASES.map((e) => [e.corto, fNum(vs.filter((v) => v.envase === e.id).reduce((a, v) => a + v.cantidad, 0))])];
+    const porSabor = {}; vs.forEach((v) => { const n = heladoPor(v.helado)?.nombre || '?'; const o = (porSabor[n] = porSabor[n] || { env: {}, imp: 0 }); o.env[v.envase] = (o.env[v.envase] || 0) + v.cantidad; o.imp += imp(v); });
+    T.tablas.push({ nombre: 'Ventas por sabor', cab: ['Sabor', ...ENVASES.map((e) => e.col), 'Importe $'], filas: Object.entries(porSabor).sort((a, b) => b[1].imp - a[1].imp).map(([n, o]) => [n, ...ENVASES.map((e) => o.env[e.id] || 0), Math.round(o.imp)]) });
+    const cli = {}; gas.forEach((v) => { const o = (cli[v.cliente || 'sin cliente'] = cli[v.cliente || 'sin cliente'] || { fac: new Set(), u: 0, imp: 0 }); if (v.factura) o.fac.add(v.factura); o.u += v.cantidad; o.imp += imp(v); });
+    if (gas.length) T.tablas.push({ nombre: 'Gastronomía por cliente', cab: ['Cliente', 'Facturas', 'Envases', 'Importe $'], filas: Object.entries(cli).sort((a, b) => b[1].imp - a[1].imp).map(([n, o]) => [n, [...o.fac].join(', '), o.u, Math.round(o.imp)]) });
+    T.nota = 'La venta del local sale del cierre del lunes y se cuenta en la semana anterior (hasta el domingo). Por día solo aparece la venta a gastronomía.';
+  } else if (tipo === 'compras') {
+    const cs = S.compras.filter((c) => !c.anulada && !c.exprimido && enRango(c.fecha, r) && (!F.mp || c.mp === F.mp) && (!F.clase || (F.clase === 'envases' ? esEnvaseMP(c.mp) : !esEnvaseMP(c.mp))));
+    const pm = {}; cs.forEach((c) => { const m = mpPor(c.mp); const o = (pm[c.mp] = pm[c.mp] || { n: m?.nombre || c.mp, u: m?.unidad || '', cant: 0, imp: 0, k: 0, sinP: 0 }); o.cant += c.cantidad; o.imp += c.precio || 0; o.k++; if (!(c.precio > 0)) o.sinP++; });
+    T.resumen = [['Gasto total', fPesos(cs.reduce((a, c) => a + (c.precio || 0), 0))], ['Compras registradas', fNum(cs.length)], ['Insumos distintos', fNum(Object.keys(pm).length)]];
+    T.tablas.push({ nombre: 'Compras por insumo', cab: ['Insumo', 'Cantidad', 'Unidad', 'Importe $', 'Precio promedio'], filas: Object.values(pm).sort((a, b) => b.imp - a.imp).map((o) => { const kg = o.u === 'g' || o.u === 'ml'; return [o.n + (o.sinP ? ' (' + o.sinP + ' sin precio)' : ''), kg ? o.cant / 1000 : o.cant, o.u === 'g' ? 'kg' : o.u === 'ml' ? 'l' : o.u, Math.round(o.imp), o.cant ? Math.round(kg ? (o.imp / o.cant) * 1000 : o.imp / o.cant) : '']; }) });
+    T.tablas.push({ nombre: 'Detalle de compras', cab: ['Fecha', 'Insumo', 'Marca', 'Cantidad', 'Importe $'], filas: cs.sort((a, b) => a.fecha.localeCompare(b.fecha)).map((c) => [fFecha(c.fecha), mpNombre(c.mp), c.marca || '', fCant(c.cantidad, mpPor(c.mp)?.unidad || ''), c.precio || 0]) });
+  } else {
+    const vistos = new Set();
+    const ps = prodsValidas().filter((p) => p.tipo === 'helado' && enRango(p.fecha, r)).filter((p) => { if (!p.grupo) return true; if (vistos.has(p.grupo)) return false; vistos.add(p.grupo); return true; }).map((p) => ({ p, m: mermaDe(p), nom: [...new Set(grupoDe(p).map((x) => heladoPor(x.helado)?.nombre || ''))].join(' + ') })).filter((x) => x.m && (!F.sabor || grupoDe(x.p).some((y) => y.helado === F.sabor)));
+    const g = {}; ps.forEach((x) => { const o = (g[x.nom] = g[x.nom] || { b: 0, m: 0, n: 0 }); o.b += x.m.gBase; o.m += x.m.merma; o.n++; });
+    const tb = ps.reduce((a, x) => a + x.m.gBase, 0), tm = ps.reduce((a, x) => a + x.m.merma, 0);
+    T.resumen = [['Merma total', fG(tm)], ['Base hecha', fG(tb)], ['Merma %', tb ? fPct(tm / tb) : '—']];
+    T.tablas.push({ nombre: 'Mermas por sabor', cab: ['Sabor', 'Producciones', 'Kg base', 'Kg merma', '% merma'], filas: Object.entries(g).sort((a, b) => b[1].m / b[1].b - a[1].m / a[1].b).map(([n, o]) => [n, o.n, Math.round(o.b) / 1000, Math.round(o.m) / 1000, o.b ? Math.round((o.m / o.b) * 100) : '']) });
+    T.nota = 'Merma = base hecha − base usada (helado envasado − agregados). Aproximada mientras el peso de los envases sea provisorio.';
+  }
+  return T;
+}
+const REP_TIPOS = [['prod', 'Producción'], ['ventas', 'Ventas'], ['compras', 'Compras'], ['mermas', 'Mermas']];
+const REP_PER = [['dia', 'Día'], ['semana', 'Semana'], ['mes', 'Mes'], ['anio', 'Año']];
+V.reportes = (st) => {
+  const tipo = st.tipo || 'prod', per = st.per || 'mes', ref = st.ref || hoy();
+  const F = st.f || {};
+  const r = rangoRep(per, ref); const T = datosReporte(tipo, r, F);
+  const conFiltro = Object.values(F).some(Boolean);
+  const sel = (id, lbl, val, opts) => `<label for="${id}">${lbl}</label><select id="${id}" class="rf" data-k="${id.slice(3)}"><option value="">Todos</option>${opts.map(([v, t]) => `<option value="${esc(v)}" ${v === val ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
+  const sabores = S.helados.slice().sort((a, b) => a.nombre.localeCompare(b.nombre)).map((h) => [h.id, h.nombre + (h.activa === false ? ' (fuera de circulación)' : '')]);
+  const filtrosHtml = tipo === 'compras'
+    ? sel('rf-clase', 'Tipo de insumo', F.clase, [['ingredientes', 'Materias primas (sin envases)'], ['envases', 'Envases']]) + sel('rf-mp', 'Insumo', F.mp, S.mps.slice().sort((a, b) => a.nombre.localeCompare(b.nombre)).map((m) => [m.id, m.nombre]))
+    : sel('rf-sabor', 'Sabor', F.sabor, sabores) + (tipo !== 'mermas' ? sel('rf-envase', 'Envase', F.envase, ENVASES.map((e) => [e.id, e.nombre])) : '')
+      + (tipo === 'ventas' ? sel('rf-canal', 'Canal', F.canal, [['local', 'Local'], ['gastro', 'Gastronomía']]) + sel('rf-cliente', 'Cliente', F.cliente, [...new Set(ventasValidas().filter((v) => v.cliente).map((v) => v.cliente))].sort().map((c) => [c, c])) : '');
+  const celda = (c) => (typeof c === 'number' ? fNum(c, c % 1 ? (Math.abs(c) < 10 ? 2 : 1) : 0) : esc(c));
+  return { titulo: 'Reportes', html: `
+    <div class="chips" role="group" aria-label="Reporte">${REP_TIPOS.map(([k, t]) => `<button type="button" class="chip" aria-pressed="${k === tipo}" data-rt="${k}">${t}</button>`).join('')}</div>
+    <div class="chips" role="group" aria-label="Período">${REP_PER.map(([k, t]) => `<button type="button" class="chip" aria-pressed="${k === per}" data-rp="${k}">${t}</button>`).join('')}</div>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0"><button type="button" class="btn ghost" data-rr="${r.prev}" aria-label="Período anterior">‹</button><b>${esc(r.txt)}</b><button type="button" class="btn ghost" data-rr="${r.next}" aria-label="Período siguiente">›</button></div>
+    <details class="card" ${conFiltro ? 'open' : ''}><summary>Filtros${conFiltro ? ' (activos)' : ''}</summary><div class="form">${filtrosHtml}${conFiltro ? '<button type="button" class="linkbtn" id="rf-clear">Quitar filtros</button>' : ''}</div></details>
+    <div class="card"><dl class="dl">${T.resumen.map(([k, v]) => `<dt>${esc(k)}</dt><dd><b>${esc(v)}</b></dd>`).join('')}</dl></div>
+    ${T.tablas.map((t) => `<p class="lbl">${esc(t.nombre)}</p>${t.filas.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr>${t.cab.map((c, i) => `<th${i ? ' class="n"' : ''}>${esc(c)}</th>`).join('')}</tr></thead><tbody>${t.filas.map((f) => `<tr>${f.map((c, i) => `<td${i ? ' class="n"' : ''}>${celda(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '<p class="hint">Sin datos en este período.</p>'}`).join('')}
+    ${T.nota ? `<p class="hint">${esc(T.nota)}</p>` : ''}
+    <button class="btn primary wide" id="rep-xls">Bajar este reporte (Excel)</button>
+    <button class="btn ghost wide" id="rep-share">Compartir resumen</button>`,
+    after() {
+      document.querySelectorAll('[data-rt]').forEach((b) => (b.onclick = () => reemplazar('reportes', { tipo: b.dataset.rt, per, ref, f: {} })));
+      document.querySelectorAll('[data-rp]').forEach((b) => (b.onclick = () => reemplazar('reportes', { tipo, per: b.dataset.rp, ref, f: F })));
+      document.querySelectorAll('[data-rr]').forEach((b) => (b.onclick = () => reemplazar('reportes', { tipo, per, ref: b.dataset.rr, f: F })));
+      document.querySelectorAll('.rf').forEach((x) => (x.onchange = () => reemplazar('reportes', { tipo, per, ref, f: { ...F, [x.dataset.k]: x.value || undefined } })));
+      const rc = $('#rf-clear'); if (rc) rc.onclick = () => reemplazar('reportes', { tipo, per, ref, f: {} });
+      const filtTxt = () => Object.entries(F).filter(([, v]) => v).map(([k, v]) => k === 'sabor' ? heladoPor(v)?.nombre : k === 'mp' ? mpNombre(v) : k === 'envase' ? ENVASES.find((e) => e.id === v)?.nombre : k === 'canal' ? (v === 'local' ? 'Local' : 'Gastronomía') : k === 'clase' ? (v === 'envases' ? 'Envases' : 'Materias primas') : v).join(', ');
+      const nombreT = REP_TIPOS.find(([k]) => k === tipo)[1];
+      $('#rep-xls').onclick = () => {
+        const x = (v) => esc(String(v ?? '')).replace(/\n/g, '&#10;');
+        const fila = (f, h) => `<Row>${f.map((c) => typeof c === 'number' && !h ? `<Cell><Data ss:Type="Number">${c}</Data></Cell>` : `<Cell${h ? ' ss:StyleID="h"' : ''}><Data ss:Type="String">${x(c)}</Data></Cell>`).join('')}</Row>`;
+        const res = `<Worksheet ss:Name="Resumen"><Table>${fila([`${nombreT} · ${r.txt}${conFiltro ? ' · filtro: ' + filtTxt() : ''}`], true)}${T.resumen.map((f) => fila(f)).join('')}${T.nota ? fila([T.nota]) : ''}</Table></Worksheet>`;
+        const hojas = T.tablas.map((t) => `<Worksheet ss:Name="${x(t.nombre.slice(0, 31))}"><Table>${fila(t.cab, true)}${t.filas.map((f) => fila(f)).join('')}</Table></Worksheet>`).join('');
+        descargar(`fatto-reporte-${tipo}-${per}-${r.desde}.xls`, `<?xml version="1.0" encoding="UTF-8"?><?mso-application progid="Excel.Sheet"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Styles><Style ss:ID="h"><Font ss:Bold="1"/></Style></Styles>${res}${hojas}</Workbook>`, 'application/vnd.ms-excel');
+        toast('Reporte bajado', 'ok');
+      };
+      $('#rep-share').onclick = async () => {
+        const txt = `Fatto in Casa · ${nombreT} · ${r.txt}${conFiltro ? ' · ' + filtTxt() : ''}\n` + T.resumen.map(([k, v]) => `${k}: ${v}`).join('\n') + '\n' + T.tablas.filter((t) => t.filas.length).map((t) => `\n${t.nombre}:\n` + t.filas.slice(0, 15).map((f) => f.map((c) => (typeof c === 'number' ? fNum(c, c % 1 ? 2 : 0) : c)).join(' · ')).join('\n')).join('\n');
+        try { if (navigator.share) { await navigator.share({ title: `Reporte ${nombreT}`, text: txt }); return; } } catch (e) { if (e.name === 'AbortError') return; }
+        try { await navigator.clipboard.writeText(txt); toast('Resumen copiado. Pegalo en WhatsApp o en un mail.', 'ok'); } catch (e) { toast('No se pudo compartir desde este navegador', 'err'); }
+      };
+    } };
+};
 
 /* ----- Bloqueo de la app (huella / PIN). Es un bloqueo de pantalla: los datos siguen guardados en este dispositivo sin cifrar. ----- */
 let DESBLOQUEADA = false, OCULTA_DESDE = 0;
