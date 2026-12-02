@@ -1053,7 +1053,7 @@ function importarHist(f) {
 
 /* ----- Stock inicial desde la planilla ----- */
 const norm = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-function heladoPorNombre(n) { return S.helados.find((h) => h.activa !== false && norm(h.nombre) === norm(n)); }
+function heladoPorNombre(n) { return S.helados.find((h) => h.activa !== false && [h.nombre, ...(h.alias || [])].some((x) => norm(x) === norm(n))); }
 V['stock-inicial'] = () => {
   const si = HIST?.stockInicial; if (!si) return V['hist-ventas']({});
   const nuevos = [...new Set(si.filas.map((f) => f[0]))].filter((n) => !heladoPorNombre(n));
@@ -1103,9 +1103,15 @@ V.mermas = (st) => {
 /* ----- Actualizar recetas desde archivo (versiones nuevas; nunca borra) ----- */
 function aplicarRecetas(d) {
   const res = { mps: 0, bases: [], helados: [] };
+  S.helados.forEach((x) => { if (!x.id) x.id = uid('he'); });
   for (const m of d.mps || []) {
-    if (mpPor(m.id) || S.mps.some((x) => norm(x.nombre) === norm(m.nombre))) continue;
-    S.mps.push({ alias: [], controlStock: true, minimo: 0, unificado: false, nota: '', ...m }); res.mps++;
+    const exm = mpPor(m.id);
+    if (exm && m.renombrar && exm.nombre !== m.nombre) {
+      exm.alias = [...new Set([...(exm.alias || []), exm.nombre, ...(m.alias || [])])].filter((x) => x !== m.nombre);
+      exm.nombre = m.nombre; if (m.nota) exm.nota = m.nota; res.mps++; continue;
+    }
+    if (exm || S.mps.some((x) => norm(x.nombre) === norm(m.nombre))) continue;
+    { const nm = { alias: [], controlStock: true, minimo: 0, unificado: false, nota: '', ...m }; delete nm.renombrar; S.mps.push(nm); } res.mps++;
   }
   for (const b of d.bases || []) {
     if (baseVersion(b.id, b.version)) continue;
@@ -1116,10 +1122,11 @@ function aplicarRecetas(d) {
     res.bases.push(`${b.id} v${b.version}`);
   }
   for (const h of d.helados || []) {
-    const ex = S.helados.find((x) => x.id === h.id) || heladoPorNombre(h.nombre);
-    if (!ex) { S.helados.push({ activa: true, version: 1, creado: new Date().toISOString(), ...JSON.parse(JSON.stringify(h)) }); res.helados.push(h.nombre + ' (nuevo)'); continue; }
+    const ex = (h.id && S.helados.find((x) => x.id === h.id)) || [h.nombre, ...(h.alias || [])].map(heladoPorNombre).find(Boolean);
+    if (ex && h.alias) ex.alias = [...new Set([...(ex.alias || []), ...h.alias, h.nombre])].filter((x) => x !== ex.nombre);
+    if (!ex) { S.helados.push({ id: uid('he'), activa: true, version: 1, creado: new Date().toISOString(), ...JSON.parse(JSON.stringify(h)) }); res.helados.push(h.nombre + ' (nuevo)'); continue; }
     const igual = ex.base === h.base && JSON.stringify(ex.extras) === JSON.stringify(h.extras || []) && JSON.stringify(ex.rinde || {}) === JSON.stringify(h.rinde || {});
-    if (igual) continue;
+    if (igual) { if (h.nota && ex.nota !== h.nota) { ex.nota = h.nota; res.helados.push(h.nombre + ' (nota)'); } continue; }
     ex.historial = [...(ex.historial || []), { ...JSON.parse(JSON.stringify(ex)), historial: undefined, hasta: new Date().toISOString() }];
     Object.assign(ex, { base: h.base, extras: h.extras || [], nota: h.nota ?? ex.nota, origen: h.origen, version: (ex.version || 1) + 1, activa: true });
     if (h.pesos) ex.pesos = { ...ex.pesos, ...h.pesos };
@@ -1136,7 +1143,7 @@ function importarRecetas(f) {
     let d; try { d = JSON.parse(r.result); } catch (e) { toast('El archivo no es válido', 'err'); return; }
     if (!d || (!Array.isArray(d.bases) && !Array.isArray(d.helados))) { toast('No es un archivo de recetas de esta app', 'err'); return; }
     const res = aplicarRecetas(d); guardar();
-    const partes = [res.bases.length ? 'bases: ' + res.bases.join(', ') : '', res.helados.length ? 'helados: ' + res.helados.join(', ') : '', res.mps ? res.mps + ' materias primas nuevas' : ''].filter(Boolean);
+    const partes = [res.bases.length ? 'bases: ' + res.bases.join(', ') : '', res.helados.length ? 'helados: ' + res.helados.join(', ') : '', res.mps ? res.mps + ' materias primas nuevas o renombradas' : ''].filter(Boolean);
     toast(partes.length ? 'Actualizado. ' + partes.join(' · ') : 'No había nada nuevo en el archivo', partes.length ? 'ok' : '');
     render();
   };
@@ -1248,6 +1255,7 @@ function migrar2() {
 }
 function migrar3() {
   S.ventas = S.ventas || []; S.cierres = S.cierres || []; S.precios = S.precios || [];
+  (S.helados || []).forEach((x) => { if (!x.id) x.id = uid('he'); });
   for (const e of ENVASES) if (!mpPor(ENV_MP[e.id].id)) S.mps.push({ ...ENV_MP[e.id], alias: [], unidad: 'unidad', controlStock: true, minimo: 0, unificado: false, nota: 'Envase: se descuenta al producir helado' });
 }
 const ENV_MP = { pote: { id: 'mp-envase-pote', nombre: 'Envase: pote telgopor ½ kg' }, balde: { id: 'mp-envase-balde', nombre: 'Envase: balde plástico 3 kg' }, potecito: { id: 'mp-envase-potecito', nombre: 'Envase: potecito polipapel 180 g' } };
