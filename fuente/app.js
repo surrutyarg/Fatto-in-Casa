@@ -168,7 +168,7 @@ V.inicio = () => {
     titulo: 'Fatto in Casa', inicio: true, html: `
     <div class="grid-main">
       <button class="tile t-prod" data-go="producir"><span class="tile-k">Producir</span><span class="tile-s">Base del día 1 o helado del día 2</span></button>
-      <button class="tile" data-go="stock"><span class="tile-k">Stock</span><span class="tile-s">${negativos ? `<b class="crit-t">${negativos} en negativo</b>` : bajos ? `<b class="warn-t">${bajos} bajo el mínimo</b>` : 'Materias primas y helado'}</span></button>
+      <button class="tile" data-go="stock"><span class="tile-k">Stock</span><span class="tile-s">${negativos ? `<b class="crit-t">${negativos} materias primas en negativo</b>` : bajos ? `<b class="warn-t">${bajos} bajo el mínimo</b>` : 'Materias primas, bases y helado'}</span></button>
       <button class="tile" data-go="compras"><span class="tile-k">Compras</span><span class="tile-s">Registrar lo que entra, con marca</span></button>
       <button class="tile" data-go="vender"><span class="tile-k">Vender</span><span class="tile-s">${cierrePendiente() ? '<b class="warn-t">Falta el cierre del lunes</b>' : 'Gastronomía y cierre del lunes'}</span></button>
     </div>
@@ -201,13 +201,24 @@ V.stock = (st) => {
         <span class="qty ${cls}">${fCant(s, m.unidad)}${cls === 'crit' ? '<small>negativo</small>' : cls === 'warn' ? '<small>bajo mínimo</small>' : ''}</span></button>`;
     }).join('')}</div>`;
   } else {
-    const hs = S.helados.filter((h) => h.activa !== false);
-    body = hs.length ? `<p class="hint">Unidades por sabor y envase. Tocá un número para corregir con el conteo.</p>
+    const hs = S.helados.filter((h) => h.activa !== false && (ENVASES.some((e) => stockHelado(h.id, e.id) !== 0) || st.todos));
+    body = hs.length || S.helados.length ? `<p class="hint">Unidades por sabor y envase. Tocá un número para corregir con el conteo.${st.todos ? '' : ' Se muestran los sabores con stock: <button class="linkbtn" data-go="stock" data-tab="helado" data-todos="1">ver todos</button>.'}</p>
       <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Sabor</th>${ENVASES.map((e) => `<th class="n">${e.col}</th>`).join('')}</tr></thead><tbody>
       ${hs.map((h) => `<tr><td>${esc(h.nombre)}</td>${ENVASES.map((e) => { const s = stockHelado(h.id, e.id); return `<td class="n"><button class="cell ${s < 0 ? 'crit-t' : ''}" data-go="ajuste" data-tipo="helado" data-ref="${h.id}" data-env="${e.id}" aria-label="${esc(h.nombre)}, ${e.nombre}: ${s}">${s}</button></td>`; }).join('')}</tr>`).join('')}
-      </tbody></table></div>` : `<div class="empty"><p>Todavía no hay helados terminados cargados.</p><button class="btn primary" data-go="helado-edit">Cargar el primer helado</button></div>`;
+      </tbody><tfoot><tr><td>Total</td>${ENVASES.map((e) => `<td class="n">${hs.reduce((a, h) => a + stockHelado(h.id, e.id), 0)}</td>`).join('')}</tr></tfoot></table></div>
+      <p class="foot">Aprox. ${fG(hs.reduce((a, h) => a + ENVASES.reduce((b, e) => b + Math.max(0, stockHelado(h.id, e.id)) * pesoEnvase(h, e.id).g, 0), 0))} de helado</p>` : `<div class="empty"><p>Todavía no hay helados terminados cargados.</p><button class="btn primary" data-go="helado-edit">Cargar el primer helado</button></div>`;
   }
-  return { titulo: 'Stock', html: `<div class="seg" role="tablist"><button role="tab" aria-selected="${tab === 'mp'}" data-tab-set="mp">Materias primas</button><button role="tab" aria-selected="${tab === 'helado'}" data-tab-set="helado">Helado</button></div>${body}` };
+  if (tab === 'semi') {
+    const pend = prodsValidas().filter((p) => p.tipo === 'base' && !p.usadaEn).sort((a, b) => a.fecha.localeCompare(b.fecha));
+    const dias = (f) => Math.round((new Date(hoy() + 'T12:00:00') - new Date(f + 'T12:00:00')) / 864e5);
+    body = `<p class="hint">Bases (semielaborados) hechas el día 1 que todavía no se convirtieron en helado. Se usan enteras al día siguiente; lo que sobra es merma del helado.</p>
+    ${pend.length ? `<div class="list">${pend.map((p) => { const d = dias(p.fecha); return `<button class="li" data-go="prod-ver" data-id="${p.id}"><span>${esc(prodTitulo(p))}<small class="mut"> · ${fFecha(p.fecha)}</small></span><span class="qty ${d > 1 ? 'warn' : ''}">${fG(kgBaseProd(p))}<small>${d === 0 ? 'de hoy' : d === 1 ? 'de ayer' : 'hace ' + d + ' días'}</small></span></button>`; }).join('')}</div>
+      <p class="foot">Total: ${fG(pend.reduce((a, p) => a + kgBaseProd(p), 0))} en ${pend.length} ${pend.length === 1 ? 'tanda' : 'tandas'}</p>
+      <button class="btn primary wide" data-go="producir" data-tab="helado">Convertir en helado</button>`
+    : '<div class="empty"><p>No hay bases esperando. Todo lo del día 1 ya se convirtió en helado.</p></div>'}`;
+  }
+  const nSemi = prodsValidas().filter((p) => p.tipo === 'base' && !p.usadaEn).length;
+  return { titulo: 'Stock', html: `<div class="seg seg3" role="tablist"><button role="tab" aria-selected="${tab === 'mp'}" data-tab-set="mp">Materias primas</button><button role="tab" aria-selected="${tab === 'semi'}" data-tab-set="semi">Bases${nSemi ? ` (${nSemi})` : ''}</button><button role="tab" aria-selected="${tab === 'helado'}" data-tab-set="helado">Terminado</button></div>${body}` };
 };
 
 V.ajuste = (st) => {
