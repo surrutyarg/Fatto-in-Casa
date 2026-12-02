@@ -1106,12 +1106,18 @@ function aplicarRecetas(d) {
   S.helados.forEach((x) => { if (!x.id) x.id = uid('he'); });
   for (const m of d.mps || []) {
     const exm = mpPor(m.id);
-    if (exm && m.renombrar && exm.nombre !== m.nombre) {
-      exm.alias = [...new Set([...(exm.alias || []), exm.nombre, ...(m.alias || [])])].filter((x) => x !== m.nombre);
-      exm.nombre = m.nombre; if (m.nota) exm.nota = m.nota; res.mps++; continue;
+    if (exm && (m.renombrar || m.actualizar)) {
+      const antes = JSON.stringify(exm);
+      const nombre = m.renombrar ? m.nombre : exm.nombre;
+      exm.alias = [...new Set([...(exm.alias || []), exm.nombre, ...(m.alias || [])])].filter((x) => x !== nombre);
+      exm.nombre = nombre;
+      if (typeof m.controlStock === 'boolean') exm.controlStock = m.controlStock;
+      if (m.nota) exm.nota = m.nota;
+      if (JSON.stringify(exm) !== antes) res.mps++;
+      continue;
     }
     if (exm || S.mps.some((x) => norm(x.nombre) === norm(m.nombre))) continue;
-    { const nm = { alias: [], controlStock: true, minimo: 0, unificado: false, nota: '', ...m }; delete nm.renombrar; S.mps.push(nm); } res.mps++;
+    { const nm = { alias: [], controlStock: true, minimo: 0, unificado: false, nota: '', ...m }; delete nm.renombrar; delete nm.actualizar; S.mps.push(nm); } res.mps++;
   }
   for (const b of d.bases || []) {
     if (baseVersion(b.id, b.version)) continue;
@@ -1143,7 +1149,7 @@ function importarRecetas(f) {
     let d; try { d = JSON.parse(r.result); } catch (e) { toast('El archivo no es válido', 'err'); return; }
     if (!d || (!Array.isArray(d.bases) && !Array.isArray(d.helados))) { toast('No es un archivo de recetas de esta app', 'err'); return; }
     const res = aplicarRecetas(d); guardar();
-    const partes = [res.bases.length ? 'bases: ' + res.bases.join(', ') : '', res.helados.length ? 'helados: ' + res.helados.join(', ') : '', res.mps ? res.mps + ' materias primas nuevas o renombradas' : ''].filter(Boolean);
+    const partes = [res.bases.length ? 'bases: ' + res.bases.join(', ') : '', res.helados.length ? 'helados: ' + res.helados.join(', ') : '', res.mps ? res.mps + ' materias primas nuevas o actualizadas' : ''].filter(Boolean);
     toast(partes.length ? 'Actualizado. ' + partes.join(' · ') : 'No había nada nuevo en el archivo', partes.length ? 'ok' : '');
     render();
   };
