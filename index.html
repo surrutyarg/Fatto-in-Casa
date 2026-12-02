@@ -726,7 +726,7 @@ function mermaDe(p) {
   const gBase = bs.reduce((a, b) => a + kgBaseProd(b), 0);
   const gExtras = miembros.flatMap((m) => m.consumos || []).filter((c) => c.unidad === 'g').reduce((a, c) => a + c.g, 0);
   const entra = gBase + gExtras, sale = miembros.reduce((a, m) => a + (m.kgEstimados || 0), 0);
-  return { entra, sale, merma: entra - sale, pct: entra ? (entra - sale) / entra : 0, gBase, gExtras, sabores: miembros.length };
+  return { entra, sale, merma: entra - sale, pct: gBase ? (entra - sale) / gBase : 0, gBase, gExtras, sabores: miembros.length };
 }
 /* Rinde real por tanda: producciones de un solo sabor y un solo tipo de envase, con la base vinculada */
 function rindeReal(hId, envId) {
@@ -873,7 +873,7 @@ function prodHelado(st, seg) {
         const tandas = tandasSel();
         const rin = Object.entries(h.rinde || {}).filter(([, v]) => v > 0);
         $('#ph-esp').innerHTML = rin.length && tandas ? 'Según la fórmula: ' + rin.map(([k, v]) => { const n = Math.round(v * tandas * 10) / 10; const e = ENVASES.find((x) => x.id === k); return `${fNum(n, n % 1 ? 1 : 0)} ${(n === 1 ? e.nombre : e.corto).toLowerCase()}`; }).join(' o ') + ` con ${fMult(tandas)} ${tandas === 1 ? 'tanda' : 'tandas'}${h.vueltasPorTanda ? ` (${fNum(tandas * h.vueltasPorTanda, 0)} vueltas de máquina)` : ''}.` : '';
-        $('#ph-merma').innerHTML = !ids.length || !sale ? '' : `Entra ${fG(entra)} · sale ${fG(sale)} · <span class="${entra - sale < 0 ? 'crit-t' : ''}">merma ${fG(entra - sale)} (${fPct(entra ? (entra - sale) / entra : 0)})</span>${ENVASES.some((e) => env[e.id] && pesoEnvase(h, e.id).prov) ? '<br><small class="mut">con peso provisorio de envase</small>' : ''}`;
+        $('#ph-merma').innerHTML = !ids.length || !sale ? '' : `Base usada ${fG(sale - (entra - gBase))} de ${fG(gBase)} hecha<br><small class="mut">helado ${fG(sale)} − agregados ${fG(entra - gBase)}</small><br><span class="${entra - sale < 0 ? 'crit-t' : ''}">Merma de base ${fG(entra - sale)} (${fPct(gBase ? (entra - sale) / gBase : 0)})</span>${ENVASES.some((e) => env[e.id] && pesoEnvase(h, e.id).prov) ? '<br><small class="mut">con peso provisorio de envase</small>' : ''}`;
       };
       document.querySelectorAll('.pb-sel, .ph-env').forEach((x) => x.addEventListener('input', calc)); document.querySelectorAll('.pb-sel').forEach((x) => x.addEventListener('change', calc)); calc();
       sv.onclick = () => {
@@ -924,7 +924,7 @@ V['prod-ver'] = (st) => {
     ${p.tipo === 'helado' ? `<dl class="dl">${ENVASES.filter((e) => p.envases[e.id]).map((e) => `<dt>${e.corto}</dt><dd>${p.envases[e.id]}</dd>`).join('')}<dt>Kilos (estimado)</dt><dd>${fG(p.kgEstimados || 0)}</dd>
       <dt>Base usada</dt><dd>${basesDe(p).length ? basesDe(p).map((id) => { const pb = S.producciones.find((x) => x.id === id); return pb ? `<button class="linkbtn" data-go="prod-ver" data-id="${pb.id}">${esc(prodTitulo(pb))}, ${fFecha(pb.fecha)}</button>` : ''; }).join('<br>') : '<span class="warn-t">sin vincular</span>'}</dd>
       ${p.grupo ? `<dt>Misma base que</dt><dd>${grupoDe(p).filter((x) => x.id !== p.id).map((x) => `<button class="linkbtn" data-go="prod-ver" data-id="${x.id}">${esc(prodTitulo(x))}: ${ENVASES.filter((e) => x.envases[e.id]).map((e) => x.envases[e.id] + ' ' + e.corto.toLowerCase()).join(', ')}</button>`).join('<br>') || '—'}</dd>` : ''}
-      ${(() => { const m = mermaDe(p); return m ? `<dt>Merma${m.sabores > 1 ? ' de la tanda completa (' + m.sabores + ' sabores)' : ''}</dt><dd class="${m.merma < 0 ? 'crit-t' : ''}"><b>${fG(m.merma)} (${fPct(m.pct)})</b><br><small class="mut">entra ${fG(m.entra)} (base ${fG(m.gBase)}${m.gExtras ? ' + extras ' + fG(m.gExtras) : ''}) · sale ${fG(m.sale)}</small></dd>` : ''; })()}
+      ${(() => { const m = mermaDe(p); return m ? `<dt>Merma${m.sabores > 1 ? ' de la tanda completa (' + m.sabores + ' sabores)' : ''}</dt><dd class="${m.merma < 0 ? 'crit-t' : ''}"><b>${fG(m.merma)} (${fPct(m.pct)})</b><br><small class="mut">base hecha ${fG(m.gBase)} · base usada ${fG(m.sale - m.gExtras)} (helado ${fG(m.sale)}${m.gExtras ? ' − agregados ' + fG(m.gExtras) : ''})</small></dd>` : ''; })()}
       ${ENVASES.some((e) => p.pesajes?.[e.id]?.length) ? `<dt>Pesajes</dt><dd>${ENVASES.filter((e) => p.pesajes[e.id]?.length).map((e) => `${e.nombre}: ${p.pesajes[e.id].join(', ')} g`).join('<br>')}</dd>` : ''}</dl>`
       : p.tipo === 'exprimido' ? `<dl class="dl"><dt>${esc(frutaDe(p).nombre)}</dt><dd>${fG(p.limonG)}</dd><dt>Jugo</dt><dd>${fG(p.jugoG)}</dd><dt>Rendimiento</dt><dd><b>${fPct(p.jugoG / p.limonG)}</b></dd><dt>Costo del jugo</dt><dd>${(() => { const c = S.compras.find((x) => x.id === p.compraJugo); return c && c.precio > 0 ? fPesos(c.precio) + ' (' + fPesos(c.precio / c.cantidad * 1000) + '/kg)' : 'sin precio de la fruta'; })()}</dd></dl>`
       : `<dl class="dl"><dt>Rendimiento esperado</dt><dd>${p.rendimientoEsperado ? fG(p.rendimientoEsperado) : 'sin dato'}</dd><dt>Estado</dt><dd>${p.usadaEn ? `<button class="linkbtn" data-go="prod-ver" data-id="${p.usadaEn}">usada en helado</button>` : 'espera convertirse en helado'}</dd></dl>`}
@@ -1230,12 +1230,12 @@ V['stock-inicial'] = () => {
 V.mermas = (st) => {
   const vistos = new Set();
   const ps = prodsValidas().filter((p) => p.tipo === 'helado').filter((p) => { if (!p.grupo) return true; if (vistos.has(p.grupo)) return false; vistos.add(p.grupo); return true; }).map((p) => ({ p, m: mermaDe(p), nom: [...new Set(grupoDe(p).map((x) => heladoPor(x.helado)?.nombre || ''))].join(' + ') })).filter((x) => x.m).sort((a, b) => b.p.fecha.localeCompare(a.p.fecha));
-  const agrupar = (key) => { const g = {}; for (const x of ps) { const k = key(x); const r = (g[k] = g[k] || { entra: 0, merma: 0, n: 0 }); r.entra += x.m.entra; r.merma += x.m.merma; r.n++; } return Object.entries(g); };
+  const agrupar = (key) => { const g = {}; for (const x of ps) { const k = key(x); const r = (g[k] = g[k] || { entra: 0, merma: 0, n: 0 }); r.entra += x.m.gBase; r.merma += x.m.merma; r.n++; } return Object.entries(g); };
   const porSabor = agrupar((x) => x.nom).sort((a, b) => b[1].merma / b[1].entra - a[1].merma / a[1].entra);
   const porMes = agrupar((x) => x.p.fecha.slice(0, 7)).sort((a, b) => b[0].localeCompare(a[0]));
   const fila = (k, r) => `<div class="li static"><span>${esc(k)}<small class="mut"> · ${r.n} ${r.n === 1 ? 'tanda' : 'tandas'}</small></span><span class="qty">${fPct(r.entra ? r.merma / r.entra : 0)}<small>${fG(r.merma)} de ${fG(r.entra)}</small></span></div>`;
   return { titulo: 'Mermas', html: ps.length ? `
-    <p class="hint">Merma = base usada + extras − helado envasado. Mientras el peso de los envases sea provisorio, el número es aproximado.</p>
+    <p class="hint">Merma = base hecha − base usada (base usada = helado envasado − agregados). El % es sobre la base hecha. Mientras el peso de los envases sea provisorio, el número es aproximado.</p>
     <h2 class="sec">Por sabor</h2><div class="list">${porSabor.map(([k, r]) => fila(k, r)).join('')}</div>
     <h2 class="sec">Por mes</h2><div class="list">${porMes.map(([k, r]) => fila(MESES[+k.slice(5) - 1] + ' ' + k.slice(0, 4), r)).join('')}</div>
     <h2 class="sec">Por tanda</h2><div class="list">${ps.slice(0, 30).map((x) => `<button class="li" data-go="prod-ver" data-id="${x.p.id}"><span><small class="mut">${fFecha(x.p.fecha)}</small><br>${esc(x.nom)}</span><span class="qty ${x.m.merma < 0 ? 'crit' : ''}">${fPct(x.m.pct)}<small>${fG(x.m.merma)}</small></span></button>`).join('')}</div>`
