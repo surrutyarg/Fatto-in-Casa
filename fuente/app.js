@@ -456,7 +456,8 @@ V['helado-edit'] = (st) => {
       <button type="button" class="btn ghost" id="add">Agregar extra</button></fieldset>
       <fieldset><legend>Rinde por tanda de base</legend>
       <div class="three">${ENVASES.map((e) => `<div><label for="h-r-${e.id}">${e.corto}</label><input id="h-r-${e.id}" inputmode="numeric" value="${d.rinde?.[e.id] ? fNum(d.rinde[e.id], d.rinde[e.id] % 1 ? 1 : 0) : ''}" placeholder="—"></div>`).join('')}</div>
-      <p class="hint">Cuántos envases salen de una tanda. Sirve para comparar con lo que sale de verdad y seguir la merma.</p></fieldset>
+      <label for="h-vt">Vueltas de máquina por tanda</label><input id="h-vt" inputmode="numeric" value="${d.vueltasPorTanda || ''}" placeholder="ej.: 3">
+      <p class="hint">Cuántos envases salen de una tanda de base. Sirve para comparar con lo que sale de verdad y seguir la merma.</p></fieldset>
       <fieldset><legend>Peso de helado por envase (provisorio)</legend>
       <div class="three">${ENVASES.map((e) => `<div><label for="h-p-${e.id}">${e.nombre} (g)</label><input id="h-p-${e.id}" inputmode="decimal" value="${d.pesos?.[e.id] ?? e.gProv}"></div>`).join('')}</div>
       <p class="hint">Se reemplaza por el promedio real cuando pesás envases al producir.${h ? ' ' + ENVASES.map((e) => { const p = pesoPromedio(h.id, e.id); return p ? `${e.nombre}: promedio ${fNum(p.g)} g (${p.n} pesajes)` : ''; }).filter(Boolean).join(' · ') : ''}</p></fieldset>
@@ -465,7 +466,7 @@ V['helado-edit'] = (st) => {
     </form>
     ${h ? '<button class="btn ghost danger-t wide" id="baja">Dar de baja este sabor</button>' : ''}`,
     after() {
-      const leer = () => ({ ...d, nombre: $('#h-n').value, base: $('#h-b').value, nota: $('#h-nota').value, extras: d.extras.map((x, k) => ({ mp: $(`[data-k="${k}"][data-f="mp"]`).value, cant: numIn($(`[data-k="${k}"][data-f="cant"]`).value) })), pesos: Object.fromEntries(ENVASES.map((e) => [e.id, numIn($('#h-p-' + e.id).value) || e.gProv])), rinde: Object.fromEntries(ENVASES.map((e) => [e.id, numIn($('#h-r-' + e.id).value) || 0]).filter(([, v]) => v > 0)) });
+      const leer = () => ({ ...d, nombre: $('#h-n').value, base: $('#h-b').value, nota: $('#h-nota').value, extras: d.extras.map((x, k) => ({ mp: $(`[data-k="${k}"][data-f="mp"]`).value, cant: numIn($(`[data-k="${k}"][data-f="cant"]`).value) })), pesos: Object.fromEntries(ENVASES.map((e) => [e.id, numIn($('#h-p-' + e.id).value) || e.gProv])), vueltasPorTanda: Math.round(numIn($('#h-vt').value)) || 0, rinde: Object.fromEntries(ENVASES.map((e) => [e.id, numIn($('#h-r-' + e.id).value) || 0]).filter(([, v]) => v > 0)) });
       const sug = () => { const b = baseActiva($('#h-b').value); const x = b?.extrasSugeridos || []; $('#h-sug').innerHTML = x.length ? `La receta de esta base indica para el helado: ${x.map((e) => esc(mpNombre(e.mp)) + ' ' + e.cant + ' g').join(', ')}. <button type="button" class="linkbtn" id="usar-sug">Agregar como extra</button>` : ''; const u = $('#usar-sug'); if (u) u.onclick = () => { const n = leer(); x.forEach((e) => { if (!n.extras.some((y) => y.mp === e.mp)) n.extras.push({ mp: e.mp, cant: e.cant }); }); reemplazar('helado-edit', { id: st.id, d: n }); }; };
       $('#h-b').onchange = sug; sug();
       $('#add').onclick = () => { const n = leer(); n.extras.push({ mp: S.mps[0].id, cant: 0 }); reemplazar('helado-edit', { id: st.id, d: n }); };
@@ -611,7 +612,7 @@ function prodHelado(st, seg) {
         const entra = gBase + extrasG;
         const tandas = ids.reduce((a, id) => a + (S.producciones.find((x) => x.id === id)?.mult || 1), 0);
         const rin = Object.entries(h.rinde || {}).filter(([, v]) => v > 0);
-        $('#ph-esp').innerHTML = rin.length && tandas ? 'Según la fórmula: ' + rin.map(([k, v]) => `${fNum(v * tandas, (v * tandas) % 1 ? 1 : 0)} ${ENVASES.find((e) => e.id === k).corto.toLowerCase()}`).join(' o ') + ` con ${fNum(tandas, tandas % 1 ? 1 : 0)} ${tandas === 1 ? 'tanda' : 'tandas'}.` : '';
+        $('#ph-esp').innerHTML = rin.length && tandas ? 'Según la fórmula: ' + rin.map(([k, v]) => `${fNum(v * tandas, (v * tandas) % 1 ? 1 : 0)} ${ENVASES.find((e) => e.id === k).corto.toLowerCase()}`).join(' o ') + ` con ${fNum(tandas, tandas % 1 ? 1 : 0)} ${tandas === 1 ? 'tanda' : 'tandas'}${h.vueltasPorTanda ? ` (${fNum(tandas * h.vueltasPorTanda, 0)} vueltas de máquina)` : ''}.` : '';
         $('#ph-merma').innerHTML = !ids.length || !sale ? '' : `Entra ${fG(entra)} · sale ${fG(sale)} · <span class="${entra - sale < 0 ? 'crit-t' : ''}">merma ${fG(entra - sale)} (${fPct(entra ? (entra - sale) / entra : 0)})</span>${ENVASES.some((e) => env[e.id] && pesoEnvase(h, e.id).prov) ? '<br><small class="mut">con peso provisorio de envase</small>' : ''}`;
       };
       document.querySelectorAll('.pb-sel, .ph-env').forEach((x) => x.addEventListener('input', calc)); document.querySelectorAll('.pb-sel').forEach((x) => x.addEventListener('change', calc)); calc();
@@ -988,6 +989,7 @@ function aplicarRecetas(d) {
     Object.assign(ex, { base: h.base, extras: h.extras || [], nota: h.nota ?? ex.nota, origen: h.origen, version: (ex.version || 1) + 1, activa: true });
     if (h.pesos) ex.pesos = { ...ex.pesos, ...h.pesos };
     if (h.rinde) ex.rinde = { ...h.rinde };
+    if (h.vueltasPorTanda) ex.vueltasPorTanda = h.vueltasPorTanda;
     res.helados.push(h.nombre);
   }
   return res;
