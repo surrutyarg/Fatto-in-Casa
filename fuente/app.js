@@ -459,7 +459,8 @@ V['helado-edit'] = (st) => {
       <fieldset><legend>Rinde por tanda de base</legend>
       <div class="three">${ENVASES.map((e) => `<div><label for="h-r-${e.id}">${e.corto}</label><input id="h-r-${e.id}" inputmode="numeric" value="${d.rinde?.[e.id] ? fNum(d.rinde[e.id], d.rinde[e.id] % 1 ? 1 : 0) : ''}" placeholder="—"></div>`).join('')}</div>
       <label for="h-vt">Vueltas de máquina por tanda</label><input id="h-vt" inputmode="numeric" value="${d.vueltasPorTanda || ''}" placeholder="ej.: 3">
-      <p class="hint">Cuántos envases salen de una tanda de base. Sirve para comparar con lo que sale de verdad y seguir la merma.</p></fieldset>
+      <p class="hint">Cuántos envases salen de una tanda de base (valor de la fórmula, provisorio). Sirve para comparar con lo que sale de verdad y seguir la merma.</p>
+      ${h ? (() => { const rr = ENVASES.map((e) => ({ e, r: rindeReal(h.id, e.id) })).filter((x) => x.r); return rr.length ? `<div class="note ok"><b>Rinde real registrado</b><br>${rr.map(({ e, r }) => `${e.corto}: <b>${fNum(r.porTanda, 1)}</b> por tanda <small class="mut">(promedio de ${r.producciones} ${r.producciones === 1 ? 'producción' : 'producciones'}, ${fNum(r.tandas, r.tandas % 1 ? 1 : 0)} tandas; fórmula: ${d.rinde?.[e.id] ? fNum(d.rinde[e.id], 1) : '—'})</small> <button type="button" class="linkbtn rr-usar" data-e="${e.id}" data-v="${Math.round(r.porTanda * 10) / 10}">usar este valor</button>`).join('<br>')}<br><small class="mut">Cuenta solo producciones de un sabor y un tipo de envase con la base vinculada. Guardá el helado para que quede.</small></div>` : '<p class="hint">Todavía no hay producciones registradas para calcular el rinde real.</p>'; })() : ''}</fieldset>
       <fieldset><legend>Peso de helado por envase (provisorio)</legend>
       <div class="three">${ENVASES.map((e) => `<div><label for="h-p-${e.id}">${e.nombre} (g)</label><input id="h-p-${e.id}" inputmode="decimal" value="${d.pesos?.[e.id] ?? e.gProv}"></div>`).join('')}</div>
       <p class="hint">Se reemplaza por el promedio real cuando pesás envases al producir.${h ? ' ' + ENVASES.map((e) => { const p = pesoPromedio(h.id, e.id); return p ? `${e.nombre}: promedio ${fNum(p.g)} g (${p.n} pesajes)` : ''; }).filter(Boolean).join(' · ') : ''}</p></fieldset>
@@ -468,6 +469,7 @@ V['helado-edit'] = (st) => {
     </form>
     ${h && h.activa === false ? '<p class="note warn"><b>Fuera de circulación.</b> No aparece para producir, vender ni en el stock. Su historial de ventas se conserva.</p><button class="btn ghost wide" id="alta">Volver a ponerlo en circulación</button>' : h ? '<button class="btn ghost danger-t wide" id="baja">Sacar de circulación</button>' : ''}`,
     after() {
+      document.querySelectorAll('.rr-usar').forEach((b) => { b.onclick = () => { $('#h-r-' + b.dataset.e).value = String(b.dataset.v).replace('.', ','); toast('Valor cargado. Tocá Guardar helado para que quede.'); }; });
       const leer = () => ({ ...d, nombre: $('#h-n').value, base: $('#h-b').value, nota: $('#h-nota').value, extras: d.extras.map((x, k) => ({ mp: $(`[data-k="${k}"][data-f="mp"]`).value, cant: numIn($(`[data-k="${k}"][data-f="cant"]`).value) })), pesos: Object.fromEntries(ENVASES.map((e) => [e.id, numIn($('#h-p-' + e.id).value) || e.gProv])), vueltasPorTanda: Math.round(numIn($('#h-vt').value)) || 0, rinde: Object.fromEntries(ENVASES.map((e) => [e.id, numIn($('#h-r-' + e.id).value) || 0]).filter(([, v]) => v > 0)) });
       const sug = () => { const b = baseActiva($('#h-b').value); const x = b?.extrasSugeridos || []; $('#h-sug').innerHTML = x.length ? `La receta de esta base indica para el helado: ${x.map((e) => esc(mpNombre(e.mp)) + ' ' + e.cant + ' g').join(', ')}. <button type="button" class="linkbtn" id="usar-sug">Agregar como extra</button>` : ''; const u = $('#usar-sug'); if (u) u.onclick = () => { const n = leer(); x.forEach((e) => { if (!n.extras.some((y) => y.mp === e.mp)) n.extras.push({ mp: e.mp, cant: e.cant }); }); reemplazar('helado-edit', { id: st.id, d: n }); }; };
       $('#h-b').onchange = sug; sug();
@@ -563,13 +565,29 @@ function prodBase(st, seg) {
 }
 const basesDe = (p) => p.prodBases || (p.prodBase ? [p.prodBase] : []);
 function kgBaseProd(pb) { return pb.rendimientoEsperado || (pb.consumos || []).filter((c) => c.unidad === 'g').reduce((a, c) => a + c.g, 0); }
+const grupoDe = (p) => (p.grupo ? S.producciones.filter((x) => x.grupo === p.grupo && !x.anulada) : [p]);
 function mermaDe(p) {
-  const bs = basesDe(p).map((id) => S.producciones.find((x) => x.id === id)).filter(Boolean);
+  const miembros = grupoDe(p); if (!miembros.length) miembros.push(p);
+  const bs = [...new Set(miembros.flatMap(basesDe))].map((id) => S.producciones.find((x) => x.id === id)).filter(Boolean);
   if (!bs.length) return null;
   const gBase = bs.reduce((a, b) => a + kgBaseProd(b), 0);
-  const gExtras = (p.consumos || []).filter((c) => c.unidad === 'g').reduce((a, c) => a + c.g, 0);
-  const entra = gBase + gExtras, sale = p.kgEstimados || 0;
-  return { entra, sale, merma: entra - sale, pct: entra ? (entra - sale) / entra : 0, gBase, gExtras };
+  const gExtras = miembros.flatMap((m) => m.consumos || []).filter((c) => c.unidad === 'g').reduce((a, c) => a + c.g, 0);
+  const entra = gBase + gExtras, sale = miembros.reduce((a, m) => a + (m.kgEstimados || 0), 0);
+  return { entra, sale, merma: entra - sale, pct: entra ? (entra - sale) / entra : 0, gBase, gExtras, sabores: miembros.length };
+}
+/* Rinde real por tanda: producciones de un solo sabor y un solo tipo de envase, con la base vinculada */
+function rindeReal(hId, envId) {
+  const xs = prodsValidas().filter((p) => p.tipo === 'helado' && p.helado === hId && !p.grupo && basesDe(p).length && ENVASES.every((e) => e.id === envId ? p.envases[e.id] > 0 : !p.envases[e.id]))
+    .map((p) => ({ n: p.envases[envId], t: basesDe(p).reduce((a, id) => a + (S.producciones.find((x) => x.id === id)?.mult || 1), 0) })).filter((x) => x.t > 0);
+  if (!xs.length) return null;
+  const n = xs.reduce((a, x) => a + x.n, 0), t = xs.reduce((a, x) => a + x.t, 0);
+  return { porTanda: n / t, producciones: xs.length, tandas: t };
+}
+/* Fracción de tanda que representan unos envases según el rinde de la fórmula (null si no hay rinde para esos envases) */
+function fraccionTanda(h, env) {
+  let f = 0, ok = false;
+  for (const e of ENVASES) { if (!env[e.id]) continue; const r = h?.rinde?.[e.id]; if (!(r > 0)) return null; f += env[e.id] / r; ok = true; }
+  return ok ? f : 0;
 }
 function vincularBases(p, ids) {
   for (const id of basesDe(p)) { const pb = S.producciones.find((x) => x.id === id); if (pb && pb.usadaEn === p.id) pb.usadaEn = null; }
@@ -589,10 +607,15 @@ function prodHelado(st, seg) {
       <fieldset><legend>Bases del día 1 que se usan</legend>
       ${pend.length ? pend.map((p) => `<label class="check"><input type="checkbox" class="pb-sel" value="${p.id}" ${sel.includes(p.id) ? 'checked' : ''}> ${fFecha(p.fecha)} · ${esc(baseActiva(p.base)?.nombre || p.base)}${p.mult !== 1 ? ' × ' + fNum(p.mult, 1) : ''} <small class="mut">(${fG(kgBaseProd(p))})</small></label>`).join('') : '<p class="note warn">No hay bases registradas sin usar. Podés seguir: el helado suma stock, pero no se calcula la merma.</p>'}
       <p class="hint">La base se usa entera: lo que no entra en los envases queda como merma de esta tanda.</p></fieldset>
-      ${ls.length ? `<p class="lbl">Extras de esta tanda</p><div class="list">${ls.map((l) => `<div class="li static"><span>${esc(mpNombre(l.mp))}${l.lotes.length ? `<small class="mut"> · ${esc(l.lotes.map((x) => marcaDe(x.compra)).join(' + '))}</small>` : ''}</span><span class="qty">${fCant(l.g, l.unidad)}</span></div>`).join('')}</div>` : ''}
+      ${ls.length ? `<p class="lbl">Extras de ${esc(h.nombre)}</p><div class="list">${ls.map((l, k) => `<div class="li static"><span>${esc(mpNombre(l.mp))}${l.lotes.length ? `<small class="mut"> · ${esc(l.lotes.map((x) => marcaDe(x.compra)).join(' + '))}</small>` : ''}</span><span class="qty" id="ph-x-${k}">${fCant(l.g, l.unidad)}</span></div>`).join('')}</div><p class="hint">La fórmula indica ${h.extras.map((x) => fCant(x.cant, mpPor(x.mp)?.unidad || 'g') + ' de ' + esc(mpNombre(x.mp))).join(', ')} por tanda; se descuenta según las tandas que van a este sabor.</p>` : ''}
       <fieldset><legend>Envases llenados</legend>
       <div class="three">${ENVASES.map((e) => `<div><label for="ph-e-${e.id}">${e.corto}</label><input id="ph-e-${e.id}" class="ph-env" inputmode="numeric" placeholder="0" autocomplete="off"></div>`).join('')}</div>
-      <p class="hint" id="ph-esp"></p><p class="big-name" id="ph-merma"></p></fieldset>
+      <p class="hint" id="ph-esp"></p></fieldset>
+      <fieldset><legend>¿Salió otro sabor de la misma base?</legend>
+      <div id="ph-otros"></div>
+      <button type="button" class="btn ghost" id="ph-add">Agregar otro sabor</button>
+      <p class="hint">Ej.: 2 tandas de Base Chocolate → 2 baldes de Chocolate y 1 balde de Chocolate con Almendras. Los extras del otro sabor se calculan por la parte de tanda que le toca (podés corregirlos). La merma se calcula sobre el total.</p></fieldset>
+      <p class="big-name" id="ph-merma"></p>
       <details><summary>Pesar envases para el promedio (diciembre)</summary>
       <p class="hint">Pesá algunos envases llenos (sin contar el envase vacío) y anotá los gramos separados por espacio. Ej.: 520 515 530</p>
       ${ENVASES.map((e) => `<label for="ph-w-${e.id}">${e.nombre}</label><input id="ph-w-${e.id}" inputmode="decimal" autocomplete="off">`).join('')}</details>
@@ -607,13 +630,32 @@ function prodHelado(st, seg) {
       const sv = $('#ph-save'); if (!sv) return;
       const leerSel = () => [...document.querySelectorAll('.pb-sel')].filter((c) => c.checked).map((c) => c.value);
       const leerEnv = () => Object.fromEntries(ENVASES.map((e) => [e.id, Math.max(0, Math.round(numIn($('#ph-e-' + e.id).value)))]));
-      const extrasG = h.extras.reduce((a, x) => a + (mpPor(x.mp)?.unidad === 'g' ? x.cant : 0), 0);
+      const otrosOpts = hs.filter((x) => x.id !== h.id).sort((a, b) => (a.base === h.base ? -1 : 0) - (b.base === h.base ? -1 : 0) || a.nombre.localeCompare(b.nombre));
+      const filasOtros = () => [...document.querySelectorAll('.ot-row')];
+      const leerOtro = (row) => { const oh = heladoPor(row.querySelector('.ot-h').value); const env = Object.fromEntries(ENVASES.map((e) => [e.id, Math.max(0, Math.round(numIn(row.querySelector(`.ot-e[data-e="${e.id}"]`).value)))])); const xs = oh ? oh.extras.map((x, k) => { const inp = row.querySelector(`.ot-x[data-k="${k}"]`); return { mp: x.mp, g: inp ? numIn(inp.value) : 0, unidad: mpPor(x.mp)?.unidad || 'g' }; }) : []; return { oh, env, xs }; };
+      const sugerirOtro = (row) => { const { oh, env } = leerOtro(row); if (!oh) return; const f = fraccionTanda(oh, env); row.querySelectorAll('.ot-x').forEach((inp) => { if (inp.dataset.manual) return; const x = oh.extras[+inp.dataset.k]; inp.value = f == null ? x.cant : r5(x.cant * f); }); const av = row.querySelector('.ot-av'); av.textContent = f == null && oh.extras.length ? 'Sin rinde cargado para ese envase: revisá los gramos de extras.' : ''; };
+      const pintarExtrasOtro = (row) => { const oh = heladoPor(row.querySelector('.ot-h').value); row.querySelector('.ot-xs').innerHTML = oh && oh.extras.length ? oh.extras.map((x, k) => `<label>${esc(mpNombre(x.mp))} (${mpPor(x.mp)?.unidad || 'g'})</label><input class="ot-x" data-k="${k}" inputmode="decimal" value="${x.cant}">`).join('') : oh ? '<p class="hint">Este sabor no lleva extras.</p>' : ''; row.querySelectorAll('.ot-x').forEach((i) => i.addEventListener('input', () => { i.dataset.manual = '1'; calc(); })); sugerirOtro(row); };
+      $('#ph-add').onclick = () => {
+        const div = document.createElement('div'); div.className = 'ot-row card';
+        div.innerHTML = `<label>Sabor</label><select class="ot-h"><option value="">Elegí…</option>${otrosOpts.map((x) => `<option value="${x.id}">${esc(x.nombre)}</option>`).join('')}</select>
+          <div class="three">${ENVASES.map((e) => `<div><label>${e.corto}</label><input class="ot-e" data-e="${e.id}" inputmode="numeric" placeholder="0" autocomplete="off"></div>`).join('')}</div>
+          <div class="ot-xs"></div><p class="hint warn-t ot-av"></p><button type="button" class="linkbtn ot-del">Quitar este sabor</button>`;
+        $('#ph-otros').appendChild(div);
+        div.querySelector('.ot-h').onchange = () => { pintarExtrasOtro(div); calc(); };
+        div.querySelectorAll('.ot-e').forEach((i) => i.addEventListener('input', () => { sugerirOtro(div); calc(); }));
+        div.querySelector('.ot-del').onclick = () => { div.remove(); calc(); };
+      };
+      const tandasSel = () => leerSel().reduce((a, id) => a + (S.producciones.find((x) => x.id === id)?.mult || 1), 0);
+      const factorPrincipal = () => { const t = tandasSel() || 1; const otros = filasOtros().map(leerOtro).filter((o) => o.oh); if (!otros.length) return t; const usado = otros.reduce((a, o) => a + (fraccionTanda(o.oh, o.env) || 0), 0); const fp = fraccionTanda(h, leerEnv()); return Math.max(0, fp != null && !h.extras.length ? fp : Math.min(t, Math.max(0, t - usado))); };
+      const extrasPrincipal = () => { const f = factorPrincipal(); return h.extras.map((x) => ({ mp: x.mp, g: f === 1 ? x.cant : r5(x.cant * f), unidad: mpPor(x.mp)?.unidad || 'g', chico: x.cant < 5 })); };
       const calc = () => {
         const ids = leerSel(); const env = leerEnv();
         const gBase = ids.reduce((a, id) => a + kgBaseProd(S.producciones.find((x) => x.id === id)), 0);
-        const sale = ENVASES.reduce((a, e) => a + env[e.id] * pesoEnvase(h, e.id).g, 0);
-        const entra = gBase + extrasG;
-        const tandas = ids.reduce((a, id) => a + (S.producciones.find((x) => x.id === id)?.mult || 1), 0);
+        const xp = extrasPrincipal(); xp.forEach((x, k) => { const el = $('#ph-x-' + k); if (el) el.textContent = fCant(x.g, x.unidad); });
+        const otros = filasOtros().map(leerOtro).filter((o) => o.oh);
+        const sale = ENVASES.reduce((a, e) => a + env[e.id] * pesoEnvase(h, e.id).g, 0) + otros.reduce((a, o) => a + ENVASES.reduce((b, e) => b + o.env[e.id] * pesoEnvase(o.oh, e.id).g, 0), 0);
+        const entra = gBase + xp.filter((x) => x.unidad === 'g').reduce((a, x) => a + x.g, 0) + otros.reduce((a, o) => a + o.xs.filter((x) => x.unidad === 'g').reduce((b, x) => b + x.g, 0), 0);
+        const tandas = tandasSel();
         const rin = Object.entries(h.rinde || {}).filter(([, v]) => v > 0);
         $('#ph-esp').innerHTML = rin.length && tandas ? 'Según la fórmula: ' + rin.map(([k, v]) => `${fNum(v * tandas, (v * tandas) % 1 ? 1 : 0)} ${ENVASES.find((e) => e.id === k).corto.toLowerCase()}`).join(' o ') + ` con ${fNum(tandas, tandas % 1 ? 1 : 0)} ${tandas === 1 ? 'tanda' : 'tandas'}${h.vueltasPorTanda ? ` (${fNum(tandas * h.vueltasPorTanda, 0)} vueltas de máquina)` : ''}.` : '';
         $('#ph-merma').innerHTML = !ids.length || !sale ? '' : `Entra ${fG(entra)} · sale ${fG(sale)} · <span class="${entra - sale < 0 ? 'crit-t' : ''}">merma ${fG(entra - sale)} (${fPct(entra ? (entra - sale) / entra : 0)})</span>${ENVASES.some((e) => env[e.id] && pesoEnvase(h, e.id).prov) ? '<br><small class="mut">con peso provisorio de envase</small>' : ''}`;
@@ -624,13 +666,27 @@ function prodHelado(st, seg) {
         if (!Object.values(envases).some((n) => n > 0)) { toast('Anotá cuántos envases llenaste', 'err'); return; }
         const pesajes = Object.fromEntries(ENVASES.map((e) => [e.id, ($('#ph-w-' + e.id).value || '').split(/[\s;]+/).map(numIn).filter((n) => n > 0)]));
         const ids = leerSel();
-        const ls = lineasConLotes(h.extras.map((x) => ({ mp: x.mp, g: x.cant, unidad: mpPor(x.mp)?.unidad || 'g', chico: x.cant < 5 })), {});
+        const otros = filasOtros().map(leerOtro).filter((o) => o.oh && Object.values(o.env).some((n) => n > 0));
+        if (filasOtros().some((r) => !r.querySelector('.ot-h').value)) { toast('Elegí el sabor de cada fila o quitala', 'err'); return; }
+        if (filasOtros().length !== otros.length) { toast('Anotá los envases del otro sabor', 'err'); return; }
+        const xp = extrasPrincipal();
+        const todas = lineasConLotes([...xp, ...otros.flatMap((o) => o.xs.filter((x) => x.g > 0))], {});
+        const ls = todas.slice(0, xp.length); let pos = xp.length;
         const kg = ENVASES.reduce((a, e) => a + envases[e.id] * pesoEnvase(h, e.id).g, 0);
         const p = { id: uid('pr'), tipo: 'helado', fecha: $('#ph-f').value || hoy(), helado: h.id, heladoVersion: h.version || 1, prodBases: [], envases, pesajes, kgEstimados: kg,
           consumos: [...ls.map((l) => ({ mp: l.mp, g: l.g, unidad: l.unidad, lotes: l.lotes, sinLote: l.sinLote, chico: l.chico })), ...consumosEnvases(envases)], nota: $('#ph-n').value.trim(), creado: new Date().toISOString() };
         vincularBases(p, ids);
         if (!h.base && ids.length) { const b0 = S.producciones.find((x) => x.id === ids[0]); if (b0) h.base = b0.base; }
-        S.producciones.push(p); guardar(); toast('Helado registrado. Base usada y stock actualizado.', 'ok'); pila = [{ v: 'inicio' }]; ir('prod-ver', { id: p.id });
+        S.producciones.push(p);
+        if (otros.length) {
+          p.grupo = uid('gr');
+          for (const o of otros) {
+            const n = o.xs.filter((x) => x.g > 0).length; const lo = todas.slice(pos, pos + n); pos += n;
+            S.producciones.push({ id: uid('pr'), tipo: 'helado', fecha: p.fecha, helado: o.oh.id, heladoVersion: o.oh.version || 1, prodBases: [...ids], grupo: p.grupo, envases: o.env, pesajes: {}, kgEstimados: ENVASES.reduce((a, e) => a + o.env[e.id] * pesoEnvase(o.oh, e.id).g, 0),
+              consumos: [...lo.map((l) => ({ mp: l.mp, g: l.g, unidad: l.unidad, lotes: l.lotes, sinLote: l.sinLote })), ...consumosEnvases(o.env)], nota: p.nota, creado: new Date().toISOString() });
+          }
+        }
+        guardar(); toast(otros.length ? `Registrados ${otros.length + 1} sabores de la misma base. Stock actualizado.` : 'Helado registrado. Base usada y stock actualizado.', 'ok'); pila = [{ v: 'inicio' }]; ir('prod-ver', { id: p.id });
       };
     } };
 }
@@ -651,7 +707,8 @@ V['prod-ver'] = (st) => {
     <div class="card"><p class="big-name">${esc(prodTitulo(p))}</p><p class="mut">${fFecha(p.fecha)}${p.anulada ? ' · <b class="crit-t">ANULADA</b>' : ''}${p.tipo === 'base' ? ` · versión ${p.baseVersion}` : ''}</p>
     ${p.tipo === 'helado' ? `<dl class="dl">${ENVASES.filter((e) => p.envases[e.id]).map((e) => `<dt>${e.corto}</dt><dd>${p.envases[e.id]}</dd>`).join('')}<dt>Kilos (estimado)</dt><dd>${fG(p.kgEstimados || 0)}</dd>
       <dt>Base usada</dt><dd>${basesDe(p).length ? basesDe(p).map((id) => { const pb = S.producciones.find((x) => x.id === id); return pb ? `<button class="linkbtn" data-go="prod-ver" data-id="${pb.id}">${esc(prodTitulo(pb))}, ${fFecha(pb.fecha)}</button>` : ''; }).join('<br>') : '<span class="warn-t">sin vincular</span>'}</dd>
-      ${(() => { const m = mermaDe(p); return m ? `<dt>Merma</dt><dd class="${m.merma < 0 ? 'crit-t' : ''}"><b>${fG(m.merma)} (${fPct(m.pct)})</b><br><small class="mut">entra ${fG(m.entra)} (base ${fG(m.gBase)}${m.gExtras ? ' + extras ' + fG(m.gExtras) : ''}) · sale ${fG(m.sale)}</small></dd>` : ''; })()}
+      ${p.grupo ? `<dt>Misma base que</dt><dd>${grupoDe(p).filter((x) => x.id !== p.id).map((x) => `<button class="linkbtn" data-go="prod-ver" data-id="${x.id}">${esc(prodTitulo(x))}: ${ENVASES.filter((e) => x.envases[e.id]).map((e) => x.envases[e.id] + ' ' + e.corto.toLowerCase()).join(', ')}</button>`).join('<br>') || '—'}</dd>` : ''}
+      ${(() => { const m = mermaDe(p); return m ? `<dt>Merma${m.sabores > 1 ? ' de la tanda completa (' + m.sabores + ' sabores)' : ''}</dt><dd class="${m.merma < 0 ? 'crit-t' : ''}"><b>${fG(m.merma)} (${fPct(m.pct)})</b><br><small class="mut">entra ${fG(m.entra)} (base ${fG(m.gBase)}${m.gExtras ? ' + extras ' + fG(m.gExtras) : ''}) · sale ${fG(m.sale)}</small></dd>` : ''; })()}
       ${ENVASES.some((e) => p.pesajes?.[e.id]?.length) ? `<dt>Pesajes</dt><dd>${ENVASES.filter((e) => p.pesajes[e.id]?.length).map((e) => `${e.nombre}: ${p.pesajes[e.id].join(', ')} g`).join('<br>')}</dd>` : ''}</dl>`
       : `<dl class="dl"><dt>Rendimiento esperado</dt><dd>${p.rendimientoEsperado ? fG(p.rendimientoEsperado) : 'sin dato'}</dd><dt>Estado</dt><dd>${p.usadaEn ? `<button class="linkbtn" data-go="prod-ver" data-id="${p.usadaEn}">usada en helado</button>` : 'espera convertirse en helado'}</dd></dl>`}
     ${p.consumos?.length ? `<p class="lbl">Materias primas y lotes</p><div class="tbl-wrap"><table class="tbl"><tbody>${p.consumos.map((c) => `<tr><td>${esc(mpNombre(c.mp))}${c.chico ? '<small class="warn-t"> · &lt;5 g</small>' : ''}<br><small class="mut">${c.lotes?.length ? esc(c.lotes.map((l) => marcaDe(l.compra)).join(' + ')) : mpPor(c.mp)?.controlStock === false ? 'sin control de stock' : 'sin lote'}${c.sinLote > 0 ? ' · ' + fCant(c.sinLote, c.unidad) + ' sin compra' : ''}</small></td><td class="n">${fCant(c.g, c.unidad)}</td></tr>`).join('')}</tbody></table></div>` : ''}
@@ -659,7 +716,7 @@ V['prod-ver'] = (st) => {
     ${p.tipo === 'helado' && !p.anulada ? (() => { const pend = prodsValidas().filter((x) => x.tipo === 'base' && !x.usadaEn); return pend.length ? `<div class="card"><p class="lbl">${basesDe(p).length ? 'Agregar otra base usada' : 'Vincular la base que se usó'}</p>${pend.map((x) => `<label class="check"><input type="checkbox" class="vb" value="${x.id}"> ${fFecha(x.fecha)} · ${esc(prodTitulo(x))} <small class="mut">(${fG(kgBaseProd(x))})</small></label>`).join('')}<button class="btn primary" id="vb-ok">Vincular</button></div>` : ''; })() : ''}
     ${p.anulada ? '<button class="btn ghost wide" id="rean">Volver a activar</button>' : '<button class="btn ghost danger-t wide" id="anular">Anular esta producción</button>'}`,
     after() {
-      const a = $('#anular'); if (a) a.onclick = () => confirmar('Anular producción', 'Deja de contar: las materias primas vuelven al stock' + (p.tipo === 'helado' ? ' y los envases se restan' : '') + '. Queda en el historial como anulada y se puede volver a activar.', 'Anular', () => { p.anulada = true; if (p.tipo === 'helado') vincularBases(p, []); if (p.tipo === 'base' && p.usadaEn) { const ph = S.producciones.find((x) => x.id === p.usadaEn); if (ph) vincularBases(ph, basesDe(ph).filter((id) => id !== p.id)); p.usadaEn = null; } guardar(); render(); }, true);
+      const a = $('#anular'); if (a) a.onclick = () => confirmar('Anular producción', 'Deja de contar: las materias primas vuelven al stock' + (p.tipo === 'helado' ? ' y los envases se restan' : '') + '. Queda en el historial como anulada y se puede volver a activar.', 'Anular', () => { p.anulada = true; if (p.tipo === 'helado') { const prev = basesDe(p); vincularBases(p, []); const otro = p.grupo && S.producciones.find((x) => x.grupo === p.grupo && x.id !== p.id && !x.anulada); if (otro) prev.forEach((id) => { const pb = S.producciones.find((x) => x.id === id); if (pb && !pb.usadaEn) pb.usadaEn = otro.id; }); } if (p.tipo === 'base' && p.usadaEn) { const ph = S.producciones.find((x) => x.id === p.usadaEn); if (ph) vincularBases(ph, basesDe(ph).filter((id) => id !== p.id)); p.usadaEn = null; } guardar(); render(); }, true);
       const vb = $('#vb-ok'); if (vb) vb.onclick = () => { const ids = [...document.querySelectorAll('.vb')].filter((c) => c.checked).map((c) => c.value); if (!ids.length) { toast('Marcá la base', 'err'); return; } vincularBases(p, [...basesDe(p), ...ids]); const h = heladoPor(p.helado); if (h && !h.base) h.base = S.producciones.find((x) => x.id === ids[0]).base; guardar(); toast('Base vinculada', 'ok'); render(); };
       const r = $('#rean'); if (r) r.onclick = () => { p.anulada = false; guardar(); toast('Producción activa de nuevo'); render(); };
     } };
@@ -954,16 +1011,17 @@ V['stock-inicial'] = () => {
 
 /* ----- Mermas ----- */
 V.mermas = (st) => {
-  const ps = prodsValidas().filter((p) => p.tipo === 'helado').map((p) => ({ p, m: mermaDe(p) })).filter((x) => x.m).sort((a, b) => b.p.fecha.localeCompare(a.p.fecha));
+  const vistos = new Set();
+  const ps = prodsValidas().filter((p) => p.tipo === 'helado').filter((p) => { if (!p.grupo) return true; if (vistos.has(p.grupo)) return false; vistos.add(p.grupo); return true; }).map((p) => ({ p, m: mermaDe(p), nom: [...new Set(grupoDe(p).map((x) => heladoPor(x.helado)?.nombre || ''))].join(' + ') })).filter((x) => x.m).sort((a, b) => b.p.fecha.localeCompare(a.p.fecha));
   const agrupar = (key) => { const g = {}; for (const x of ps) { const k = key(x); const r = (g[k] = g[k] || { entra: 0, merma: 0, n: 0 }); r.entra += x.m.entra; r.merma += x.m.merma; r.n++; } return Object.entries(g); };
-  const porSabor = agrupar((x) => heladoPor(x.p.helado)?.nombre || '').sort((a, b) => b[1].merma / b[1].entra - a[1].merma / a[1].entra);
+  const porSabor = agrupar((x) => x.nom).sort((a, b) => b[1].merma / b[1].entra - a[1].merma / a[1].entra);
   const porMes = agrupar((x) => x.p.fecha.slice(0, 7)).sort((a, b) => b[0].localeCompare(a[0]));
   const fila = (k, r) => `<div class="li static"><span>${esc(k)}<small class="mut"> · ${r.n} ${r.n === 1 ? 'tanda' : 'tandas'}</small></span><span class="qty">${fPct(r.entra ? r.merma / r.entra : 0)}<small>${fG(r.merma)} de ${fG(r.entra)}</small></span></div>`;
   return { titulo: 'Mermas', html: ps.length ? `
     <p class="hint">Merma = base usada + extras − helado envasado. Mientras el peso de los envases sea provisorio, el número es aproximado.</p>
     <h2 class="sec">Por sabor</h2><div class="list">${porSabor.map(([k, r]) => fila(k, r)).join('')}</div>
     <h2 class="sec">Por mes</h2><div class="list">${porMes.map(([k, r]) => fila(MESES[+k.slice(5) - 1] + ' ' + k.slice(0, 4), r)).join('')}</div>
-    <h2 class="sec">Por tanda</h2><div class="list">${ps.slice(0, 30).map((x) => `<button class="li" data-go="prod-ver" data-id="${x.p.id}"><span><small class="mut">${fFecha(x.p.fecha)}</small><br>${esc(heladoPor(x.p.helado)?.nombre || '')}</span><span class="qty ${x.m.merma < 0 ? 'crit' : ''}">${fPct(x.m.pct)}<small>${fG(x.m.merma)}</small></span></button>`).join('')}</div>`
+    <h2 class="sec">Por tanda</h2><div class="list">${ps.slice(0, 30).map((x) => `<button class="li" data-go="prod-ver" data-id="${x.p.id}"><span><small class="mut">${fFecha(x.p.fecha)}</small><br>${esc(x.nom)}</span><span class="qty ${x.m.merma < 0 ? 'crit' : ''}">${fPct(x.m.pct)}<small>${fG(x.m.merma)}</small></span></button>`).join('')}</div>`
     : '<div class="empty"><p>Todavía no hay helados con la base vinculada. La merma se calcula cuando al producir el helado marcás qué base del día 1 usaste.</p></div>' };
 };
 
