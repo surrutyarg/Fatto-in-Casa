@@ -1,0 +1,862 @@
+<!doctype html><html lang="es-AR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg">
+<title>Fatto in Casa</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="theme-color" content="#1f4f57">
+<style>
+/* Layout: una columna tipo app de celular (máx. 560 px), barra superior fija, contenido en listas y formularios grandes para usar con una mano. */
+:root{
+  --bg:#f3f6f6; --surface:#ffffff; --fg:#17262a; --mut:#5b6e72; --line:#d7e1e2;
+  --accent:#1f4f57; --accent-2:#e3eff0; --on-accent:#ffffff;
+  --ok:#2e7d4f; --ok-bg:#e2f3e8; --warn:#9a6200; --warn-bg:#fbf0d9; --crit:#b3261e; --crit-bg:#fbe5e3;
+  --f-ui: system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --f-mono: ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;
+  --r:12px;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0f1719; --surface:#172225; --fg:#e4eded; --mut:#93a6a9; --line:#2a3a3e;
+  --accent:#7cc3cc; --accent-2:#1d3337; --on-accent:#0d1a1c;
+  --ok:#6fcf97; --ok-bg:#16301f; --warn:#f0b54a; --warn-bg:#33270f; --crit:#f28b82; --crit-bg:#3a1a18; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0f1719; --surface:#172225; --fg:#e4eded; --mut:#93a6a9; --line:#2a3a3e;
+  --accent:#7cc3cc; --accent-2:#1d3337; --on-accent:#0d1a1c;
+  --ok:#6fcf97; --ok-bg:#16301f; --warn:#f0b54a; --warn-bg:#33270f; --crit:#f28b82; --crit-bg:#3a1a18; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--f-ui);font-size:16px;line-height:1.45;margin:0}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--accent)}
+.bar{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--accent);color:var(--on-accent);display:flex;align-items:center;gap:8px;min-height:56px;padding-block:6px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.bar h1{font-size:1.15rem;margin:0;font-weight:650;letter-spacing:.01em;text-wrap:balance;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#brand{font-size:.72rem;letter-spacing:.12em;text-transform:uppercase;opacity:.8}
+#back{background:none;border:0;color:inherit;font-size:1.6rem;line-height:1;padding:6px 10px 8px 0;cursor:pointer}
+main{max-width:560px;margin:0 auto;padding-block:16px 48px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:14px}
+button{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.grid-main{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tile{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px 14px;min-height:112px;cursor:pointer}
+.tile-k{font-size:1.25rem;font-weight:700}
+.tile-s{font-size:.85rem;color:var(--mut)}
+.t-prod{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+.t-prod .tile-s{color:inherit;opacity:.85}
+.t-off{opacity:.55;cursor:default}
+.aviso{background:var(--warn-bg);color:var(--fg);border:1px solid var(--warn);border-radius:var(--r);padding:12px 14px;text-align:left;cursor:pointer}
+.sec{font-size:.78rem;text-transform:uppercase;letter-spacing:.1em;color:var(--mut);margin:10px 0 -4px;font-weight:650}
+.list{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.li{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:13px 14px;cursor:pointer;min-height:52px}
+.li:last-child{border-bottom:0}
+.li>span:first-child{min-width:0}
+.li.static{cursor:default}
+.li.anul{opacity:.5}
+.mut{color:var(--mut)} .mono{font-family:var(--f-mono);font-size:.8em}
+small{font-size:.82em}
+.qty{text-align:right;font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap;display:flex;flex-direction:column;align-items:flex-end}
+.qty small{font-weight:400;color:var(--mut)}
+.qty.warn{color:var(--warn)} .qty.crit{color:var(--crit)}
+.warn-t{color:var(--warn)} .crit-t{color:var(--crit)} .danger-t{color:var(--crit)!important}
+.pill{font-size:.75rem;font-weight:650;border-radius:999px;padding:3px 9px;white-space:nowrap}
+.pill.ok{background:var(--ok-bg);color:var(--ok)} .pill.warn{background:var(--warn-bg);color:var(--warn)} .pill.crit{background:var(--crit-bg);color:var(--crit)}
+.hint{color:var(--mut);font-size:.88rem;margin:0}
+.foot{color:var(--mut);font-size:.8rem;text-align:center;margin:8px 0 0}
+.btn{border-radius:10px;padding:13px 16px;font-weight:650;cursor:pointer;border:1px solid var(--line);background:var(--surface);min-height:48px}
+.btn.primary{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+.btn.danger{background:var(--crit);color:#fff;border-color:var(--crit)}
+.btn.ghost{background:var(--surface)}
+.wide{width:100%}
+.row-btns{display:flex;gap:10px;flex-wrap:wrap}
+.row-btns .btn{flex:1 1 140px}
+.linkbtn{background:none;border:0;color:var(--accent);text-decoration:underline;padding:0;cursor:pointer;font:inherit}
+.form{display:flex;flex-direction:column;gap:6px}
+.form label,.lbl{font-size:.86rem;font-weight:600;margin-top:8px}
+.lbl{margin:4px 0 -6px}
+input,select{font:inherit;font-size:16px;color:var(--fg);background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:11px 12px;width:100%;min-height:46px}
+input[type=checkbox]{width:22px;height:22px;min-height:0;accent-color:var(--accent)}
+input[type=file]{padding:9px}
+.check{display:flex!important;align-items:center;gap:10px;font-weight:500!important}
+fieldset{border:1px solid var(--line);border-radius:var(--r);padding:8px 12px 12px;margin:8px 0 0;display:flex;flex-direction:column;gap:6px}
+legend{font-size:.86rem;font-weight:650;padding:0 6px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.three{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.three label{font-size:.78rem!important}
+.two>div,.three>div{display:flex;flex-direction:column;gap:4px;min-width:0}
+.ing-row{display:grid;grid-template-columns:1fr 92px auto 40px;gap:6px;align-items:center}
+.x{background:none;border:1px solid var(--line);border-radius:8px;height:40px;cursor:pointer;font-size:1.2rem}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px;display:flex;flex-direction:column;gap:10px}
+.card p{margin:0}
+.big-name{font-size:1.12rem;font-weight:700;margin:0}
+.row-between{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0}
+.dl dt{color:var(--mut)} .dl dd{margin:0;font-variant-numeric:tabular-nums}
+.note{border-radius:10px;padding:10px 12px;margin:0;font-size:.9rem;background:var(--accent-2)}
+.note.warn{background:var(--warn-bg)} .note.crit{background:var(--crit-bg)}
+.tbl-wrap{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:var(--r)}
+.card .tbl-wrap{border:0;border-radius:0}
+.tbl{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.tbl th,.tbl td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.tbl th{font-size:.78rem;color:var(--mut);font-weight:600}
+.tbl .n{text-align:right;white-space:nowrap}
+.tbl tfoot td{font-weight:650;border-bottom:0}
+.tbl .strong{font-weight:700;font-size:1.05rem}
+.tbl.prod td:first-child{min-width:120px}
+.lote-w{display:flex;flex-direction:column;gap:2px;margin-top:4px}
+.lote{min-height:38px;padding:6px 8px;font-size:.85rem}
+.ing-n{font-weight:600}
+.cell{background:none;border:0;font:inherit;font-weight:650;padding:6px 10px;border-radius:8px;cursor:pointer;min-width:44px}
+.cell:hover{background:var(--accent-2)}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:var(--accent-2);border-radius:10px;padding:4px;gap:4px}
+.seg button{background:none;border:0;border-radius:8px;padding:10px;font-weight:600;cursor:pointer;color:var(--mut)}
+.seg button[aria-selected="true"]{background:var(--surface);color:var(--fg);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:9px 18px;font-weight:650;cursor:pointer;min-height:44px}
+.chip[aria-pressed="true"]{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+.chip-in{width:96px;border-radius:999px;min-height:44px}
+.empty{background:var(--surface);border:1px dashed var(--line);border-radius:var(--r);padding:22px 16px;text-align:center;display:flex;flex-direction:column;gap:12px;align-items:center}
+.empty p{margin:0;color:var(--mut)}
+details summary{cursor:pointer;font-weight:600;padding:6px 0}
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translate(-50%,40px);opacity:0;background:var(--fg);color:var(--bg);padding:12px 16px;border-radius:10px;max-width:min(92vw,480px);transition:.25s;z-index:30;pointer-events:none;font-size:.92rem}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.toast.err{background:var(--crit);color:#fff} .toast.ok{background:var(--ok);color:#fff}
+#modal{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:40;display:flex;align-items:flex-end;justify-content:center;padding-left:max(12px,env(safe-area-inset-left,0px));padding-right:max(12px,env(safe-area-inset-right,0px));padding-bottom:calc(12px + env(safe-area-inset-bottom,0px))}
+#modal[hidden]{display:none}
+.sheet{background:var(--surface);border-radius:16px;padding:18px;max-width:520px;width:100%;display:flex;flex-direction:column;gap:12px}
+.sheet h3{margin:0;font-size:1.1rem} .sheet p{margin:0}
+@media (prefers-reduced-motion:reduce){.toast{transition:none}}
+@media (max-width:380px){.three{grid-template-columns:1fr}.ing-row{grid-template-columns:1fr 80px auto 36px}}
+</style>
+</head><body>
+<header class="bar"><button id="back" aria-label="Volver" hidden>‹</button><h1 id="title">Fatto in Casa</h1><span id="brand">Chascomús</span></header>
+<main id="main" aria-live="polite"><p class="hint">Cargando…</p></main>
+<div id="toast" class="toast" role="status"></div>
+<div id="modal" hidden></div>
+<script>const SEED = null;
+/* Fatto in Casa — Gestión de producción. Etapa 1.
+   Datos: un solo estado guardado en el dispositivo (IndexedDB), con copia en localStorage.
+   Stock = siempre calculado a partir de movimientos (compras, producciones, ajustes). */
+'use strict';
+
+const ENVASES = [
+  { id: 'pote', nombre: 'Pote ½ kg', corto: 'Potes ½ kg', col: '½ kg', gProv: 500 },
+  { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
+  { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
+];
+const APP_VERSION = '1.0 (etapa 1)';
+
+/* ---------- utilidades ---------- */
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const uid = (p) => p + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const hoy = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
+const fFecha = (iso) => { if (!iso) return ''; const [y, m, d] = iso.slice(0, 10).split('-'); return `${d}/${m}/${y}`; };
+const fNum = (n, dec = 0) => (Number(n) || 0).toLocaleString('es-AR', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+const fG = (g) => { const a = Math.abs(g); return a >= 1000 ? fNum(g / 1000, a % 1000 ? 2 : 0) + ' kg' : fNum(g, g % 1 ? 1 : 0) + ' g'; };
+const fCant = (g, unidad) => unidad === 'g' ? fG(g) : fNum(g, g % 1 ? 1 : 0) + ' ' + unidad;
+const fPesos = (n) => '$ ' + fNum(n, 0);
+const r5 = (g) => Math.round(g / 5) * 5;
+const num = (v) => { const n = parseFloat(String(v).replace(/\./g, '').replace(',', '.')); return isNaN(n) ? 0 : n; };
+const numIn = (v) => { const s = String(v).trim(); if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) return num(s); const n = parseFloat(s.replace(',', '.')); return isNaN(n) ? 0 : n; };
+
+/* ---------- almacenamiento ---------- */
+const DBNAME = 'fatto-in-casa', KEY = 'estado';
+let S = null;
+function idb() {
+  return new Promise((res, rej) => {
+    try {
+      const r = indexedDB.open(DBNAME, 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('kv');
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    } catch (e) { rej(e); }
+  });
+}
+async function leer() {
+  try { const db = await idb(); const v = await new Promise((res, rej) => { const t = db.transaction('kv').objectStore('kv').get(KEY); t.onsuccess = () => res(t.result); t.onerror = () => rej(t.error); }); if (v) return v; } catch (e) {}
+  try { const v = localStorage.getItem(DBNAME); if (v) return JSON.parse(v); } catch (e) {}
+  return null;
+}
+let guardando = null;
+function guardar() {
+  S.actualizado = new Date().toISOString();
+  const copia = JSON.parse(JSON.stringify(S));
+  guardando = (async () => {
+    try { const db = await idb(); await new Promise((res, rej) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(copia, KEY); t.oncomplete = res; t.onerror = () => rej(t.error); }); } catch (e) {}
+    try { localStorage.setItem(DBNAME, JSON.stringify(copia)); } catch (e) {}
+  })();
+}
+function estadoInicial(seed = SEED) {
+  return {
+    esquema: 1, creado: new Date().toISOString(), actualizado: null,
+    fuente: seed.fuente,
+    mps: seed.mps.map((m) => ({ ...m, alias: [...m.alias] })),
+    compras: [],
+    bases: seed.bases.map((b) => ({ ...JSON.parse(JSON.stringify(b)), activa: true, creadaEn: new Date().toISOString() })),
+    helados: [], producciones: [], ajustes: [],
+    config: { ultimoRespaldo: null },
+  };
+}
+
+/* ---------- cálculos ---------- */
+const mpPor = (id) => S.mps.find((m) => m.id === id);
+const mpNombre = (id) => mpPor(id)?.nombre || '(materia prima borrada)';
+const baseActiva = (id) => S.bases.filter((b) => b.id === id && b.activa).sort((a, b) => b.version - a.version)[0];
+const baseVersion = (id, v) => S.bases.find((b) => b.id === id && b.version === v);
+const basesActivas = () => [...new Set(S.bases.map((b) => b.id))].sort().map(baseActiva).filter(Boolean);
+const heladoPor = (id) => S.helados.find((h) => h.id === id);
+const prodsValidas = () => S.producciones.filter((p) => !p.anulada);
+
+function consumosPorCompra() {
+  const usado = {};
+  for (const p of prodsValidas()) for (const c of p.consumos || []) for (const l of c.lotes || []) usado[l.compra] = (usado[l.compra] || 0) + l.g;
+  return usado;
+}
+function restanteCompra(c, usado) { return c.cantidad - (usado[c.id] || 0); }
+function stockMP(mpId) {
+  let s = 0;
+  for (const c of S.compras) if (c.mp === mpId && !c.anulada) s += c.cantidad;
+  for (const p of prodsValidas()) for (const c of p.consumos || []) if (c.mp === mpId) s -= c.g;
+  for (const a of S.ajustes) if (a.tipo === 'mp' && a.ref === mpId && !a.anulada) s += a.delta;
+  return s;
+}
+function stockHelado(hId, env) {
+  let s = 0;
+  for (const p of prodsValidas()) if (p.tipo === 'helado' && p.helado === hId) s += p.envases?.[env] || 0;
+  for (const a of S.ajustes) if (a.tipo === 'helado' && a.ref === hId && a.envase === env && !a.anulada) s += a.delta;
+  return s;
+}
+function ultimoPrecio(mpId) {
+  const cs = S.compras.filter((c) => c.mp === mpId && !c.anulada && c.precio > 0).sort((a, b) => (b.fecha + b.creado).localeCompare(a.fecha + a.creado));
+  return cs[0] ? { porKg: (cs[0].precio / cs[0].cantidad) * 1000, fecha: cs[0].fecha, marca: cs[0].marca } : null;
+}
+/* Asigna lotes: la compra más vieja con saldo primero. extraUsado = lo ya asignado en esta misma pantalla. */
+function asignarFIFO(mpId, g, usado) {
+  const lotes = [];
+  let falta = g;
+  const cs = S.compras.filter((c) => c.mp === mpId && !c.anulada).sort((a, b) => (a.fecha + a.creado).localeCompare(b.fecha + b.creado));
+  for (const c of cs) {
+    if (falta <= 0) break;
+    const r = restanteCompra(c, usado);
+    if (r <= 0) continue;
+    const t = Math.min(r, falta);
+    lotes.push({ compra: c.id, g: t }); usado[c.id] = (usado[c.id] || 0) + t; falta -= t;
+  }
+  return { lotes, sinLote: Math.max(0, falta) };
+}
+function pesoPromedio(hId, env) {
+  const ps = [];
+  for (const p of prodsValidas()) if (p.helado === hId) for (const x of p.pesajes?.[env] || []) ps.push(x);
+  if (!ps.length) return null;
+  return { g: ps.reduce((a, b) => a + b, 0) / ps.length, n: ps.length };
+}
+function pesoEnvase(h, env) {
+  const p = pesoPromedio(h.id, env);
+  if (p) return { g: p.g, prov: false, n: p.n };
+  return { g: h.pesos?.[env] || ENVASES.find((e) => e.id === env).gProv, prov: true };
+}
+const ESTADO_BASE = {
+  verificada: { txt: 'Verificada', cls: 'ok' },
+  'con aviso': { txt: 'Con aviso', cls: 'warn' },
+  incompleta: { txt: 'Incompleta', cls: 'crit' },
+};
+
+/* ---------- navegación ---------- */
+let pila = [{ v: 'inicio' }];
+const vista = () => pila[pila.length - 1];
+function ir(v, datos = {}) { pila.push({ v, ...datos }); render(); window.scrollTo(0, 0); }
+function atras() { if (pila.length > 1) pila.pop(); render(); window.scrollTo(0, 0); }
+function reemplazar(v, datos = {}) { pila[pila.length - 1] = { v, ...datos }; render(); window.scrollTo(0, 0); }
+
+function toast(msg, tipo = '') {
+  const t = $('#toast'); t.textContent = msg; t.className = 'toast show ' + tipo;
+  clearTimeout(toast._t); toast._t = setTimeout(() => (t.className = 'toast'), 2800);
+}
+/* Confirmación dentro de la página (los diálogos del navegador no siempre funcionan) */
+function confirmar(titulo, texto, okTxt, onOk, peligro = false) {
+  const m = $('#modal');
+  m.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="m-t"><h3 id="m-t">${esc(titulo)}</h3><p>${texto}</p>
+    <div class="row-btns"><button class="btn ghost" id="m-no">Cancelar</button><button class="btn ${peligro ? 'danger' : 'primary'}" id="m-ok">${esc(okTxt)}</button></div></div>`;
+  m.hidden = false;
+  $('#m-no').onclick = () => (m.hidden = true);
+  $('#m-ok').onclick = () => { m.hidden = true; onOk(); };
+  $('#m-ok').focus();
+}
+
+/* ---------- vistas ---------- */
+const V = {};
+
+V.inicio = () => {
+  const bajos = S.mps.filter((m) => m.controlStock && m.minimo > 0 && stockMP(m.id) < m.minimo).length;
+  const negativos = S.mps.filter((m) => m.controlStock && stockMP(m.id) < 0).length;
+  const basesPend = prodsValidas().filter((p) => p.tipo === 'base' && !p.usadaEn).length;
+  const ult = S.config.ultimoRespaldo;
+  const dias = ult ? Math.floor((Date.now() - new Date(ult).getTime()) / 864e5) : null;
+  return {
+    titulo: 'Fatto in Casa', inicio: true, html: `
+    <div class="grid-main">
+      <button class="tile t-prod" data-go="producir"><span class="tile-k">Producir</span><span class="tile-s">Base del día 1 o helado del día 2</span></button>
+      <button class="tile" data-go="stock"><span class="tile-k">Stock</span><span class="tile-s">${negativos ? `<b class="crit-t">${negativos} en negativo</b>` : bajos ? `<b class="warn-t">${bajos} bajo el mínimo</b>` : 'Materias primas y helado'}</span></button>
+      <button class="tile" data-go="compras"><span class="tile-k">Compras</span><span class="tile-s">Registrar lo que entra, con marca</span></button>
+      <button class="tile t-off" data-go="proximamente" disabled aria-disabled="true"><span class="tile-k">Vender</span><span class="tile-s">Llega en la etapa 2</span></button>
+    </div>
+    ${basesPend ? `<button class="aviso" data-go="producir" data-tab="helado"><b>${basesPend} ${basesPend === 1 ? 'base hecha espera' : 'bases hechas esperan'}</b> convertirse en helado.</button>` : ''}
+    <h2 class="sec">Recetas y datos</h2>
+    <div class="list">
+      <button class="li" data-go="bases"><span>Bases</span><span class="mut">${basesActivas().length} activas</span></button>
+      <button class="li" data-go="helados"><span>Helados terminados</span><span class="mut">${(() => { const n = S.helados.filter((h) => h.activa !== false).length; return n === 1 ? '1 cargado' : n + ' cargados'; })()}</span></button>
+      <button class="li" data-go="mps"><span>Materias primas</span><span class="mut">${S.mps.length}</span></button>
+      <button class="li" data-go="historial"><span>Historial de producciones</span><span class="mut">${prodsValidas().length}</span></button>
+      <button class="li" data-go="respaldo"><span>Respaldo</span><span class="mut ${dias === null || dias > 7 ? 'warn-t' : ''}">${ult ? 'Último: ' + fFecha(ult) : 'Sin respaldo todavía'}</span></button>
+    </div>
+    <p class="foot">Versión ${APP_VERSION}. Los datos se guardan en este dispositivo.</p>` };
+};
+
+/* ----- Stock ----- */
+V.stock = (st) => {
+  const tab = st.tab || 'mp';
+  let body = '';
+  if (tab === 'mp') {
+    const filas = S.mps.filter((m) => m.controlStock).map((m) => ({ m, s: stockMP(m.id) })).sort((a, b) => a.m.nombre.localeCompare(b.m.nombre));
+    body = `<p class="hint">Calculado con compras, producciones y ajustes. Tocá una fila para corregir con lo que contaste.</p>
+    <div class="list">${filas.map(({ m, s }) => {
+      const cls = s < 0 ? 'crit' : m.minimo > 0 && s < m.minimo ? 'warn' : '';
+      return `<button class="li" data-go="ajuste" data-tipo="mp" data-ref="${m.id}"><span>${esc(m.nombre)}${m.minimo ? `<small class="mut"> · mín. ${fCant(m.minimo, m.unidad)}</small>` : ''}</span>
+        <span class="qty ${cls}">${fCant(s, m.unidad)}${cls === 'crit' ? '<small>negativo</small>' : cls === 'warn' ? '<small>bajo mínimo</small>' : ''}</span></button>`;
+    }).join('')}</div>`;
+  } else {
+    const hs = S.helados.filter((h) => h.activa !== false);
+    body = hs.length ? `<p class="hint">Unidades por sabor y envase. Tocá un número para corregir con el conteo.</p>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Sabor</th>${ENVASES.map((e) => `<th class="n">${e.col}</th>`).join('')}</tr></thead><tbody>
+      ${hs.map((h) => `<tr><td>${esc(h.nombre)}</td>${ENVASES.map((e) => { const s = stockHelado(h.id, e.id); return `<td class="n"><button class="cell ${s < 0 ? 'crit-t' : ''}" data-go="ajuste" data-tipo="helado" data-ref="${h.id}" data-env="${e.id}" aria-label="${esc(h.nombre)}, ${e.nombre}: ${s}">${s}</button></td>`; }).join('')}</tr>`).join('')}
+      </tbody></table></div>` : `<div class="empty"><p>Todavía no hay helados terminados cargados.</p><button class="btn primary" data-go="helado-edit">Cargar el primer helado</button></div>`;
+  }
+  return { titulo: 'Stock', html: `<div class="seg" role="tablist"><button role="tab" aria-selected="${tab === 'mp'}" data-tab-set="mp">Materias primas</button><button role="tab" aria-selected="${tab === 'helado'}" data-tab-set="helado">Helado</button></div>${body}` };
+};
+
+V.ajuste = (st) => {
+  const esMp = st.tipo === 'mp';
+  const nombre = esMp ? mpNombre(st.ref) : heladoPor(st.ref)?.nombre + ' · ' + ENVASES.find((e) => e.id === st.env).nombre;
+  const actual = esMp ? stockMP(st.ref) : stockHelado(st.ref, st.env);
+  const unidad = esMp ? mpPor(st.ref).unidad : 'unidades';
+  const enKg = esMp && unidad === 'g';
+  const hist = S.ajustes.filter((a) => a.tipo === st.tipo && a.ref === st.ref && (!st.env || a.envase === st.env)).slice(-5).reverse();
+  return { titulo: 'Corregir stock', html: `
+    <form id="f-ajuste" class="form">
+      <p class="big-name">${esc(nombre)}</p>
+      <p>La app calcula <b>${esMp ? fCant(actual, unidad) : actual + ' unidades'}</b>.</p>
+      <label for="aj-c">Cantidad contada ${enKg ? '(kg)' : esMp ? `(${unidad})` : '(unidades)'}</label>
+      <input id="aj-c" inputmode="decimal" required autocomplete="off" placeholder="${enKg ? 'ej.: 12,5' : 'ej.: 8'}">
+      <label for="aj-f">Fecha</label><input id="aj-f" type="date" value="${hoy()}" required>
+      <label for="aj-m">Motivo</label>
+      <select id="aj-m"><option>Conteo físico</option><option>Merma o descarte</option><option>Error de carga</option><option>Stock inicial</option><option>Otro</option></select>
+      <label for="aj-n">Nota (opcional)</label><input id="aj-n" autocomplete="off">
+      <button class="btn primary wide" type="submit">Guardar conteo</button>
+    </form>
+    ${hist.length ? `<h2 class="sec">Correcciones anteriores</h2><div class="list">${hist.map((a) => `<div class="li static"><span>${fFecha(a.fecha)} · ${esc(a.motivo)}</span><span class="mut">${a.delta > 0 ? '+' : ''}${esMp ? fCant(a.delta, unidad) : a.delta}</span></div>`).join('')}</div>` : ''}`,
+    after() {
+      $('#f-ajuste').onsubmit = (e) => {
+        e.preventDefault();
+        let c = numIn($('#aj-c').value); if (enKg) c = c * 1000;
+        const delta = Math.round((c - actual) * 100) / 100;
+        S.ajustes.push({ id: uid('aj'), tipo: st.tipo, ref: st.ref, envase: st.env || null, fecha: $('#aj-f').value, contado: c, calculado: actual, delta, motivo: $('#aj-m').value, nota: $('#aj-n').value.trim(), creado: new Date().toISOString() });
+        guardar(); toast(delta === 0 ? 'Coincide con lo calculado' : 'Stock corregido (' + (delta > 0 ? '+' : '') + (esMp ? fCant(delta, unidad) : delta) + ')'); atras();
+      };
+    } };
+};
+
+/* ----- Compras ----- */
+V.compras = () => {
+  const usado = consumosPorCompra();
+  const cs = S.compras.filter((c) => !c.anulada).sort((a, b) => (b.fecha + b.creado).localeCompare(a.fecha + a.creado)).slice(0, 60);
+  return { titulo: 'Compras', html: `
+    <button class="btn primary wide" data-go="compra-nueva">Registrar compra</button>
+    <p class="hint">Cada compra es un lote: guarda la marca y el precio. Las producciones usan primero el lote más viejo.</p>
+    ${cs.length ? `<div class="list">${cs.map((c) => { const m = mpPor(c.mp); const r = restanteCompra(c, usado); return `<button class="li" data-go="compra-ver" data-id="${c.id}"><span>${esc(m?.nombre)}<small class="mut"> · ${esc(c.marca || 'sin marca')} · ${fFecha(c.fecha)}</small></span><span class="qty">${fCant(c.cantidad, m?.unidad)}<small>${r <= 0 ? 'usado' : 'quedan ' + fCant(r, m?.unidad)}</small></span></button>`; }).join('')}</div>`
+      : `<div class="empty"><p>Todavía no hay compras. Los precios se empiezan a cargar con cada compra desde el 1/12/2026.</p></div>`}` };
+};
+V['compra-nueva'] = (st) => {
+  const opts = [...S.mps].sort((a, b) => a.nombre.localeCompare(b.nombre)).map((m) => `<option value="${m.id}" ${st.mp === m.id ? 'selected' : ''}>${esc(m.nombre)}</option>`).join('');
+  return { titulo: 'Registrar compra', html: `
+    <form id="f-compra" class="form">
+      <label for="c-mp">Materia prima</label>
+      <select id="c-mp" required><option value="">Elegí…</option>${opts}<option value="__nueva">+ Nueva materia prima…</option></select>
+      <div id="c-nueva" hidden><label for="c-nn">Nombre de la nueva materia prima</label><input id="c-nn" autocomplete="off" placeholder="ej.: Coco rallado"></div>
+      <label for="c-marca">Marca</label><input id="c-marca" autocomplete="off" list="marcas" placeholder="ej.: La Paulina">
+      <datalist id="marcas">${[...new Set(S.compras.map((c) => c.marca).filter(Boolean))].map((m) => `<option value="${esc(m)}">`).join('')}</datalist>
+      <div class="two"><div><label for="c-cant">Cantidad</label><input id="c-cant" inputmode="decimal" required autocomplete="off" placeholder="ej.: 5"></div>
+      <div><label for="c-u">Unidad</label><select id="c-u"><option value="kg">kg</option><option value="g">g</option><option value="l">litros</option><option value="ml">ml</option><option value="unidad">unidades</option></select></div></div>
+      <label for="c-p">Precio total pagado ($)</label><input id="c-p" inputmode="decimal" autocomplete="off" placeholder="ej.: 42000">
+      <p class="hint" id="c-pk"></p>
+      <label for="c-f">Fecha</label><input id="c-f" type="date" value="${hoy()}" required>
+      <label for="c-n">Nota (opcional)</label><input id="c-n" autocomplete="off" placeholder="proveedor, lote del envase, vencimiento…">
+      <button class="btn primary wide" type="submit">Guardar compra</button>
+    </form>`,
+    after() {
+      const sel = $('#c-mp');
+      const upd = () => {
+        $('#c-nueva').hidden = sel.value !== '__nueva';
+        const m = mpPor(sel.value);
+        if (m) $('#c-u').value = m.unidad === 'g' ? 'kg' : m.unidad === 'ml' ? 'l' : m.unidad;
+        const c = numIn($('#c-cant').value), p = numIn($('#c-p').value), u = $('#c-u').value;
+        const base = u === 'kg' || u === 'l' ? c * 1000 : c;
+        $('#c-pk').textContent = c && p && u !== 'unidad' ? `Precio por ${u === 'l' || u === 'ml' ? 'litro' : 'kg'}: ${fPesos((p / base) * 1000)}` : c && p ? `Precio por unidad: ${fPesos(p / c)}` : '';
+      };
+      ['change', 'input'].forEach((ev) => $('#f-compra').addEventListener(ev, upd)); upd();
+      $('#f-compra').onsubmit = (e) => {
+        e.preventDefault();
+        let mpId = sel.value;
+        const u = $('#c-u').value;
+        const unidadBase = u === 'kg' || u === 'g' ? 'g' : u === 'l' || u === 'ml' ? 'ml' : 'unidad';
+        if (mpId === '__nueva') {
+          const n = $('#c-nn').value.trim(); if (!n) { toast('Escribí el nombre de la materia prima', 'err'); return; }
+          const ex = S.mps.find((m) => m.nombre.toLowerCase() === n.toLowerCase() || m.alias.some((a) => a.toLowerCase() === n.toLowerCase()));
+          if (ex) mpId = ex.id; else { mpId = uid('mp'); S.mps.push({ id: mpId, nombre: n, alias: [], unidad: unidadBase, controlStock: true, minimo: 0, unificado: false, nota: '' }); }
+        }
+        if (!mpId) { toast('Elegí la materia prima', 'err'); return; }
+        const c = numIn($('#c-cant').value); if (c <= 0) { toast('La cantidad tiene que ser mayor que cero', 'err'); return; }
+        const cantidad = u === 'kg' || u === 'l' ? c * 1000 : c;
+        const m = mpPor(mpId);
+        if (m.unidad !== unidadBase) { toast(`Ojo: ${m.nombre} se maneja en ${m.unidad}. Guardé igual.`, 'warn'); }
+        S.compras.push({ id: uid('co'), mp: mpId, marca: $('#c-marca').value.trim(), cantidad, precio: numIn($('#c-p').value), fecha: $('#c-f').value, nota: $('#c-n').value.trim(), creado: new Date().toISOString() });
+        guardar(); toast('Compra guardada. Stock y precio actualizados.', 'ok'); atras();
+      };
+    } };
+};
+V['compra-ver'] = (st) => {
+  const c = S.compras.find((x) => x.id === st.id); if (!c) return V.compras();
+  const m = mpPor(c.mp);
+  const usos = prodsValidas().flatMap((p) => (p.consumos || []).flatMap((k) => (k.lotes || []).filter((l) => l.compra === c.id).map((l) => ({ p, g: l.g }))));
+  return { titulo: 'Compra', html: `
+    <div class="card"><p class="big-name">${esc(m?.nombre)}</p>
+      <dl class="dl"><dt>Marca</dt><dd>${esc(c.marca || 'sin marca')}</dd><dt>Fecha</dt><dd>${fFecha(c.fecha)}</dd><dt>Cantidad</dt><dd>${fCant(c.cantidad, m?.unidad)}</dd>
+      <dt>Precio</dt><dd>${c.precio ? fPesos(c.precio) + (m?.unidad !== 'unidad' ? ` (${fPesos((c.precio / c.cantidad) * 1000)} por ${m?.unidad === 'ml' ? 'litro' : 'kg'})` : '') : 'sin precio'}</dd>${c.nota ? `<dt>Nota</dt><dd>${esc(c.nota)}</dd>` : ''}</dl></div>
+    <h2 class="sec">Dónde se usó este lote</h2>
+    ${usos.length ? `<div class="list">${usos.map((u) => `<button class="li" data-go="prod-ver" data-id="${u.p.id}"><span>${fFecha(u.p.fecha)} · ${esc(prodTitulo(u.p))}</span><span class="mut">${fCant(u.g, m?.unidad)}</span></button>`).join('')}</div>` : '<p class="hint">Todavía no se usó en ninguna producción.</p>'}
+    <button class="btn ghost danger-t wide" id="anular">Anular esta compra</button>`,
+    after() {
+      $('#anular').onclick = () => confirmar('Anular compra', usos.length ? 'Este lote ya se usó en producciones. Si lo anulás, esas producciones quedan sin este lote asignado y el stock baja. ¿Seguro?' : 'La compra deja de contar para el stock y el precio. Queda en el respaldo como anulada.', 'Anular', () => { c.anulada = true; guardar(); toast('Compra anulada'); atras(); }, true);
+    } };
+};
+
+/* ----- Materias primas ----- */
+V.mps = () => {
+  const ms = [...S.mps].sort((a, b) => a.nombre.localeCompare(b.nombre));
+  return { titulo: 'Materias primas', html: `
+    <p class="hint">Nombre genérico; la marca va en cada compra. Si dos nombres son el mismo producto, abrí uno y usá "Unificar".</p>
+    <div class="list">${ms.map((m) => { const p = ultimoPrecio(m.id); return `<button class="li" data-go="mp-edit" data-id="${m.id}"><span>${esc(m.nombre)}${m.alias.length ? `<small class="mut"> · también: ${esc(m.alias.join(', '))}</small>` : ''}</span><span class="mut">${!m.controlStock ? 'sin control de stock' : p ? fPesos(p.porKg) + '/' + (m.unidad === 'ml' ? 'l' : m.unidad === 'unidad' ? 'u' : 'kg') : 'sin precio'}</span></button>`; }).join('')}</div>
+    <button class="btn ghost wide" data-go="mp-edit" data-id="">Agregar materia prima</button>` };
+};
+V['mp-edit'] = (st) => {
+  const m = st.id ? mpPor(st.id) : { id: '', nombre: '', alias: [], unidad: 'g', controlStock: true, minimo: 0, nota: '' };
+  const usos = st.id ? S.bases.filter((b) => b.activa && b.ingredientes.some((i) => i.mp === m.id)).map((b) => b.id + ' ' + b.nombre) : [];
+  const otros = S.mps.filter((x) => x.id !== m.id).sort((a, b) => a.nombre.localeCompare(b.nombre));
+  return { titulo: st.id ? 'Materia prima' : 'Nueva materia prima', html: `
+    <form id="f-mp" class="form">
+      <label for="mp-n">Nombre genérico</label><input id="mp-n" value="${esc(m.nombre)}" required autocomplete="off">
+      <label for="mp-a">Otros nombres (separados por coma)</label><input id="mp-a" value="${esc(m.alias.join(', '))}" autocomplete="off">
+      <div class="two"><div><label for="mp-u">Unidad</label><select id="mp-u">${['g', 'ml', 'unidad'].map((u) => `<option ${m.unidad === u ? 'selected' : ''}>${u}</option>`).join('')}</select></div>
+      <div><label for="mp-min">Stock mínimo (${m.unidad === 'g' ? 'kg' : m.unidad})</label><input id="mp-min" inputmode="decimal" value="${m.minimo ? (m.unidad === 'g' ? m.minimo / 1000 : m.minimo) : ''}" autocomplete="off"></div></div>
+      <label class="check"><input type="checkbox" id="mp-cs" ${m.controlStock ? 'checked' : ''}> Controlar stock (desmarcá para el agua de la canilla)</label>
+      <label for="mp-nota">Nota</label><input id="mp-nota" value="${esc(m.nota || '')}" autocomplete="off">
+      <button class="btn primary wide" type="submit">Guardar</button>
+    </form>
+    ${usos.length ? `<p class="hint">Se usa en: ${esc(usos.join(', '))}.</p>` : ''}
+    ${st.id ? `<h2 class="sec">Unificar</h2><p class="hint">Si "${esc(m.nombre)}" es el mismo producto que otra materia prima, pasan a ser una sola. Recetas, compras y producciones quedan apuntando a la que elijas.</p>
+    <div class="form"><label for="mp-u2">Es lo mismo que…</label><select id="mp-u2"><option value="">Elegí…</option>${otros.map((o) => `<option value="${o.id}">${esc(o.nombre)}</option>`).join('')}</select>
+    <button class="btn ghost wide" id="unir">Unificar</button></div>` : ''}`,
+    after() {
+      $('#f-mp').onsubmit = (e) => {
+        e.preventDefault();
+        const u = $('#mp-u').value;
+        const datos = { nombre: $('#mp-n').value.trim(), alias: $('#mp-a').value.split(',').map((s) => s.trim()).filter(Boolean), unidad: u, controlStock: $('#mp-cs').checked, minimo: numIn($('#mp-min').value) * (m.unidad === 'g' ? 1000 : 1), nota: $('#mp-nota').value.trim() };
+        if (!datos.nombre) return;
+        if (st.id) Object.assign(m, datos); else S.mps.push({ id: uid('mp'), unificado: false, ...datos });
+        guardar(); toast('Guardado', 'ok'); atras();
+      };
+      if (st.id) $('#unir').onclick = () => {
+        const dest = mpPor($('#mp-u2').value); if (!dest) { toast('Elegí con cuál unificar', 'err'); return; }
+        confirmar('Unificar', `"${esc(m.nombre)}" pasa a ser "${esc(dest.nombre)}". Su nombre queda como otro nombre de "${esc(dest.nombre)}". Las recetas no cambian sus cantidades.`, 'Unificar', () => {
+          const rep = (o) => { if (o && o.mp === m.id) o.mp = dest.id; };
+          S.bases.forEach((b) => { b.ingredientes.forEach(rep); (b.extrasSugeridos || []).forEach(rep); });
+          S.helados.forEach((h) => (h.extras || []).forEach(rep));
+          S.compras.forEach(rep);
+          S.producciones.forEach((p) => (p.consumos || []).forEach(rep));
+          S.ajustes.forEach((a) => { if (a.tipo === 'mp' && a.ref === m.id) a.ref = dest.id; });
+          dest.alias = [...new Set([...dest.alias, m.nombre, ...m.alias])];
+          S.mps = S.mps.filter((x) => x.id !== m.id);
+          guardar(); toast('Unificado', 'ok'); pila.pop(); reemplazar('mp-edit', { id: dest.id });
+        });
+      };
+    } };
+};
+
+/* ----- Bases ----- */
+V.bases = () => ({ titulo: 'Bases', html: `
+  <p class="hint">Precargadas del ${esc(S.fuente)}. Cambiar una receta crea una versión nueva; la anterior queda como histórica.</p>
+  <div class="list">${basesActivas().map((b) => { const e = ESTADO_BASE[b.estado]; return `<button class="li" data-go="base-ver" data-id="${b.id}" data-ver="${b.version}"><span><small class="mut mono">${b.id}</small> ${esc(b.nombre.replace(/^Base /, ''))}${b.version > 1 ? `<small class="mut"> · v${b.version}</small>` : ''}</span><span class="pill ${e.cls}">${e.txt}</span></button>`; }).join('')}</div>` });
+
+V['base-ver'] = (st) => {
+  const b = baseVersion(st.id, st.ver) || baseActiva(st.id);
+  const e = ESTADO_BASE[b.estado];
+  const tot = b.ingredientes.filter((i) => i.sumaTotal && i.unidad === 'g').reduce((a, i) => a + i.cant, 0);
+  const versiones = S.bases.filter((x) => x.id === b.id).sort((a, c) => c.version - a.version);
+  return { titulo: b.nombre, html: `
+    <div class="card">
+      <div class="row-between"><span class="mono mut">${b.id} · versión ${b.version}${b.activa ? '' : ' (histórica)'}</span><span class="pill ${e.cls}">${e.txt}</span></div>
+      <p class="mut">${esc(b.uso || '')}</p>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Ingrediente</th><th class="n">Cantidad</th></tr></thead><tbody>
+      ${b.ingredientes.map((i) => `<tr><td>${esc(mpNombre(i.mp))}${i.nombreOriginal && i.nombreOriginal !== mpNombre(i.mp) ? `<small class="mut"> (en receta: ${esc(i.nombreOriginal)})</small>` : ''}${!i.sumaTotal ? '<small class="mut"> · no suma al total</small>' : ''}${i.nota ? `<small class="mut"> · ${esc(i.nota)}</small>` : ''}</td><td class="n">${fNum(i.cant, i.cant % 1 ? 1 : 0)} ${esc(i.unidad)}</td></tr>`).join('')}
+      </tbody><tfoot><tr><td>Suma</td><td class="n">${fG(tot)}</td></tr><tr><td>Rendimiento declarado</td><td class="n">${b.rendimiento ? fG(b.rendimiento) : '<span class="warn-t">sin dato</span>'}</td></tr></tfoot></table></div>
+      ${b.rendimiento && b.rendimiento !== tot ? `<p class="note warn">Diferencia de ${fG(b.rendimiento - tot)} entre lo declarado y la suma. Se conservan ambos valores como histórico.</p>` : ''}
+      ${(b.pendientes || []).length ? `<p class="note crit">${b.pendientes.map(esc).join('<br>')}</p>` : ''}
+      ${(b.extrasSugeridos || []).length ? `<p class="note">Va al helado terminado, no a la base: ${b.extrasSugeridos.map((x) => esc(mpNombre(x.mp)) + ' ' + x.cant + ' ' + x.unidad).join(', ')}.</p>` : ''}
+      ${b.obs ? `<details><summary>Observaciones originales</summary><p class="mut">${esc(b.obs)}</p>${b.notas ? `<p class="mut">${esc(b.notas)}</p>` : ''}</details>` : ''}
+    </div>
+    ${b.activa ? `<div class="row-btns"><button class="btn primary" data-go="producir" data-tab="base" data-base="${b.id}">Producir esta base</button><button class="btn ghost" data-go="base-edit" data-id="${b.id}">Nueva versión</button></div>` : ''}
+    ${versiones.length > 1 ? `<h2 class="sec">Versiones</h2><div class="list">${versiones.map((x) => `<button class="li" data-go="base-ver" data-id="${x.id}" data-ver="${x.version}"><span>Versión ${x.version}${x.motivo ? ` · ${esc(x.motivo)}` : ''}</span><span class="mut">${x.activa ? 'activa' : 'histórica'} · ${fFecha(x.creadaEn)}</span></button>`).join('')}</div>` : ''}` };
+};
+V['base-edit'] = (st) => {
+  const b = baseActiva(st.id);
+  const filas = st.filas || b.ingredientes.map((i) => ({ ...i }));
+  const opts = (sel) => [...S.mps].sort((a, c) => a.nombre.localeCompare(c.nombre)).map((m) => `<option value="${m.id}" ${m.id === sel ? 'selected' : ''}>${esc(m.nombre)}</option>`).join('');
+  return { titulo: 'Nueva versión', html: `
+    <p class="hint">${esc(b.nombre)}: la versión ${b.version} queda guardada como histórica. Escalados nuevos: redondeá a 5 g.</p>
+    <form id="f-be" class="form">
+      ${filas.map((i, k) => `<div class="ing-row"><select aria-label="Ingrediente ${k + 1}" data-k="${k}" data-f="mp">${opts(i.mp)}</select><input aria-label="Cantidad ${k + 1}" data-k="${k}" data-f="cant" inputmode="decimal" value="${i.cant ?? ''}"><span class="mut">${esc(i.unidad || 'g')}</span><button type="button" class="x" data-del="${k}" aria-label="Quitar ingrediente">×</button></div>`).join('')}
+      <button type="button" class="btn ghost" id="add">Agregar ingrediente</button>
+      <label for="be-r">Rendimiento declarado (g)</label><input id="be-r" inputmode="decimal" value="${b.rendimiento ?? ''}" placeholder="vacío si no hay dato">
+      <label for="be-e">Estado</label><select id="be-e">${Object.entries(ESTADO_BASE).map(([k, v]) => `<option value="${k}" ${b.estado === k ? 'selected' : ''}>${v.txt}</option>`).join('')}</select>
+      <label for="be-m">Motivo del cambio</label><input id="be-m" required autocomplete="off" placeholder="ej.: más cremosa, menos azúcar">
+      <button class="btn primary wide" type="submit">Guardar versión ${b.version + 1}</button>
+    </form>`,
+    after() {
+      const leerFilas = () => filas.map((f, k) => ({ ...f, mp: $(`[data-k="${k}"][data-f="mp"]`).value, cant: numIn($(`[data-k="${k}"][data-f="cant"]`).value) }));
+      $('#add').onclick = () => { const f = leerFilas(); f.push({ mp: S.mps[0].id, cant: 0, unidad: 'g', sumaTotal: true }); reemplazar('base-edit', { id: st.id, filas: f }); };
+      document.querySelectorAll('[data-del]').forEach((x) => (x.onclick = () => { const f = leerFilas(); f.splice(+x.dataset.del, 1); reemplazar('base-edit', { id: st.id, filas: f }); }));
+      $('#f-be').onsubmit = (e) => {
+        e.preventDefault();
+        const ings = leerFilas().filter((f) => f.cant > 0).map((f) => { const m = mpPor(f.mp); return { ...f, unidad: f.unidad || m.unidad, nombreOriginal: f.mp === (b.ingredientes.find((o) => o.mp === f.mp) || {}).mp ? f.nombreOriginal : m.nombre, sumaTotal: f.sumaTotal !== false }; });
+        const r = $('#be-r').value.trim();
+        const nueva = { ...JSON.parse(JSON.stringify(b)), version: b.version + 1, ingredientes: ings, rendimiento: r ? numIn(r) : null, suma: ings.filter((i) => i.sumaTotal && i.unidad === 'g').reduce((a, i) => a + i.cant, 0), estado: $('#be-e').value, uso: '', motivo: $('#be-m').value.trim(), origen: 'Editada en la app', activa: true, creadaEn: new Date().toISOString() };
+        b.activa = false;
+        S.bases.push(nueva); guardar(); toast(`Versión ${nueva.version} guardada`, 'ok'); pila.pop(); reemplazar('base-ver', { id: b.id, ver: nueva.version });
+      };
+    } };
+};
+
+/* ----- Helados terminados ----- */
+V.helados = () => {
+  const hs = S.helados.filter((h) => h.activa !== false);
+  return { titulo: 'Helados terminados', html: `
+    <button class="btn primary wide" data-go="helado-edit">Cargar helado</button>
+    <p class="hint">Cada helado usa una base entera más sus ingredientes extra. El peso por envase es provisorio hasta tener el promedio de pesajes de diciembre.</p>
+    ${hs.length ? `<div class="list">${hs.map((h) => { const b = baseActiva(h.base); return `<button class="li" data-go="helado-edit" data-id="${h.id}"><span>${esc(h.nombre)}<small class="mut"> · ${esc(b ? b.nombre : 'sin base')}${h.extras.length ? ' + ' + h.extras.length + ' extra' + (h.extras.length > 1 ? 's' : '') : ''}</small></span><span class="mut">${ENVASES.map((e) => { const p = pesoEnvase(h, e.id); return `${fNum(p.g)}${p.prov ? '*' : ''}`; }).join(' / ')} g</span></button>`; }).join('')}</div><p class="foot">* peso provisorio (pote / balde / potecito)</p>` : '<div class="empty"><p>Todavía no cargaste helados. Empezá por el que más vendés.</p></div>'}` };
+};
+V['helado-edit'] = (st) => {
+  const h = st.id ? heladoPor(st.id) : null;
+  const d = st.d || (h ? JSON.parse(JSON.stringify(h)) : { nombre: '', base: st.base || '', extras: [], pesos: { pote: 500, balde: 3000, potecito: 180 }, nota: '' });
+  const bopts = basesActivas().map((b) => `<option value="${b.id}" ${d.base === b.id ? 'selected' : ''}>${b.id} · ${esc(b.nombre)}${b.estado === 'incompleta' ? ' (incompleta)' : ''}</option>`).join('');
+  const mopts = (sel) => [...S.mps].sort((a, c) => a.nombre.localeCompare(c.nombre)).map((m) => `<option value="${m.id}" ${m.id === sel ? 'selected' : ''}>${esc(m.nombre)}</option>`).join('');
+  return { titulo: h ? h.nombre : 'Nuevo helado', html: `
+    <form id="f-h" class="form">
+      <label for="h-n">Sabor</label><input id="h-n" value="${esc(d.nombre)}" required autocomplete="off" placeholder="ej.: Pistacho">
+      <label for="h-b">Base</label><select id="h-b" required><option value="">Elegí…</option>${bopts}</select>
+      <p class="hint" id="h-sug"></p>
+      <fieldset><legend>Ingredientes extra por tanda</legend>
+      ${d.extras.map((x, k) => `<div class="ing-row"><select aria-label="Extra ${k + 1}" data-k="${k}" data-f="mp">${mopts(x.mp)}</select><input aria-label="Gramos extra ${k + 1}" data-k="${k}" data-f="cant" inputmode="decimal" value="${x.cant ?? ''}"><span class="mut">g</span><button type="button" class="x" data-del="${k}" aria-label="Quitar extra">×</button></div>`).join('') || '<p class="mut">Sin extras.</p>'}
+      <button type="button" class="btn ghost" id="add">Agregar extra</button></fieldset>
+      <fieldset><legend>Peso de helado por envase (provisorio)</legend>
+      <div class="three">${ENVASES.map((e) => `<div><label for="h-p-${e.id}">${e.nombre} (g)</label><input id="h-p-${e.id}" inputmode="decimal" value="${d.pesos?.[e.id] ?? e.gProv}"></div>`).join('')}</div>
+      <p class="hint">Se reemplaza por el promedio real cuando pesás envases al producir.${h ? ' ' + ENVASES.map((e) => { const p = pesoPromedio(h.id, e.id); return p ? `${e.nombre}: promedio ${fNum(p.g)} g (${p.n} pesajes)` : ''; }).filter(Boolean).join(' · ') : ''}</p></fieldset>
+      <label for="h-nota">Nota</label><input id="h-nota" value="${esc(d.nota || '')}" autocomplete="off">
+      <button class="btn primary wide" type="submit">Guardar helado</button>
+    </form>
+    ${h ? '<button class="btn ghost danger-t wide" id="baja">Dar de baja este sabor</button>' : ''}`,
+    after() {
+      const leer = () => ({ ...d, nombre: $('#h-n').value, base: $('#h-b').value, nota: $('#h-nota').value, extras: d.extras.map((x, k) => ({ mp: $(`[data-k="${k}"][data-f="mp"]`).value, cant: numIn($(`[data-k="${k}"][data-f="cant"]`).value) })), pesos: Object.fromEntries(ENVASES.map((e) => [e.id, numIn($('#h-p-' + e.id).value) || e.gProv])) });
+      const sug = () => { const b = baseActiva($('#h-b').value); const x = b?.extrasSugeridos || []; $('#h-sug').innerHTML = x.length ? `La receta de esta base indica para el helado: ${x.map((e) => esc(mpNombre(e.mp)) + ' ' + e.cant + ' g').join(', ')}. <button type="button" class="linkbtn" id="usar-sug">Agregar como extra</button>` : ''; const u = $('#usar-sug'); if (u) u.onclick = () => { const n = leer(); x.forEach((e) => { if (!n.extras.some((y) => y.mp === e.mp)) n.extras.push({ mp: e.mp, cant: e.cant }); }); reemplazar('helado-edit', { id: st.id, d: n }); }; };
+      $('#h-b').onchange = sug; sug();
+      $('#add').onclick = () => { const n = leer(); n.extras.push({ mp: S.mps[0].id, cant: 0 }); reemplazar('helado-edit', { id: st.id, d: n }); };
+      document.querySelectorAll('[data-del]').forEach((x) => (x.onclick = () => { const n = leer(); n.extras.splice(+x.dataset.del, 1); reemplazar('helado-edit', { id: st.id, d: n }); }));
+      $('#f-h').onsubmit = (e) => {
+        e.preventDefault();
+        const n = leer(); n.extras = n.extras.filter((x) => x.cant > 0); n.nombre = n.nombre.trim();
+        if (!n.nombre || !n.base) { toast('Completá sabor y base', 'err'); return; }
+        if (h) { h.historial = [...(h.historial || []), { ...JSON.parse(JSON.stringify(h)), historial: undefined, hasta: new Date().toISOString() }]; Object.assign(h, n, { version: (h.version || 1) + 1 }); }
+        else S.helados.push({ id: uid('he'), version: 1, activa: true, creado: new Date().toISOString(), ...n });
+        guardar(); toast('Helado guardado', 'ok'); atras();
+      };
+      if (h) $('#baja').onclick = () => confirmar('Dar de baja', `"${esc(h.nombre)}" deja de aparecer para producir y en el stock. Su historial se conserva.`, 'Dar de baja', () => { h.activa = false; guardar(); atras(); }, true);
+    } };
+};
+
+/* ----- Producir ----- */
+function lineasBase(b, mult) {
+  return b.ingredientes.map((i) => {
+    const exacto = i.cant * mult;
+    const g = mult === 1 ? i.cant : i.unidad === 'g' ? r5(exacto) : Math.round(exacto * 10) / 10;
+    return { mp: i.mp, nombreOriginal: i.nombreOriginal, g, unidad: i.unidad, chico: i.unidad === 'g' && g < 5, nota: i.nota };
+  });
+}
+function lineasConLotes(lineas, overrides) {
+  const usado = consumosPorCompra();
+  return lineas.map((l, k) => {
+    const m = mpPor(l.mp);
+    if (!m?.controlStock) return { ...l, lotes: [], sinLote: 0, sinControl: true };
+    if (m.unidad !== l.unidad) return { ...l, lotes: [], sinLote: 0, sinControl: true, otraUnidad: true };
+    const ov = overrides[k];
+    if (ov) { const c = S.compras.find((x) => x.id === ov); usado[ov] = (usado[ov] || 0) + l.g; return { ...l, lotes: [{ compra: ov, g: l.g }], sinLote: 0, manual: true, marca: c?.marca }; }
+    const a = asignarFIFO(l.mp, l.g, usado);
+    return { ...l, ...a };
+  });
+}
+const marcaDe = (compraId) => { const c = S.compras.find((x) => x.id === compraId); return c ? `${c.marca || 'sin marca'} (${fFecha(c.fecha)})` : ''; };
+
+V.producir = (st) => {
+  const tab = st.tab || 'base';
+  const seg = `<div class="seg" role="tablist"><button role="tab" aria-selected="${tab === 'base'}" data-tab-set="base">Día 1 · Base</button><button role="tab" aria-selected="${tab === 'helado'}" data-tab-set="helado">Día 2 · Helado</button></div>`;
+  return tab === 'base' ? prodBase(st, seg) : prodHelado(st, seg);
+};
+function prodBase(st, seg) {
+  const bs = basesActivas();
+  const b = st.base ? baseActiva(st.base) : null;
+  const mult = st.mult ?? 1;
+  const ov = st.ov || {};
+  let detalle = '';
+  if (b) {
+    const ls = lineasConLotes(lineasBase(b, mult), ov);
+    const tot = ls.filter((l) => l.unidad === 'g').reduce((a, l) => a + l.g, 0);
+    detalle = `
+      ${b.estado === 'incompleta' ? `<div class="note crit"><b>Base incompleta.</b> Faltan ingredientes en la receta (${esc((b.pendientes || []).join(' '))}). <label class="check"><input type="checkbox" id="pb-ok" ${st.okInc ? 'checked' : ''}> Entiendo, registrar igual</label></div>` : b.estado === 'con aviso' ? `<p class="note warn">${esc(b.uso)}</p>` : ''}
+      <label for="pb-m">Cantidad de tandas</label>
+      <div class="chips" role="group" aria-label="Tandas">${[0.5, 1, 1.5, 2].map((x) => `<button type="button" class="chip" aria-pressed="${mult === x}" data-mult="${x}">${fNum(x, x % 1 ? 1 : 0)}</button>`).join('')}<input id="pb-m" class="chip-in" inputmode="decimal" aria-label="Otra cantidad de tandas" value="${[0.5, 1, 1.5, 2].includes(mult) ? '' : fNum(mult, 2)}" placeholder="otra"></div>
+      <p class="hint">${mult === 1 ? 'Receta original, sin redondear.' : 'Escalado: cada ingrediente redondeado a 5 g.'}</p>
+      <div class="tbl-wrap"><table class="tbl prod"><thead><tr><th>Ingrediente y lote</th><th class="n">Pesar</th></tr></thead><tbody>
+      ${ls.map((l, k) => { const m = mpPor(l.mp); const stock = m?.controlStock ? stockMP(l.mp) : null; const opciones = S.compras.filter((c) => c.mp === l.mp && !c.anulada);
+        const pesar = l.unidad === 'g' ? fNum(l.g) + ' g' : fCant(l.g, l.unidad);
+        return `<tr><td><span class="ing-n">${esc(m?.nombre)}</span>${l.otraUnidad ? `<small class="warn-t"> · receta en ${esc(l.unidad)}, se maneja en ${esc(m.unidad)}: pendiente de pesar, no se descuenta</small>` : ''}${l.chico ? '<small class="warn-t"> · menos de 5 g: pendiente de balanza precisa</small>' : ''}${stock !== null && stock < l.g ? `<small class="crit-t"> · stock: ${fCant(stock, m.unidad)}</small>` : ''}
+        <div class="lote-w">${l.sinControl ? '' : opciones.length ? `<select class="lote" data-ov="${k}" aria-label="Lote de ${esc(m?.nombre)}"><option value="">${l.lotes.length ? 'Lote auto: ' + esc(l.lotes.map((x) => marcaDe(x.compra)).join(' + ')) : 'Sin lote'}</option>${opciones.map((c) => `<option value="${c.id}" ${ov[k] === c.id ? 'selected' : ''}>${esc(c.marca || 'sin marca')} · ${fFecha(c.fecha)}</option>`).join('')}</select>${l.sinLote > 0 ? `<small class="warn-t">${fCant(l.sinLote, m.unidad)} sin compra registrada</small>` : ''}` : '<small class="warn-t">sin compras registradas</small>'}</div></td><td class="n strong">${pesar}</td></tr>`; }).join('')}
+      </tbody><tfoot><tr><td>Total</td><td class="n">${fNum(tot)} g</td></tr></tfoot></table></div>
+      <label for="pb-f">Fecha</label><input id="pb-f" type="date" value="${st.fecha || hoy()}">
+      <label for="pb-n">Nota (opcional)</label><input id="pb-n" autocomplete="off" value="${esc(st.nota || '')}">
+      <button class="btn primary wide" id="pb-save">Registrar base hecha</button>`;
+  }
+  return { titulo: 'Producir', html: `${seg}
+    <div class="form"><label for="pb-b">Base</label>
+    <select id="pb-b"><option value="">Elegí la base…</option>${bs.map((x) => `<option value="${x.id}" ${st.base === x.id ? 'selected' : ''}>${x.id} · ${esc(x.nombre)}${x.estado !== 'verificada' ? ' · ' + ESTADO_BASE[x.estado].txt.toLowerCase() : ''}</option>`).join('')}</select>
+    ${detalle}</div>`,
+    after() {
+      const keep = () => ({ ...st, fecha: $('#pb-f')?.value, nota: $('#pb-n')?.value, okInc: $('#pb-ok')?.checked });
+      $('#pb-b').onchange = (e) => reemplazar('producir', { tab: 'base', base: e.target.value, mult: 1, ov: {} });
+      document.querySelectorAll('[data-mult]').forEach((x) => (x.onclick = () => reemplazar('producir', { ...keep(), mult: +x.dataset.mult, ov: {} })));
+      const mi = $('#pb-m'); if (mi) mi.onchange = () => { const v = numIn(mi.value); if (v > 0) reemplazar('producir', { ...keep(), mult: v, ov: {} }); };
+      document.querySelectorAll('[data-ov]').forEach((x) => (x.onchange = () => reemplazar('producir', { ...keep(), ov: { ...ov, [x.dataset.ov]: x.value || undefined } })));
+      const sv = $('#pb-save'); if (sv) sv.onclick = () => {
+        if (b.estado === 'incompleta' && !$('#pb-ok').checked) { toast('Marcá "registrar igual" para usar una base incompleta', 'err'); return; }
+        const ls = lineasConLotes(lineasBase(b, mult), ov);
+        const negs = ls.filter((l) => !l.sinControl && stockMP(l.mp) - l.g < 0).map((l) => mpNombre(l.mp));
+        const hacer = () => {
+          const p = { id: uid('pr'), tipo: 'base', fecha: $('#pb-f').value || hoy(), base: b.id, baseVersion: b.version, mult, rendimientoEsperado: b.rendimiento ? (mult === 1 ? b.rendimiento : r5(b.rendimiento * mult)) : null,
+            consumos: ls.filter((l) => !l.otraUnidad).map((l) => ({ mp: l.mp, g: l.g, unidad: l.unidad, lotes: l.lotes, sinLote: l.sinLote, manual: !!l.manual, chico: l.chico })), sinDescontar: ls.filter((l) => l.otraUnidad).map((l) => ({ mp: l.mp, cant: l.g, unidad: l.unidad })), nota: $('#pb-n').value.trim(), usadaEn: null, creado: new Date().toISOString() };
+          S.producciones.push(p); guardar(); toast('Base registrada. Materias primas descontadas.', 'ok'); pila = [{ v: 'inicio' }]; ir('prod-ver', { id: p.id });
+        };
+        if (negs.length) confirmar('Stock insuficiente', `Según la app no alcanza: ${esc(negs.join(', '))}. Puede ser que falte cargar una compra. Si registrás igual, ese stock queda negativo hasta que cargues la compra o corrijas el conteo.`, 'Registrar igual', hacer);
+        else hacer();
+      };
+    } };
+}
+function prodHelado(st, seg) {
+  const hs = S.helados.filter((h) => h.activa !== false);
+  if (!hs.length) return { titulo: 'Producir', html: `${seg}<div class="empty"><p>Para registrar helado, primero cargá el sabor: qué base usa y qué extras lleva.</p><button class="btn primary" data-go="helado-edit">Cargar helado</button></div>` };
+  const h = st.helado ? heladoPor(st.helado) : null;
+  const pend = prodsValidas().filter((p) => p.tipo === 'base' && !p.usadaEn).sort((a, b) => b.fecha.localeCompare(a.fecha));
+  let detalle = '';
+  if (h) {
+    const delaBase = pend.filter((p) => p.base === h.base);
+    const ls = lineasConLotes(h.extras.map((x) => ({ mp: x.mp, g: x.cant, unidad: mpPor(x.mp)?.unidad || 'g', chico: x.cant < 5 })), st.ov || {});
+    detalle = `
+      <label for="ph-pb">Base hecha que se usa (entera)</label>
+      <select id="ph-pb">${delaBase.map((p) => `<option value="${p.id}" ${st.pb === p.id ? 'selected' : ''}>${fFecha(p.fecha)} · ${esc(baseActiva(p.base)?.nombre)}${p.mult !== 1 ? ' × ' + fNum(p.mult, 1) : ''}</option>`).join('')}<option value="" ${delaBase.length && st.pb === '' ? 'selected' : ''}>Sin registrar la base (no descuenta nada)</option></select>
+      ${!delaBase.length ? `<p class="note warn">No hay una base ${esc(baseActiva(h.base)?.nombre || h.base)} registrada sin usar. Podés seguir: el helado suma stock pero la base no queda vinculada.</p>` : ''}
+      ${ls.length ? `<p class="lbl">Extras de esta tanda</p><div class="list">${ls.map((l) => `<div class="li static"><span>${esc(mpNombre(l.mp))}${l.lotes.length ? `<small class="mut"> · ${esc(l.lotes.map((x) => marcaDe(x.compra)).join(' + '))}</small>` : ''}</span><span class="qty">${fCant(l.g, l.unidad)}</span></div>`).join('')}</div>` : ''}
+      <fieldset><legend>Envases llenados</legend>
+      <div class="three">${ENVASES.map((e) => `<div><label for="ph-e-${e.id}">${e.corto}</label><input id="ph-e-${e.id}" inputmode="numeric" placeholder="0" autocomplete="off"></div>`).join('')}</div></fieldset>
+      <details ${st.pes ? 'open' : ''}><summary>Pesar envases para el promedio (diciembre)</summary>
+      <p class="hint">Pesá algunos envases llenos (sin contar el envase vacío) y anotá los gramos separados por espacio. Ej.: 520 515 530</p>
+      ${ENVASES.map((e) => `<label for="ph-w-${e.id}">${e.nombre}</label><input id="ph-w-${e.id}" inputmode="decimal" autocomplete="off">`).join('')}</details>
+      <label for="ph-f">Fecha</label><input id="ph-f" type="date" value="${hoy()}">
+      <label for="ph-n">Nota (opcional)</label><input id="ph-n" autocomplete="off">
+      <button class="btn primary wide" id="ph-save">Registrar helado</button>`;
+  }
+  return { titulo: 'Producir', html: `${seg}<div class="form">
+    <label for="ph-h">Sabor</label><select id="ph-h"><option value="">Elegí el sabor…</option>${hs.map((x) => `<option value="${x.id}" ${st.helado === x.id ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select>${detalle}</div>`,
+    after() {
+      $('#ph-h').onchange = (e) => reemplazar('producir', { tab: 'helado', helado: e.target.value });
+      const sv = $('#ph-save'); if (!sv) return;
+      sv.onclick = () => {
+        const envases = Object.fromEntries(ENVASES.map((e) => [e.id, Math.max(0, Math.round(numIn($('#ph-e-' + e.id).value)))]));
+        if (!Object.values(envases).some((n) => n > 0)) { toast('Anotá cuántos envases llenaste', 'err'); return; }
+        const pesajes = Object.fromEntries(ENVASES.map((e) => [e.id, ($('#ph-w-' + e.id).value || '').split(/[\s;]+/).map(numIn).filter((n) => n > 0)]));
+        const pbId = $('#ph-pb').value;
+        const ls = lineasConLotes(h.extras.map((x) => ({ mp: x.mp, g: x.cant, unidad: mpPor(x.mp)?.unidad || 'g', chico: x.cant < 5 })), {});
+        const kg = ENVASES.reduce((a, e) => a + envases[e.id] * pesoEnvase(h, e.id).g, 0);
+        const p = { id: uid('pr'), tipo: 'helado', fecha: $('#ph-f').value || hoy(), helado: h.id, heladoVersion: h.version || 1, prodBase: pbId || null, envases, pesajes, kgEstimados: kg,
+          consumos: ls.map((l) => ({ mp: l.mp, g: l.g, unidad: l.unidad, lotes: l.lotes, sinLote: l.sinLote, chico: l.chico })), nota: $('#ph-n').value.trim(), creado: new Date().toISOString() };
+        if (pbId) { const pb = S.producciones.find((x) => x.id === pbId); pb.usadaEn = p.id; }
+        S.producciones.push(p); guardar(); toast('Helado registrado. Stock actualizado.', 'ok'); pila = [{ v: 'inicio' }]; ir('prod-ver', { id: p.id });
+      };
+    } };
+}
+
+/* ----- Historial ----- */
+function prodTitulo(p) {
+  if (p.tipo === 'base') { const b = baseVersion(p.base, p.baseVersion) || baseActiva(p.base); return `${b?.nombre || p.base}${p.mult !== 1 ? ' × ' + fNum(p.mult, 1) : ''}`; }
+  return `Helado ${heladoPor(p.helado)?.nombre || ''}`;
+}
+V.historial = () => {
+  const ps = [...S.producciones].sort((a, b) => (b.fecha + b.creado).localeCompare(a.fecha + a.creado));
+  return { titulo: 'Historial', html: ps.length ? `<div class="list">${ps.map((p) => `<button class="li ${p.anulada ? 'anul' : ''}" data-go="prod-ver" data-id="${p.id}"><span><small class="mut">${fFecha(p.fecha)} · ${p.tipo === 'base' ? 'Día 1' : 'Día 2'}</small><br>${esc(prodTitulo(p))}</span><span class="mut">${p.anulada ? 'anulada' : p.tipo === 'helado' ? ENVASES.filter((e) => p.envases[e.id]).map((e) => p.envases[e.id] + ' ' + e.corto.toLowerCase()).join(', ') : p.usadaEn ? 'usada' : 'espera helado'}</span></button>`).join('')}</div>` : '<div class="empty"><p>Todavía no hay producciones registradas.</p><button class="btn primary" data-go="producir">Producir</button></div>' };
+};
+V['prod-ver'] = (st) => {
+  const p = S.producciones.find((x) => x.id === st.id); if (!p) return V.historial();
+  const h = p.helado ? heladoPor(p.helado) : null;
+  return { titulo: p.tipo === 'base' ? 'Base hecha' : 'Helado hecho', html: `
+    <div class="card"><p class="big-name">${esc(prodTitulo(p))}</p><p class="mut">${fFecha(p.fecha)}${p.anulada ? ' · <b class="crit-t">ANULADA</b>' : ''}${p.tipo === 'base' ? ` · versión ${p.baseVersion}` : ''}</p>
+    ${p.tipo === 'helado' ? `<dl class="dl">${ENVASES.filter((e) => p.envases[e.id]).map((e) => `<dt>${e.corto}</dt><dd>${p.envases[e.id]}</dd>`).join('')}<dt>Kilos (estimado)</dt><dd>${fG(p.kgEstimados || 0)}</dd>
+      <dt>Base usada</dt><dd>${p.prodBase ? (() => { const pb = S.producciones.find((x) => x.id === p.prodBase); return pb ? `<button class="linkbtn" data-go="prod-ver" data-id="${pb.id}">${esc(prodTitulo(pb))}, ${fFecha(pb.fecha)}</button>` : '—'; })() : 'sin vincular'}</dd>
+      ${ENVASES.some((e) => p.pesajes?.[e.id]?.length) ? `<dt>Pesajes</dt><dd>${ENVASES.filter((e) => p.pesajes[e.id]?.length).map((e) => `${e.nombre}: ${p.pesajes[e.id].join(', ')} g`).join('<br>')}</dd>` : ''}</dl>`
+      : `<dl class="dl"><dt>Rendimiento esperado</dt><dd>${p.rendimientoEsperado ? fG(p.rendimientoEsperado) : 'sin dato'}</dd><dt>Estado</dt><dd>${p.usadaEn ? `<button class="linkbtn" data-go="prod-ver" data-id="${p.usadaEn}">usada en helado</button>` : 'espera convertirse en helado'}</dd></dl>`}
+    ${p.consumos?.length ? `<p class="lbl">Materias primas y lotes</p><div class="tbl-wrap"><table class="tbl"><tbody>${p.consumos.map((c) => `<tr><td>${esc(mpNombre(c.mp))}${c.chico ? '<small class="warn-t"> · &lt;5 g</small>' : ''}<br><small class="mut">${c.lotes?.length ? esc(c.lotes.map((l) => marcaDe(l.compra)).join(' + ')) : mpPor(c.mp)?.controlStock === false ? 'sin control de stock' : 'sin lote'}${c.sinLote > 0 ? ' · ' + fCant(c.sinLote, c.unidad) + ' sin compra' : ''}</small></td><td class="n">${fCant(c.g, c.unidad)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+    ${p.nota ? `<p>${esc(p.nota)}</p>` : ''}</div>
+    ${p.anulada ? '<button class="btn ghost wide" id="rean">Volver a activar</button>' : '<button class="btn ghost danger-t wide" id="anular">Anular esta producción</button>'}`,
+    after() {
+      const a = $('#anular'); if (a) a.onclick = () => confirmar('Anular producción', 'Deja de contar: las materias primas vuelven al stock' + (p.tipo === 'helado' ? ' y los envases se restan' : '') + '. Queda en el historial como anulada y se puede volver a activar.', 'Anular', () => { p.anulada = true; if (p.tipo === 'helado' && p.prodBase) { const pb = S.producciones.find((x) => x.id === p.prodBase); if (pb) pb.usadaEn = null; } if (p.tipo === 'base' && p.usadaEn) { const ph = S.producciones.find((x) => x.id === p.usadaEn); if (ph) ph.prodBase = null; p.usadaEn = null; } guardar(); render(); }, true);
+      const r = $('#rean'); if (r) r.onclick = () => { p.anulada = false; guardar(); toast('Producción activa de nuevo'); render(); };
+    } };
+};
+
+/* ----- Respaldo ----- */
+function descargar(nombre, contenido, tipo) {
+  const blob = new Blob([contenido], { type: tipo });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nombre; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+}
+function xmlExcel() {
+  const x = (v) => esc(v).replace(/\n/g, '&#10;');
+  const hoja = (nombre, cab, filas) => `<Worksheet ss:Name="${x(nombre)}"><Table><Row>${cab.map((c) => `<Cell ss:StyleID="h"><Data ss:Type="String">${x(c)}</Data></Cell>`).join('')}</Row>${filas.map((f) => `<Row>${f.map((c) => typeof c === 'number' ? `<Cell><Data ss:Type="Number">${c}</Data></Cell>` : `<Cell><Data ss:Type="String">${x(c ?? '')}</Data></Cell>`).join('')}</Row>`).join('')}</Table></Worksheet>`;
+  const sheets = [
+    hoja('Stock materias primas', ['Materia prima', 'Unidad', 'Stock', 'Mínimo', 'Último precio por kg/l', 'Fecha precio'], S.mps.filter((m) => m.controlStock).map((m) => { const p = ultimoPrecio(m.id); return [m.nombre, m.unidad, stockMP(m.id), m.minimo || 0, p ? Math.round(p.porKg) : '', p ? fFecha(p.fecha) : '']; })),
+    hoja('Stock helado', ['Sabor', ...ENVASES.map((e) => e.nombre)], S.helados.filter((h) => h.activa !== false).map((h) => [h.nombre, ...ENVASES.map((e) => stockHelado(h.id, e.id))])),
+    hoja('Compras', ['Fecha', 'Materia prima', 'Marca', 'Cantidad', 'Unidad', 'Precio total', 'Nota', 'Anulada'], S.compras.map((c) => [fFecha(c.fecha), mpNombre(c.mp), c.marca, c.cantidad, mpPor(c.mp)?.unidad || '', c.precio || 0, c.nota, c.anulada ? 'sí' : ''])),
+    hoja('Producciones', ['Fecha', 'Tipo', 'Producto', 'Tandas', ...ENVASES.map((e) => e.corto), 'Nota', 'Anulada'], S.producciones.map((p) => [fFecha(p.fecha), p.tipo === 'base' ? 'Base (día 1)' : 'Helado (día 2)', prodTitulo(p), p.mult || '', ...ENVASES.map((e) => p.envases?.[e.id] || 0), p.nota, p.anulada ? 'sí' : ''])),
+    hoja('Consumos por lote', ['Fecha', 'Producción', 'Materia prima', 'Gramos', 'Marca del lote', 'Fecha compra'], S.producciones.filter((p) => !p.anulada).flatMap((p) => (p.consumos || []).flatMap((c) => (c.lotes?.length ? c.lotes : [{ compra: null, g: c.g }]).map((l) => { const co = S.compras.find((y) => y.id === l.compra); return [fFecha(p.fecha), prodTitulo(p), mpNombre(c.mp), l.g, co ? co.marca : 'sin lote', co ? fFecha(co.fecha) : '']; })))),
+    hoja('Ajustes', ['Fecha', 'Qué', 'Envase', 'Calculado', 'Contado', 'Diferencia', 'Motivo', 'Nota'], S.ajustes.map((a) => [fFecha(a.fecha), a.tipo === 'mp' ? mpNombre(a.ref) : heladoPor(a.ref)?.nombre, a.envase || '', a.calculado, a.contado, a.delta, a.motivo, a.nota])),
+    hoja('Bases', ['ID', 'Versión', 'Activa', 'Nombre', 'Estado', 'Ingrediente', 'Nombre en receta', 'Cantidad', 'Unidad', 'Rendimiento declarado'], S.bases.flatMap((b) => b.ingredientes.map((i) => [b.id, b.version, b.activa ? 'sí' : 'histórica', b.nombre, ESTADO_BASE[b.estado]?.txt, mpNombre(i.mp), i.nombreOriginal || '', i.cant, i.unidad, b.rendimiento ?? 'sin dato']))),
+    hoja('Helados', ['Sabor', 'Base', 'Extra', 'Gramos', ...ENVASES.map((e) => 'Peso ' + e.nombre)], S.helados.flatMap((h) => (h.extras.length ? h.extras : [{}]).map((x) => [h.nombre, h.base, x.mp ? mpNombre(x.mp) : '', x.cant || '', ...ENVASES.map((e) => Math.round(pesoEnvase(h, e.id).g))]))),
+  ];
+  return `<?xml version="1.0" encoding="UTF-8"?><?mso-application progid="Excel.Sheet"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Styles><Style ss:ID="h"><Font ss:Bold="1"/></Style></Styles>${sheets.join('')}</Workbook>`;
+}
+V.respaldo = () => {
+  const ult = S.config.ultimoRespaldo;
+  return { titulo: 'Respaldo', html: `
+    <div class="card"><p class="big-name">${ult ? 'Último respaldo: ' + fFecha(ult) + ' ' + new Date(ult).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) : 'Todavía no hiciste un respaldo'}</p>
+    <p class="mut">Hoy los datos viven en este dispositivo. Hasta que esté el respaldo automático a Google Drive, bajá una copia al menos una vez por semana y guardala en Drive o en la PC.</p></div>
+    <button class="btn primary wide" id="r-json">Bajar copia completa (.json)</button>
+    <button class="btn ghost wide" id="r-xls">Bajar planilla Excel</button>
+    <button class="btn ghost wide" id="r-copy">Copiar copia completa al portapapeles</button>
+    <h2 class="sec">Recuperar o pasar a otro equipo</h2>
+    <p class="hint">Elegí un archivo .json bajado de esta app. Reemplaza todos los datos de este dispositivo.</p>
+    <div class="form"><label for="r-file">Archivo de respaldo</label><input type="file" id="r-file" accept=".json,application/json"></div>
+    <h2 class="sec">Empezar de cero</h2>
+    <button class="btn ghost danger-t wide" id="r-reset">Borrar movimientos (deja recetas y materias primas)</button>`,
+    after() {
+      const marcar = () => { S.config.ultimoRespaldo = new Date().toISOString(); guardar(); };
+      const nombre = (ext) => `fatto-in-casa_${hoy()}.${ext}`;
+      $('#r-json').onclick = () => { descargar(nombre('json'), JSON.stringify(S, null, 1), 'application/json'); marcar(); toast('Copia bajada. Guardala en Drive o en la PC.', 'ok'); setTimeout(render, 400); };
+      $('#r-xls').onclick = () => { descargar(nombre('xls'), xmlExcel(), 'application/vnd.ms-excel'); toast('Planilla bajada', 'ok'); };
+      $('#r-copy').onclick = async () => { try { await navigator.clipboard.writeText(JSON.stringify(S)); marcar(); toast('Copiado. Pegalo en un archivo o en un mail a vos mismo.', 'ok'); render(); } catch (e) { toast('Este navegador no deja copiar. Usá "Bajar copia completa".', 'err'); } };
+      $('#r-file').onchange = (e) => {
+        const f = e.target.files[0]; if (!f) return;
+        const r = new FileReader();
+        r.onload = () => {
+          let d; try { d = JSON.parse(r.result); } catch (er) { toast('El archivo no es un respaldo válido', 'err'); return; }
+          if (!d || !Array.isArray(d.bases) || !Array.isArray(d.mps)) { toast('El archivo no es un respaldo de esta app', 'err'); return; }
+          confirmar('Recuperar respaldo', `El archivo es del ${fFecha(d.actualizado || d.creado)} y tiene ${d.compras?.length || 0} compras y ${d.producciones?.length || 0} producciones. Reemplaza todo lo que hay en este dispositivo.`, 'Reemplazar', () => { S = d; S.config = S.config || {}; guardar(); toast('Respaldo recuperado', 'ok'); pila = [{ v: 'inicio' }]; render(); }, true);
+        };
+        r.readAsText(f);
+      };
+      $('#r-reset').onclick = () => confirmar('Borrar todo', 'Se borran compras, producciones, helados y ajustes de este dispositivo. Las bases y materias primas quedan. Bajá una copia antes si la necesitás. No se puede deshacer.', 'Borrar todo', () => { S = estadoInicial({ fuente: S.fuente, mps: S.mps, bases: S.bases.filter((b) => b.activa) }); guardar(); pila = [{ v: 'inicio' }]; render(); toast('Datos reiniciados'); }, true);
+    } };
+};
+
+/* ---------- render ---------- */
+function render() {
+  const st = vista();
+  const out = (V[st.v] || V.inicio)(st);
+  $('#title').textContent = out.titulo;
+  $('#back').hidden = !!out.inicio || pila.length <= 1;
+  $('#brand').hidden = !out.inicio;
+  $('#main').innerHTML = out.html;
+  out.after && out.after();
+}
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-go],[data-tab-set]');
+  if (!t || t.disabled) return;
+  if (t.dataset.tabSet) { reemplazar(vista().v, { tab: t.dataset.tabSet }); return; }
+  const d = { ...t.dataset }; const v = d.go; delete d.go;
+  if (d.ver) d.ver = +d.ver;
+  ir(v, d);
+});
+document.getElementById('back').onclick = atras;
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#modal').hidden) $('#modal').hidden = true; });
+
+/* Unificaciones confirmadas por el usuario el 2/12/2026 (para datos guardados antes) */
+function migrar() {
+  S.migraciones = S.migraciones || [];
+  if (S.migraciones.includes('unif-2026-12-02')) return;
+  const pares = { 'mp-yemas': 'mp-yema', 'mp-huevos-enteros': 'mp-huevo-entero', 'mp-frutillas': 'mp-frutilla', 'mp-chocolate-semiamargo': 'mp-chocolate', 'mp-colorante-amarillo': 'mp-colorante' };
+  for (const [de, a] of Object.entries(pares)) {
+    const m = mpPor(de), dest = mpPor(a); if (!m || !dest) continue;
+    const rep = (o) => { if (o && o.mp === de) o.mp = a; };
+    S.bases.forEach((b) => { b.ingredientes.forEach(rep); (b.extrasSugeridos || []).forEach(rep); });
+    S.helados.forEach((h) => (h.extras || []).forEach(rep));
+    S.compras.forEach(rep);
+    S.producciones.forEach((p) => (p.consumos || []).forEach(rep));
+    S.ajustes.forEach((x) => { if (x.tipo === 'mp' && x.ref === de) x.ref = a; });
+    dest.alias = [...new Set([...dest.alias, m.nombre, ...m.alias])]; dest.unificado = true;
+    S.mps = S.mps.filter((x) => x.id !== de);
+  }
+  S.migraciones.push('unif-2026-12-02'); guardar();
+}
+function migrar2() {
+  if (S.migraciones.includes('colorante-g')) return;
+  const c = mpPor('mp-colorante'); if (c) c.unidad = 'g';
+  S.bases.forEach((b) => b.ingredientes.forEach((i) => { if (i.mp === 'mp-colorante' && i.unidad === 'ml') { i.pendientePesar = true; i.nota = 'Pendiente: pesar en g (el usuario maneja el colorante en g; 6 ml queda como dato histórico, sin convertir)'; } }));
+  S.migraciones.push('colorante-g'); guardar();
+}
+
+/* Primera vez sin recetario incluido: se carga desde un archivo (las recetas no van en el código público) */
+function bienvenida() {
+  $('#title').textContent = 'Fatto in Casa'; $('#back').hidden = true;
+  $('#main').innerHTML = `<div class="card"><p class="big-name">Bienvenido</p>
+    <p>Para empezar, cargá el archivo del recetario inicial (<b>recetario-inicial.json</b>) o una copia completa bajada de esta app.</p>
+    <div class="form"><label for="w-file">Archivo</label><input type="file" id="w-file" accept=".json,application/json"></div>
+    <p class="hint">Las recetas quedan solo en este dispositivo y en tus copias de respaldo.</p></div>`;
+  $('#w-file').onchange = (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    const r = new FileReader();
+    r.onload = () => {
+      let d; try { d = JSON.parse(r.result); } catch (er) { toast('El archivo no es válido', 'err'); return; }
+      if (!d || !Array.isArray(d.bases) || !Array.isArray(d.mps)) { toast('El archivo no tiene recetas de esta app', 'err'); return; }
+      S = d.esquema ? d : estadoInicial(d); S.config = S.config || {}; S.migraciones = S.migraciones || [];
+      migrar(); migrar2(); guardar(); toast(`Cargadas ${new Set(S.bases.map((b) => b.id)).size} bases`, 'ok'); pila = [{ v: 'inicio' }]; render();
+    };
+    r.readAsText(f);
+  };
+}
+
+(async function iniciar() {
+  S = await leer();
+  if (!S && SEED) S = estadoInicial();
+  if (!S) { bienvenida(); return; }
+  migrar(); migrar2();
+  if (!S.actualizado) guardar();
+  render();
+  if ('serviceWorker' in navigator && location.protocol === 'https:' && !/claude|claudeusercontent/.test(location.hostname)) {
+    try { navigator.serviceWorker.register('sw.js'); } catch (e) {}
+  }
+})();
+</script></body></html>
