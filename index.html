@@ -316,6 +316,7 @@ V.inicio = () => {
       <button class="li" data-go="costos"><span>Costos y márgenes</span><span class="mut">por sabor y envase</span></button>
       <button class="li" data-go="precios"><span>Precios de venta</span><span class="mut">${(() => { const p = precioVigente('pote', hoy()); return p ? 'Pote ' + fPesos(p.precio) : 'sin cargar'; })()}</span></button>
       <button class="li" data-go="hist-ventas"><span>Historial de ventas 2021-2026</span><span class="mut">${HIST ? fNum(HIST.filas.length) + ' registros' : 'sin importar'}</span></button>
+      <button class="li" data-go="mermas"><span>Mermas</span><span class="mut">por sabor y por mes</span></button>
       <button class="li" data-go="historial"><span>Historial de producciones</span><span class="mut">${prodsValidas().length}</span></button>
       <button class="li" data-go="respaldo"><span>Respaldo</span><span class="mut ${dias === null || dias > 7 ? 'warn-t' : ''}">${ult ? 'Último: ' + fFecha(ult) : 'Sin respaldo todavía'}</span></button>
     </div>
@@ -676,23 +677,39 @@ function prodBase(st, seg) {
       };
     } };
 }
+const basesDe = (p) => p.prodBases || (p.prodBase ? [p.prodBase] : []);
+function kgBaseProd(pb) { return pb.rendimientoEsperado || (pb.consumos || []).filter((c) => c.unidad === 'g').reduce((a, c) => a + c.g, 0); }
+function mermaDe(p) {
+  const bs = basesDe(p).map((id) => S.producciones.find((x) => x.id === id)).filter(Boolean);
+  if (!bs.length) return null;
+  const gBase = bs.reduce((a, b) => a + kgBaseProd(b), 0);
+  const gExtras = (p.consumos || []).filter((c) => c.unidad === 'g').reduce((a, c) => a + c.g, 0);
+  const entra = gBase + gExtras, sale = p.kgEstimados || 0;
+  return { entra, sale, merma: entra - sale, pct: entra ? (entra - sale) / entra : 0, gBase, gExtras };
+}
+function vincularBases(p, ids) {
+  for (const id of basesDe(p)) { const pb = S.producciones.find((x) => x.id === id); if (pb && pb.usadaEn === p.id) pb.usadaEn = null; }
+  p.prodBases = ids; delete p.prodBase;
+  for (const id of ids) { const pb = S.producciones.find((x) => x.id === id); if (pb) pb.usadaEn = p.id; }
+}
 function prodHelado(st, seg) {
   const hs = S.helados.filter((h) => h.activa !== false);
   if (!hs.length) return { titulo: 'Producir', html: `${seg}<div class="empty"><p>Para registrar helado, primero cargá el sabor: qué base usa y qué extras lleva.</p><button class="btn primary" data-go="helado-edit">Cargar helado</button></div>` };
   const h = st.helado ? heladoPor(st.helado) : null;
-  const pend = prodsValidas().filter((p) => p.tipo === 'base' && !p.usadaEn).sort((a, b) => b.fecha.localeCompare(a.fecha));
+  const pend = prodsValidas().filter((p) => p.tipo === 'base' && !p.usadaEn).sort((a, b) => (a.base === h?.base ? -1 : 0) - (b.base === h?.base ? -1 : 0) || b.fecha.localeCompare(a.fecha));
   let detalle = '';
   if (h) {
-    const delaBase = pend.filter((p) => p.base === h.base);
+    const sel = st.sel || pend.filter((p) => p.base === h.base).map((p) => p.id);
     const ls = lineasConLotes(h.extras.map((x) => ({ mp: x.mp, g: x.cant, unidad: mpPor(x.mp)?.unidad || 'g', chico: x.cant < 5 })), st.ov || {});
     detalle = `
-      <label for="ph-pb">Base hecha que se usa (entera)</label>
-      <select id="ph-pb">${delaBase.map((p) => `<option value="${p.id}" ${st.pb === p.id ? 'selected' : ''}>${fFecha(p.fecha)} · ${esc(baseActiva(p.base)?.nombre)}${p.mult !== 1 ? ' × ' + fNum(p.mult, 1) : ''}</option>`).join('')}<option value="" ${delaBase.length && st.pb === '' ? 'selected' : ''}>Sin registrar la base (no descuenta nada)</option></select>
-      ${!delaBase.length ? `<p class="note warn">No hay una base ${esc(baseActiva(h.base)?.nombre || h.base)} registrada sin usar. Podés seguir: el helado suma stock pero la base no queda vinculada.</p>` : ''}
+      <fieldset><legend>Bases del día 1 que se usan</legend>
+      ${pend.length ? pend.map((p) => `<label class="check"><input type="checkbox" class="pb-sel" value="${p.id}" ${sel.includes(p.id) ? 'checked' : ''}> ${fFecha(p.fecha)} · ${esc(baseActiva(p.base)?.nombre || p.base)}${p.mult !== 1 ? ' × ' + fNum(p.mult, 1) : ''} <small class="mut">(${fG(kgBaseProd(p))})</small></label>`).join('') : '<p class="note warn">No hay bases registradas sin usar. Podés seguir: el helado suma stock, pero no se calcula la merma.</p>'}
+      <p class="hint">La base se usa entera: lo que no entra en los envases queda como merma de esta tanda.</p></fieldset>
       ${ls.length ? `<p class="lbl">Extras de esta tanda</p><div class="list">${ls.map((l) => `<div class="li static"><span>${esc(mpNombre(l.mp))}${l.lotes.length ? `<small class="mut"> · ${esc(l.lotes.map((x) => marcaDe(x.compra)).join(' + '))}</small>` : ''}</span><span class="qty">${fCant(l.g, l.unidad)}</span></div>`).join('')}</div>` : ''}
       <fieldset><legend>Envases llenados</legend>
-      <div class="three">${ENVASES.map((e) => `<div><label for="ph-e-${e.id}">${e.corto}</label><input id="ph-e-${e.id}" inputmode="numeric" placeholder="0" autocomplete="off"></div>`).join('')}</div></fieldset>
-      <details ${st.pes ? 'open' : ''}><summary>Pesar envases para el promedio (diciembre)</summary>
+      <div class="three">${ENVASES.map((e) => `<div><label for="ph-e-${e.id}">${e.corto}</label><input id="ph-e-${e.id}" class="ph-env" inputmode="numeric" placeholder="0" autocomplete="off"></div>`).join('')}</div>
+      <p class="big-name" id="ph-merma"></p></fieldset>
+      <details><summary>Pesar envases para el promedio (diciembre)</summary>
       <p class="hint">Pesá algunos envases llenos (sin contar el envase vacío) y anotá los gramos separados por espacio. Ej.: 520 515 530</p>
       ${ENVASES.map((e) => `<label for="ph-w-${e.id}">${e.nombre}</label><input id="ph-w-${e.id}" inputmode="decimal" autocomplete="off">`).join('')}</details>
       <label for="ph-f">Fecha</label><input id="ph-f" type="date" value="${hoy()}">
@@ -704,17 +721,29 @@ function prodHelado(st, seg) {
     after() {
       $('#ph-h').onchange = (e) => reemplazar('producir', { tab: 'helado', helado: e.target.value });
       const sv = $('#ph-save'); if (!sv) return;
+      const leerSel = () => [...document.querySelectorAll('.pb-sel')].filter((c) => c.checked).map((c) => c.value);
+      const leerEnv = () => Object.fromEntries(ENVASES.map((e) => [e.id, Math.max(0, Math.round(numIn($('#ph-e-' + e.id).value)))]));
+      const extrasG = h.extras.reduce((a, x) => a + (mpPor(x.mp)?.unidad === 'g' ? x.cant : 0), 0);
+      const calc = () => {
+        const ids = leerSel(); const env = leerEnv();
+        const gBase = ids.reduce((a, id) => a + kgBaseProd(S.producciones.find((x) => x.id === id)), 0);
+        const sale = ENVASES.reduce((a, e) => a + env[e.id] * pesoEnvase(h, e.id).g, 0);
+        const entra = gBase + extrasG;
+        $('#ph-merma').innerHTML = !ids.length || !sale ? '' : `Entra ${fG(entra)} · sale ${fG(sale)} · <span class="${entra - sale < 0 ? 'crit-t' : ''}">merma ${fG(entra - sale)} (${fPct(entra ? (entra - sale) / entra : 0)})</span>${ENVASES.some((e) => env[e.id] && pesoEnvase(h, e.id).prov) ? '<br><small class="mut">con peso provisorio de envase</small>' : ''}`;
+      };
+      document.querySelectorAll('.pb-sel, .ph-env').forEach((x) => x.addEventListener('input', calc)); document.querySelectorAll('.pb-sel').forEach((x) => x.addEventListener('change', calc)); calc();
       sv.onclick = () => {
-        const envases = Object.fromEntries(ENVASES.map((e) => [e.id, Math.max(0, Math.round(numIn($('#ph-e-' + e.id).value)))]));
+        const envases = leerEnv();
         if (!Object.values(envases).some((n) => n > 0)) { toast('Anotá cuántos envases llenaste', 'err'); return; }
         const pesajes = Object.fromEntries(ENVASES.map((e) => [e.id, ($('#ph-w-' + e.id).value || '').split(/[\s;]+/).map(numIn).filter((n) => n > 0)]));
-        const pbId = $('#ph-pb').value;
+        const ids = leerSel();
         const ls = lineasConLotes(h.extras.map((x) => ({ mp: x.mp, g: x.cant, unidad: mpPor(x.mp)?.unidad || 'g', chico: x.cant < 5 })), {});
         const kg = ENVASES.reduce((a, e) => a + envases[e.id] * pesoEnvase(h, e.id).g, 0);
-        const p = { id: uid('pr'), tipo: 'helado', fecha: $('#ph-f').value || hoy(), helado: h.id, heladoVersion: h.version || 1, prodBase: pbId || null, envases, pesajes, kgEstimados: kg,
+        const p = { id: uid('pr'), tipo: 'helado', fecha: $('#ph-f').value || hoy(), helado: h.id, heladoVersion: h.version || 1, prodBases: [], envases, pesajes, kgEstimados: kg,
           consumos: ls.map((l) => ({ mp: l.mp, g: l.g, unidad: l.unidad, lotes: l.lotes, sinLote: l.sinLote, chico: l.chico })), nota: $('#ph-n').value.trim(), creado: new Date().toISOString() };
-        if (pbId) { const pb = S.producciones.find((x) => x.id === pbId); pb.usadaEn = p.id; }
-        S.producciones.push(p); guardar(); toast('Helado registrado. Stock actualizado.', 'ok'); pila = [{ v: 'inicio' }]; ir('prod-ver', { id: p.id });
+        vincularBases(p, ids);
+        if (!h.base && ids.length) { const b0 = S.producciones.find((x) => x.id === ids[0]); if (b0) h.base = b0.base; }
+        S.producciones.push(p); guardar(); toast('Helado registrado. Base usada y stock actualizado.', 'ok'); pila = [{ v: 'inicio' }]; ir('prod-ver', { id: p.id });
       };
     } };
 }
@@ -734,14 +763,17 @@ V['prod-ver'] = (st) => {
   return { titulo: p.tipo === 'base' ? 'Base hecha' : 'Helado hecho', html: `
     <div class="card"><p class="big-name">${esc(prodTitulo(p))}</p><p class="mut">${fFecha(p.fecha)}${p.anulada ? ' · <b class="crit-t">ANULADA</b>' : ''}${p.tipo === 'base' ? ` · versión ${p.baseVersion}` : ''}</p>
     ${p.tipo === 'helado' ? `<dl class="dl">${ENVASES.filter((e) => p.envases[e.id]).map((e) => `<dt>${e.corto}</dt><dd>${p.envases[e.id]}</dd>`).join('')}<dt>Kilos (estimado)</dt><dd>${fG(p.kgEstimados || 0)}</dd>
-      <dt>Base usada</dt><dd>${p.prodBase ? (() => { const pb = S.producciones.find((x) => x.id === p.prodBase); return pb ? `<button class="linkbtn" data-go="prod-ver" data-id="${pb.id}">${esc(prodTitulo(pb))}, ${fFecha(pb.fecha)}</button>` : '—'; })() : 'sin vincular'}</dd>
+      <dt>Base usada</dt><dd>${basesDe(p).length ? basesDe(p).map((id) => { const pb = S.producciones.find((x) => x.id === id); return pb ? `<button class="linkbtn" data-go="prod-ver" data-id="${pb.id}">${esc(prodTitulo(pb))}, ${fFecha(pb.fecha)}</button>` : ''; }).join('<br>') : '<span class="warn-t">sin vincular</span>'}</dd>
+      ${(() => { const m = mermaDe(p); return m ? `<dt>Merma</dt><dd class="${m.merma < 0 ? 'crit-t' : ''}"><b>${fG(m.merma)} (${fPct(m.pct)})</b><br><small class="mut">entra ${fG(m.entra)} (base ${fG(m.gBase)}${m.gExtras ? ' + extras ' + fG(m.gExtras) : ''}) · sale ${fG(m.sale)}</small></dd>` : ''; })()}
       ${ENVASES.some((e) => p.pesajes?.[e.id]?.length) ? `<dt>Pesajes</dt><dd>${ENVASES.filter((e) => p.pesajes[e.id]?.length).map((e) => `${e.nombre}: ${p.pesajes[e.id].join(', ')} g`).join('<br>')}</dd>` : ''}</dl>`
       : `<dl class="dl"><dt>Rendimiento esperado</dt><dd>${p.rendimientoEsperado ? fG(p.rendimientoEsperado) : 'sin dato'}</dd><dt>Estado</dt><dd>${p.usadaEn ? `<button class="linkbtn" data-go="prod-ver" data-id="${p.usadaEn}">usada en helado</button>` : 'espera convertirse en helado'}</dd></dl>`}
     ${p.consumos?.length ? `<p class="lbl">Materias primas y lotes</p><div class="tbl-wrap"><table class="tbl"><tbody>${p.consumos.map((c) => `<tr><td>${esc(mpNombre(c.mp))}${c.chico ? '<small class="warn-t"> · &lt;5 g</small>' : ''}<br><small class="mut">${c.lotes?.length ? esc(c.lotes.map((l) => marcaDe(l.compra)).join(' + ')) : mpPor(c.mp)?.controlStock === false ? 'sin control de stock' : 'sin lote'}${c.sinLote > 0 ? ' · ' + fCant(c.sinLote, c.unidad) + ' sin compra' : ''}</small></td><td class="n">${fCant(c.g, c.unidad)}</td></tr>`).join('')}</tbody></table></div>` : ''}
     ${p.nota ? `<p>${esc(p.nota)}</p>` : ''}</div>
+    ${p.tipo === 'helado' && !p.anulada ? (() => { const pend = prodsValidas().filter((x) => x.tipo === 'base' && !x.usadaEn); return pend.length ? `<div class="card"><p class="lbl">${basesDe(p).length ? 'Agregar otra base usada' : 'Vincular la base que se usó'}</p>${pend.map((x) => `<label class="check"><input type="checkbox" class="vb" value="${x.id}"> ${fFecha(x.fecha)} · ${esc(prodTitulo(x))} <small class="mut">(${fG(kgBaseProd(x))})</small></label>`).join('')}<button class="btn primary" id="vb-ok">Vincular</button></div>` : ''; })() : ''}
     ${p.anulada ? '<button class="btn ghost wide" id="rean">Volver a activar</button>' : '<button class="btn ghost danger-t wide" id="anular">Anular esta producción</button>'}`,
     after() {
-      const a = $('#anular'); if (a) a.onclick = () => confirmar('Anular producción', 'Deja de contar: las materias primas vuelven al stock' + (p.tipo === 'helado' ? ' y los envases se restan' : '') + '. Queda en el historial como anulada y se puede volver a activar.', 'Anular', () => { p.anulada = true; if (p.tipo === 'helado' && p.prodBase) { const pb = S.producciones.find((x) => x.id === p.prodBase); if (pb) pb.usadaEn = null; } if (p.tipo === 'base' && p.usadaEn) { const ph = S.producciones.find((x) => x.id === p.usadaEn); if (ph) ph.prodBase = null; p.usadaEn = null; } guardar(); render(); }, true);
+      const a = $('#anular'); if (a) a.onclick = () => confirmar('Anular producción', 'Deja de contar: las materias primas vuelven al stock' + (p.tipo === 'helado' ? ' y los envases se restan' : '') + '. Queda en el historial como anulada y se puede volver a activar.', 'Anular', () => { p.anulada = true; if (p.tipo === 'helado') vincularBases(p, []); if (p.tipo === 'base' && p.usadaEn) { const ph = S.producciones.find((x) => x.id === p.usadaEn); if (ph) vincularBases(ph, basesDe(ph).filter((id) => id !== p.id)); p.usadaEn = null; } guardar(); render(); }, true);
+      const vb = $('#vb-ok'); if (vb) vb.onclick = () => { const ids = [...document.querySelectorAll('.vb')].filter((c) => c.checked).map((c) => c.value); if (!ids.length) { toast('Marcá la base', 'err'); return; } vincularBases(p, [...basesDe(p), ...ids]); const h = heladoPor(p.helado); if (h && !h.base) h.base = S.producciones.find((x) => x.id === ids[0]).base; guardar(); toast('Base vinculada', 'ok'); render(); };
       const r = $('#rean'); if (r) r.onclick = () => { p.anulada = false; guardar(); toast('Producción activa de nuevo'); render(); };
     } };
 };
@@ -789,8 +821,8 @@ function costoTeoricoHelado(h) {
 function costoProduccion(p) {
   if (p.tipo === 'base') return costoConsumos(p.consumos);
   const ce = costoConsumos(p.consumos);
-  const pb = p.prodBase ? S.producciones.find((x) => x.id === p.prodBase) : null;
-  let cb = pb ? costoConsumos(pb.consumos) : null, teorica = false;
+  const pbs = basesDe(p).map((id) => S.producciones.find((x) => x.id === id)).filter(Boolean);
+  let cb = pbs.length ? pbs.map((pb) => costoConsumos(pb.consumos)).reduce((a, c) => ({ total: a.total + c.total, faltan: [...a.faltan, ...c.faltan] }), { total: 0, faltan: [] }) : null, teorica = false;
   if (!cb) { const h = heladoPor(p.helado); const b = h && baseActiva(h.base); cb = b ? costoTeoricoLineas(b.ingredientes) : { total: 0, faltan: ['base'] }; teorica = true; }
   return { total: cb.total + ce.total, faltan: [...new Set([...cb.faltan, ...ce.faltan])], baseTeorica: teorica };
 }
@@ -1030,6 +1062,22 @@ V['stock-inicial'] = () => {
         });
       };
     } };
+};
+
+
+/* ----- Mermas ----- */
+V.mermas = (st) => {
+  const ps = prodsValidas().filter((p) => p.tipo === 'helado').map((p) => ({ p, m: mermaDe(p) })).filter((x) => x.m).sort((a, b) => b.p.fecha.localeCompare(a.p.fecha));
+  const agrupar = (key) => { const g = {}; for (const x of ps) { const k = key(x); const r = (g[k] = g[k] || { entra: 0, merma: 0, n: 0 }); r.entra += x.m.entra; r.merma += x.m.merma; r.n++; } return Object.entries(g); };
+  const porSabor = agrupar((x) => heladoPor(x.p.helado)?.nombre || '').sort((a, b) => b[1].merma / b[1].entra - a[1].merma / a[1].entra);
+  const porMes = agrupar((x) => x.p.fecha.slice(0, 7)).sort((a, b) => b[0].localeCompare(a[0]));
+  const fila = (k, r) => `<div class="li static"><span>${esc(k)}<small class="mut"> · ${r.n} ${r.n === 1 ? 'tanda' : 'tandas'}</small></span><span class="qty">${fPct(r.entra ? r.merma / r.entra : 0)}<small>${fG(r.merma)} de ${fG(r.entra)}</small></span></div>`;
+  return { titulo: 'Mermas', html: ps.length ? `
+    <p class="hint">Merma = base usada + extras − helado envasado. Mientras el peso de los envases sea provisorio, el número es aproximado.</p>
+    <h2 class="sec">Por sabor</h2><div class="list">${porSabor.map(([k, r]) => fila(k, r)).join('')}</div>
+    <h2 class="sec">Por mes</h2><div class="list">${porMes.map(([k, r]) => fila(MESES[+k.slice(5) - 1] + ' ' + k.slice(0, 4), r)).join('')}</div>
+    <h2 class="sec">Por tanda</h2><div class="list">${ps.slice(0, 30).map((x) => `<button class="li" data-go="prod-ver" data-id="${x.p.id}"><span><small class="mut">${fFecha(x.p.fecha)}</small><br>${esc(heladoPor(x.p.helado)?.nombre || '')}</span><span class="qty ${x.m.merma < 0 ? 'crit' : ''}">${fPct(x.m.pct)}<small>${fG(x.m.merma)}</small></span></button>`).join('')}</div>`
+    : '<div class="empty"><p>Todavía no hay helados con la base vinculada. La merma se calcula cuando al producir el helado marcás qué base del día 1 usaste.</p></div>' };
 };
 
 /* ----- Respaldo ----- */
