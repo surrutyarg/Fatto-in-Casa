@@ -571,10 +571,12 @@ V['base-edit'] = (st) => {
 /* ----- Helados terminados ----- */
 V.helados = () => {
   const hs = S.helados.filter((h) => h.activa !== false);
+  const fuera = S.helados.filter((h) => h.activa === false).sort((a, b) => a.nombre.localeCompare(b.nombre));
   return { titulo: 'Helados terminados', html: `
     <button class="btn primary wide" data-go="helado-edit">Cargar helado</button>
     <p class="hint">Cada helado usa una base entera más sus ingredientes extra. El peso por envase es provisorio hasta tener el promedio de pesajes de diciembre.</p>
-    ${hs.length ? `<div class="list">${hs.map((h) => { const b = baseActiva(h.base); return `<button class="li" data-go="helado-edit" data-id="${h.id}"><span>${esc(h.nombre)}<small class="mut"> · ${esc(b ? b.nombre : 'sin base')}${h.extras.length ? ' + ' + h.extras.length + ' extra' + (h.extras.length > 1 ? 's' : '') : ''}</small></span><span class="mut">${ENVASES.map((e) => { const p = pesoEnvase(h, e.id); return `${fNum(p.g)}${p.prov ? '*' : ''}`; }).join(' / ')} g</span></button>`; }).join('')}</div><p class="foot">* peso provisorio (pote / balde / potecito)</p>` : '<div class="empty"><p>Todavía no cargaste helados. Empezá por el que más vendés.</p></div>'}` };
+    ${hs.length ? `<div class="list">${hs.map((h) => { const b = baseActiva(h.base); return `<button class="li" data-go="helado-edit" data-id="${h.id}"><span>${esc(h.nombre)}<small class="mut"> · ${esc(b ? b.nombre : 'sin base')}${h.extras.length ? ' + ' + h.extras.length + ' extra' + (h.extras.length > 1 ? 's' : '') : ''}</small></span><span class="mut">${ENVASES.map((e) => { const p = pesoEnvase(h, e.id); return `${fNum(p.g)}${p.prov ? '*' : ''}`; }).join(' / ')} g</span></button>`; }).join('')}</div><p class="foot">* peso provisorio (pote / balde / potecito)</p>` : '<div class="empty"><p>Todavía no cargaste helados. Empezá por el que más vendés.</p></div>'}
+    ${fuera.length ? `<p class="lbl">Fuera de circulación</p><div class="list">${fuera.map((h) => `<button class="li" data-go="helado-edit" data-id="${h.id}"><span>${esc(h.nombre)}</span><span class="mut">no se produce</span></button>`).join('')}</div><p class="foot">Su historial de ventas se conserva. Entrá al sabor para volver a ponerlo en circulación.</p>` : ''}` };
 };
 V['helado-edit'] = (st) => {
   const h = st.id ? heladoPor(st.id) : null;
@@ -599,7 +601,7 @@ V['helado-edit'] = (st) => {
       <label for="h-nota">Nota</label><input id="h-nota" value="${esc(d.nota || '')}" autocomplete="off">
       <button class="btn primary wide" type="submit">Guardar helado</button>
     </form>
-    ${h ? '<button class="btn ghost danger-t wide" id="baja">Dar de baja este sabor</button>' : ''}`,
+    ${h && h.activa === false ? '<p class="note warn"><b>Fuera de circulación.</b> No aparece para producir, vender ni en el stock. Su historial de ventas se conserva.</p><button class="btn ghost wide" id="alta">Volver a ponerlo en circulación</button>' : h ? '<button class="btn ghost danger-t wide" id="baja">Sacar de circulación</button>' : ''}`,
     after() {
       const leer = () => ({ ...d, nombre: $('#h-n').value, base: $('#h-b').value, nota: $('#h-nota').value, extras: d.extras.map((x, k) => ({ mp: $(`[data-k="${k}"][data-f="mp"]`).value, cant: numIn($(`[data-k="${k}"][data-f="cant"]`).value) })), pesos: Object.fromEntries(ENVASES.map((e) => [e.id, numIn($('#h-p-' + e.id).value) || e.gProv])), vueltasPorTanda: Math.round(numIn($('#h-vt').value)) || 0, rinde: Object.fromEntries(ENVASES.map((e) => [e.id, numIn($('#h-r-' + e.id).value) || 0]).filter(([, v]) => v > 0)) });
       const sug = () => { const b = baseActiva($('#h-b').value); const x = b?.extrasSugeridos || []; $('#h-sug').innerHTML = x.length ? `La receta de esta base indica para el helado: ${x.map((e) => esc(mpNombre(e.mp)) + ' ' + e.cant + ' g').join(', ')}. <button type="button" class="linkbtn" id="usar-sug">Agregar como extra</button>` : ''; const u = $('#usar-sug'); if (u) u.onclick = () => { const n = leer(); x.forEach((e) => { if (!n.extras.some((y) => y.mp === e.mp)) n.extras.push({ mp: e.mp, cant: e.cant }); }); reemplazar('helado-edit', { id: st.id, d: n }); }; };
@@ -614,7 +616,8 @@ V['helado-edit'] = (st) => {
         else S.helados.push({ id: uid('he'), version: 1, activa: true, creado: new Date().toISOString(), ...n });
         guardar(); toast('Helado guardado', 'ok'); atras();
       };
-      if (h) $('#baja').onclick = () => confirmar('Dar de baja', `"${esc(h.nombre)}" deja de aparecer para producir y en el stock. Su historial se conserva.`, 'Dar de baja', () => { h.activa = false; guardar(); atras(); }, true);
+      if (h && $('#baja')) $('#baja').onclick = () => confirmar('Sacar de circulación', `"${esc(h.nombre)}" deja de aparecer para producir, vender y en el stock. Su historial se conserva y lo podés volver a poner en circulación cuando quieras.`, 'Sacar de circulación', () => { h.activa = false; h.fueraDesde = hoy(); guardar(); atras(); }, true);
+      if (h && $('#alta')) $('#alta').onclick = () => { h.activa = true; delete h.fueraDesde; guardar(); toast(`"${h.nombre}" vuelve a estar en circulación`, 'ok'); render(); };
     } };
 };
 
@@ -1128,13 +1131,16 @@ function aplicarRecetas(d) {
     res.bases.push(`${b.id} v${b.version}`);
   }
   for (const h of d.helados || []) {
-    const ex = (h.id && S.helados.find((x) => x.id === h.id)) || [h.nombre, ...(h.alias || [])].map(heladoPorNombre).find(Boolean);
+    const porNombre = (n) => S.helados.find((x) => [x.nombre, ...(x.alias || [])].some((y) => norm(y) === norm(n)));
+    const ex = (h.id && S.helados.find((x) => x.id === h.id)) || [h.nombre, ...(h.alias || [])].map(heladoPorNombre).find(Boolean) || [h.nombre, ...(h.alias || [])].map(porNombre).find(Boolean);
+    if (ex && h.activa === false && ex.activa !== false) { ex.activa = false; ex.fueraDesde = h.fueraDesde || hoy(); if (h.nota) ex.nota = h.nota; res.helados.push(ex.nombre + ' (fuera de circulación)'); continue; }
+    if (ex && h.activa === false) continue;
     if (ex && h.alias) ex.alias = [...new Set([...(ex.alias || []), ...h.alias, h.nombre])].filter((x) => x !== ex.nombre);
     if (!ex) { S.helados.push({ id: uid('he'), activa: true, version: 1, creado: new Date().toISOString(), ...JSON.parse(JSON.stringify(h)) }); res.helados.push(h.nombre + ' (nuevo)'); continue; }
     const igual = ex.base === h.base && JSON.stringify(ex.extras) === JSON.stringify(h.extras || []) && JSON.stringify(ex.rinde || {}) === JSON.stringify(h.rinde || {});
     if (igual) { if (h.nota && ex.nota !== h.nota) { ex.nota = h.nota; res.helados.push(h.nombre + ' (nota)'); } continue; }
     ex.historial = [...(ex.historial || []), { ...JSON.parse(JSON.stringify(ex)), historial: undefined, hasta: new Date().toISOString() }];
-    Object.assign(ex, { base: h.base, extras: h.extras || [], nota: h.nota ?? ex.nota, origen: h.origen, version: (ex.version || 1) + 1, activa: true });
+    Object.assign(ex, { base: h.base, extras: h.extras || [], nota: h.nota ?? ex.nota, origen: h.origen, version: (ex.version || 1) + 1 });
     if (h.pesos) ex.pesos = { ...ex.pesos, ...h.pesos };
     if (h.rinde) ex.rinde = { ...h.rinde };
     if (h.vueltasPorTanda) ex.vueltasPorTanda = h.vueltasPorTanda;
