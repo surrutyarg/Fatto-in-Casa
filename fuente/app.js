@@ -527,7 +527,8 @@ function prodBase(st, seg) {
     detalle = `
       ${b.estado === 'incompleta' ? `<div class="note crit"><b>Base incompleta.</b> Faltan ingredientes en la receta (${esc((b.pendientes || []).join(' '))}). <label class="check"><input type="checkbox" id="pb-ok" ${st.okInc ? 'checked' : ''}> Entiendo, registrar igual</label></div>` : b.estado === 'con aviso' ? `<p class="note warn">${esc(b.uso)}</p>` : ''}
       <label for="pb-m">Cantidad de tandas</label>
-      <div class="chips" role="group" aria-label="Tandas">${[0.5, 1, 1.5, 2].map((x) => `<button type="button" class="chip" aria-pressed="${mult === x}" data-mult="${x}">${fNum(x, x % 1 ? 1 : 0)}</button>`).join('')}<input id="pb-m" class="chip-in" inputmode="decimal" aria-label="Otra cantidad de tandas" value="${[0.5, 1, 1.5, 2].includes(mult) ? '' : fNum(mult, 2)}" placeholder="otra"></div>
+      <div class="chips" role="group" aria-label="Tandas">${MULTS.map(([x, t]) => `<button type="button" class="chip" aria-pressed="${Math.abs(mult - x) < 1e-9}" data-mult="${x}">${t}</button>`).join('')}<input id="pb-m" class="chip-in" inputmode="decimal" aria-label="Otra cantidad de tandas" value="${MULTS.some(([x]) => Math.abs(mult - x) < 1e-9) ? '' : fNum(mult, 2)}" placeholder="otra"></div>
+      <p class="hint">1 tanda = 3 vueltas de máquina. "1 vuelta" y "2 vueltas" hacen ⅓ y ⅔ de la receta.</p>
       <p class="hint">${mult === 1 ? 'Receta original, sin redondear.' : 'Escalado: cada ingrediente redondeado a 5 g.'}</p>
       <div class="tbl-wrap"><table class="tbl prod"><thead><tr><th>Ingrediente y lote</th><th class="n">Pesar</th></tr></thead><tbody>
       ${ls.map((l, k) => { const m = mpPor(l.mp); const stock = m?.controlStock ? stockMP(l.mp) : null; const opciones = S.compras.filter((c) => c.mp === l.mp && !c.anulada);
@@ -594,6 +595,8 @@ function vincularBases(p, ids) {
   p.prodBases = ids; delete p.prodBase;
   for (const id of ids) { const pb = S.producciones.find((x) => x.id === id); if (pb) pb.usadaEn = p.id; }
 }
+const MULTS = [[1 / 3, '1 vuelta'], [2 / 3, '2 vueltas'], [1, '1'], [1.5, '1,5'], [2, '2'], [3, '3']];
+const fMult = (m) => (Math.abs(m - 1 / 3) < 1e-9 ? '⅓' : Math.abs(m - 2 / 3) < 1e-9 ? '⅔' : fNum(m, m % 1 ? 1 : 0));
 function prodHelado(st, seg) {
   const hs = S.helados.filter((h) => h.activa !== false);
   if (!hs.length) return { titulo: 'Producir', html: `${seg}<div class="empty"><p>Para registrar helado, primero cargá el sabor: qué base usa y qué extras lleva.</p><button class="btn primary" data-go="helado-edit">Cargar helado</button></div>` };
@@ -605,7 +608,7 @@ function prodHelado(st, seg) {
     const ls = lineasConLotes(h.extras.map((x) => ({ mp: x.mp, g: x.cant, unidad: mpPor(x.mp)?.unidad || 'g', chico: x.cant < 5 })), st.ov || {});
     detalle = `
       <fieldset><legend>Bases del día 1 que se usan</legend>
-      ${pend.length ? pend.map((p) => `<label class="check"><input type="checkbox" class="pb-sel" value="${p.id}" ${sel.includes(p.id) ? 'checked' : ''}> ${fFecha(p.fecha)} · ${esc(baseActiva(p.base)?.nombre || p.base)}${p.mult !== 1 ? ' × ' + fNum(p.mult, 1) : ''} <small class="mut">(${fG(kgBaseProd(p))})</small></label>`).join('') : '<p class="note warn">No hay bases registradas sin usar. Podés seguir: el helado suma stock, pero no se calcula la merma.</p>'}
+      ${pend.length ? pend.map((p) => `<label class="check"><input type="checkbox" class="pb-sel" value="${p.id}" ${sel.includes(p.id) ? 'checked' : ''}> ${fFecha(p.fecha)} · ${esc(baseActiva(p.base)?.nombre || p.base)}${p.mult !== 1 ? ' × ' + fMult(p.mult) : ''} <small class="mut">(${fG(kgBaseProd(p))})</small></label>`).join('') : '<p class="note warn">No hay bases registradas sin usar. Podés seguir: el helado suma stock, pero no se calcula la merma.</p>'}
       <p class="hint">La base se usa entera: lo que no entra en los envases queda como merma de esta tanda.</p></fieldset>
       ${ls.length ? `<p class="lbl">Extras de ${esc(h.nombre)}</p><div class="list">${ls.map((l, k) => `<div class="li static"><span>${esc(mpNombre(l.mp))}${l.lotes.length ? `<small class="mut"> · ${esc(l.lotes.map((x) => marcaDe(x.compra)).join(' + '))}</small>` : ''}</span><span class="qty" id="ph-x-${k}">${fCant(l.g, l.unidad)}</span></div>`).join('')}</div><p class="hint">La fórmula indica ${h.extras.map((x) => fCant(x.cant, mpPor(x.mp)?.unidad || 'g') + ' de ' + esc(mpNombre(x.mp))).join(', ')} por tanda; se descuenta según las tandas que van a este sabor.</p>` : ''}
       <fieldset><legend>Envases llenados</legend>
@@ -657,7 +660,7 @@ function prodHelado(st, seg) {
         const entra = gBase + xp.filter((x) => x.unidad === 'g').reduce((a, x) => a + x.g, 0) + otros.reduce((a, o) => a + o.xs.filter((x) => x.unidad === 'g').reduce((b, x) => b + x.g, 0), 0);
         const tandas = tandasSel();
         const rin = Object.entries(h.rinde || {}).filter(([, v]) => v > 0);
-        $('#ph-esp').innerHTML = rin.length && tandas ? 'Según la fórmula: ' + rin.map(([k, v]) => `${fNum(v * tandas, (v * tandas) % 1 ? 1 : 0)} ${ENVASES.find((e) => e.id === k).corto.toLowerCase()}`).join(' o ') + ` con ${fNum(tandas, tandas % 1 ? 1 : 0)} ${tandas === 1 ? 'tanda' : 'tandas'}${h.vueltasPorTanda ? ` (${fNum(tandas * h.vueltasPorTanda, 0)} vueltas de máquina)` : ''}.` : '';
+        $('#ph-esp').innerHTML = rin.length && tandas ? 'Según la fórmula: ' + rin.map(([k, v]) => { const n = Math.round(v * tandas * 10) / 10; const e = ENVASES.find((x) => x.id === k); return `${fNum(n, n % 1 ? 1 : 0)} ${(n === 1 ? e.nombre : e.corto).toLowerCase()}`; }).join(' o ') + ` con ${fMult(tandas)} ${tandas === 1 ? 'tanda' : 'tandas'}${h.vueltasPorTanda ? ` (${fNum(tandas * h.vueltasPorTanda, 0)} vueltas de máquina)` : ''}.` : '';
         $('#ph-merma').innerHTML = !ids.length || !sale ? '' : `Entra ${fG(entra)} · sale ${fG(sale)} · <span class="${entra - sale < 0 ? 'crit-t' : ''}">merma ${fG(entra - sale)} (${fPct(entra ? (entra - sale) / entra : 0)})</span>${ENVASES.some((e) => env[e.id] && pesoEnvase(h, e.id).prov) ? '<br><small class="mut">con peso provisorio de envase</small>' : ''}`;
       };
       document.querySelectorAll('.pb-sel, .ph-env').forEach((x) => x.addEventListener('input', calc)); document.querySelectorAll('.pb-sel').forEach((x) => x.addEventListener('change', calc)); calc();
@@ -693,7 +696,7 @@ function prodHelado(st, seg) {
 
 /* ----- Historial ----- */
 function prodTitulo(p) {
-  if (p.tipo === 'base') { const b = baseVersion(p.base, p.baseVersion) || baseActiva(p.base); return `${b?.nombre || p.base}${p.mult !== 1 ? ' × ' + fNum(p.mult, 1) : ''}`; }
+  if (p.tipo === 'base') { const b = baseVersion(p.base, p.baseVersion) || baseActiva(p.base); return `${b?.nombre || p.base}${p.mult !== 1 ? ' × ' + fMult(p.mult) : ''}`; }
   return `Helado ${heladoPor(p.helado)?.nombre || ''}`;
 }
 V.historial = () => {
