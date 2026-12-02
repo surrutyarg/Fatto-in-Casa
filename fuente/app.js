@@ -1256,6 +1256,8 @@ V.respaldo = () => {
     <button class="btn primary wide" id="r-json">Bajar copia completa (.json)</button>
     <button class="btn ghost wide" id="r-xls">Bajar planilla Excel</button>
     <button class="btn ghost wide" id="r-copy">Copiar copia completa al portapapeles</button>
+    <h2 class="sec">Bloqueo con huella o PIN</h2>
+    <button class="btn ghost wide" data-go="bloqueo">${bloqueo() ? 'Bloqueo activado: cambiar o desactivar' : 'Activar bloqueo de la app'}</button>
     <h2 class="sec">Actualizar recetas</h2>
     <p class="hint">Para un archivo <b>recetas-….json</b> con versiones nuevas de bases o fórmulas de helado. Suma lo nuevo y deja lo anterior como histórico. No toca stock, compras ni ventas.</p>
     <div class="form"><label for="r-rec">Archivo de recetas</label><input type="file" id="r-rec" accept=".json,application/json"></div>
@@ -1267,9 +1269,9 @@ V.respaldo = () => {
     after() {
       const marcar = () => { S.config.ultimoRespaldo = new Date().toISOString(); guardar(); };
       const nombre = (ext) => `fatto-in-casa_${hoy()}.${ext}`;
-      $('#r-json').onclick = () => { descargar(nombre('json'), JSON.stringify({ ...S, historial: HIST || undefined }), 'application/json'); marcar(); toast('Copia bajada. Guardala en Drive o en la PC.', 'ok'); setTimeout(render, 400); };
+      $('#r-json').onclick = () => { descargar(nombre('json'), JSON.stringify({ ...sinBloqueo(S), historial: HIST || undefined }), 'application/json'); marcar(); toast('Copia bajada. Guardala en Drive o en la PC.', 'ok'); setTimeout(render, 400); };
       $('#r-xls').onclick = () => { descargar(nombre('xls'), xmlExcel(), 'application/vnd.ms-excel'); toast('Planilla bajada', 'ok'); };
-      $('#r-copy').onclick = async () => { try { await navigator.clipboard.writeText(JSON.stringify({ ...S, historial: HIST || undefined })); marcar(); toast('Copiado. Pegalo en un archivo o en un mail a vos mismo.', 'ok'); render(); } catch (e) { toast('Este navegador no deja copiar. Usá "Bajar copia completa".', 'err'); } };
+      $('#r-copy').onclick = async () => { try { await navigator.clipboard.writeText(JSON.stringify({ ...sinBloqueo(S), historial: HIST || undefined })); marcar(); toast('Copiado. Pegalo en un archivo o en un mail a vos mismo.', 'ok'); render(); } catch (e) { toast('Este navegador no deja copiar. Usá "Bajar copia completa".', 'err'); } };
       $('#r-rec').onchange = (e) => importarRecetas(e.target.files[0]);
       $('#r-file').onchange = (e) => {
         const f = e.target.files[0]; if (!f) return;
@@ -1277,7 +1279,7 @@ V.respaldo = () => {
         r.onload = () => {
           let d; try { d = JSON.parse(r.result); } catch (er) { toast('El archivo no es un respaldo válido', 'err'); return; }
           if (!d || !Array.isArray(d.bases) || !Array.isArray(d.mps)) { toast('El archivo no es un respaldo de esta app', 'err'); return; }
-          confirmar('Recuperar respaldo', `El archivo es del ${fFecha(d.actualizado || d.creado)} y tiene ${d.compras?.length || 0} compras y ${d.producciones?.length || 0} producciones. Reemplaza todo lo que hay en este dispositivo.`, 'Reemplazar', () => { if (d.historial) { HIST = d.historial; guardarHist(); delete d.historial; } S = d; S.config = S.config || {}; S.migraciones = S.migraciones || []; migrar3(); guardar(); toast('Respaldo recuperado', 'ok'); pila = [{ v: 'inicio' }]; render(); }, true);
+          confirmar('Recuperar respaldo', `El archivo es del ${fFecha(d.actualizado || d.creado)} y tiene ${d.compras?.length || 0} compras y ${d.producciones?.length || 0} producciones. Reemplaza todo lo que hay en este dispositivo.`, 'Reemplazar', () => { if (d.historial) { HIST = d.historial; guardarHist(); delete d.historial; } S = d; S.config = S.config || {}; delete S.config.bloqueo; S.migraciones = S.migraciones || []; migrar3(); guardar(); toast('Respaldo recuperado', 'ok'); pila = [{ v: 'inicio' }]; render(); }, true);
         };
         r.readAsText(f);
       };
@@ -1286,7 +1288,83 @@ V.respaldo = () => {
 };
 
 /* ---------- render ---------- */
+
+/* ----- Bloqueo de la app (huella / PIN). Es un bloqueo de pantalla: los datos siguen guardados en este dispositivo sin cifrar. ----- */
+let DESBLOQUEADA = false, OCULTA_DESDE = 0;
+const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const unb64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
+async function hashPin(pin, salt) { const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(salt + '|' + pin)); return b64(d); }
+const hayHuella = () => !!(window.PublicKeyCredential && navigator.credentials && window.isSecureContext);
+const bloqueo = () => S?.config?.bloqueo || null;
+function sinBloqueo(o) { const c = JSON.parse(JSON.stringify(o)); if (c.config) delete c.config.bloqueo; return c; }
+async function pedirHuella() {
+  const bl = bloqueo(); if (!bl?.credId) return false;
+  try {
+    await navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), allowCredentials: [{ type: 'public-key', id: unb64(bl.credId), transports: ['internal'] }], userVerification: 'required', timeout: 60000 } });
+    return true;
+  } catch (e) { return false; }
+}
+async function registrarHuella() {
+  const cred = await navigator.credentials.create({ publicKey: {
+    challenge: crypto.getRandomValues(new Uint8Array(32)), rp: { name: 'Fatto in Casa' },
+    user: { id: crypto.getRandomValues(new Uint8Array(16)), name: 'fatto-in-casa', displayName: 'Fatto in Casa' },
+    pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+    authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'discouraged' }, timeout: 60000 } });
+  return b64(cred.rawId);
+}
+function pantallaBloqueo() {
+  const bl = bloqueo();
+  $('#title').textContent = 'Fatto in Casa'; $('#back').hidden = true; $('#brand').hidden = false;
+  $('#main').innerHTML = `<div class="card" style="text-align:center"><p class="big-name">App bloqueada</p>
+    ${bl.credId && hayHuella() ? '<button class="btn primary wide" id="lk-h">Entrar con huella</button>' : ''}
+    <form id="lk-f" class="form" autocomplete="off"><label for="lk-p">PIN</label><input id="lk-p" type="password" inputmode="numeric" autocomplete="off" maxlength="8"><button class="btn ${bl.credId && hayHuella() ? 'ghost' : 'primary'} wide" type="submit">Entrar con PIN</button></form>
+    <button type="button" class="linkbtn" id="lk-olv">Me olvidé el PIN</button></div>`;
+  const entrar = () => { DESBLOQUEADA = true; render(); };
+  const h = $('#lk-h'); if (h) { h.onclick = async () => { if (await pedirHuella()) entrar(); else toast('No se pudo leer la huella. Probá de nuevo o usá el PIN.', 'err'); }; setTimeout(() => h.click(), 300); }
+  $('#lk-f').onsubmit = async (e) => { e.preventDefault(); if ((await hashPin($('#lk-p').value.trim(), bl.salt)) === bl.pinHash) entrar(); else { toast('PIN incorrecto', 'err'); $('#lk-p').value = ''; } };
+  $('#lk-olv').onclick = () => confirmar('Me olvidé el PIN', 'Sin el PIN no se puede entrar. La salida es borrar los datos de este dispositivo y volver a cargarlos desde tu última copia de respaldo (.json). Lo que hayas cargado después de esa copia se pierde. ¿Borrar este dispositivo ahora?', 'Borrar y recuperar', async () => { try { const db = await idb(); await new Promise((res) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').clear(); t.oncomplete = res; t.onerror = res; }); } catch (er) {} try { localStorage.clear(); } catch (er) {} S = null; HIST = null; DESBLOQUEADA = false; bienvenida(); }, true);
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) OCULTA_DESDE = Date.now();
+  else if (bloqueo() && DESBLOQUEADA && OCULTA_DESDE && Date.now() - OCULTA_DESDE > 5 * 60 * 1000) { DESBLOQUEADA = false; pantallaBloqueo(); }
+});
+V.bloqueo = () => {
+  const bl = bloqueo();
+  return { titulo: 'Bloqueo de la app', html: `
+    <p class="hint">Pide huella o PIN al abrir la app y después de 5 minutos fuera de ella. Es un bloqueo de pantalla: evita que alguien con tu celular abra la app, pero los datos siguen en el dispositivo sin cifrar.</p>
+    ${bl ? `<div class="card"><p class="big-name">Bloqueo activado</p><p class="mut">PIN${bl.credId ? ' y huella' : ''}.</p></div>
+      ${!bl.credId && hayHuella() ? '<button class="btn primary wide" id="bl-h">Agregar huella</button>' : ''}
+      <form id="bl-off" class="form"><label for="bl-pa">PIN actual (para cambiar o desactivar)</label><input id="bl-pa" type="password" inputmode="numeric" autocomplete="off" maxlength="8">
+      <button class="btn ghost wide" type="button" id="bl-cambiar">Cambiar PIN</button><button class="btn ghost danger-t wide" type="submit">Desactivar bloqueo</button></form>`
+    : `<div class="note warn"><b>Antes de activarlo, bajá una copia de respaldo</b> (Respaldo → Bajar copia completa). Si te olvidás el PIN, la única forma de volver a entrar es borrar este dispositivo y recuperar desde esa copia.${S.config.ultimoRespaldo ? ' Tu última copia es del ' + fFecha(S.config.ultimoRespaldo) + '.' : ' Todavía no bajaste ninguna.'}</div>
+      <button class="btn ghost wide" data-go="respaldo">Ir a Respaldo</button>
+      <form id="bl-on" class="form"><label for="bl-p1">PIN nuevo (4 a 8 números)</label><input id="bl-p1" type="password" inputmode="numeric" autocomplete="off" maxlength="8">
+      <label for="bl-p2">Repetí el PIN</label><input id="bl-p2" type="password" inputmode="numeric" autocomplete="off" maxlength="8">
+      ${hayHuella() ? '<label class="check"><input type="checkbox" id="bl-hu" checked> Usar también la huella</label>' : '<p class="hint">La huella se puede usar desde la app instalada en el celular (no en este navegador).</p>'}
+      <button class="btn primary wide" type="submit">Activar bloqueo</button></form>`}`,
+    after() {
+      const on = $('#bl-on');
+      if (on) on.onsubmit = async (e) => {
+        e.preventDefault();
+        const p1 = $('#bl-p1').value.trim(), p2 = $('#bl-p2').value.trim();
+        if (!/^\d{4,8}$/.test(p1)) { toast('El PIN tiene que ser de 4 a 8 números', 'err'); return; }
+        if (p1 !== p2) { toast('Los PIN no coinciden', 'err'); return; }
+        const salt = b64(crypto.getRandomValues(new Uint8Array(16)));
+        const nb = { salt, pinHash: await hashPin(p1, salt), credId: null, desde: new Date().toISOString() };
+        if ($('#bl-hu')?.checked) { try { nb.credId = await registrarHuella(); } catch (er) { toast('No se pudo registrar la huella; queda solo el PIN', 'err'); } }
+        S.config.bloqueo = nb; DESBLOQUEADA = true; guardar(); toast('Bloqueo activado', 'ok'); render();
+      };
+      const bh = $('#bl-h'); if (bh) bh.onclick = async () => { try { bloqueo().credId = await registrarHuella(); guardar(); toast('Huella agregada', 'ok'); render(); } catch (er) { toast('No se pudo registrar la huella', 'err'); } };
+      const off = $('#bl-off');
+      if (off) {
+        const ok = async () => (await hashPin($('#bl-pa').value.trim(), bloqueo().salt)) === bloqueo().pinHash;
+        off.onsubmit = async (e) => { e.preventDefault(); if (!(await ok())) { toast('PIN incorrecto', 'err'); return; } delete S.config.bloqueo; guardar(); toast('Bloqueo desactivado', 'ok'); render(); };
+        $('#bl-cambiar').onclick = async () => { if (!(await ok())) { toast('PIN incorrecto', 'err'); return; } const cred = bloqueo().credId; delete S.config.bloqueo; guardar(); render(); toast('Elegí el PIN nuevo' + (cred ? ' (y volvé a registrar la huella)' : ''), 'ok'); };
+      }
+    } };
+};
 function render() {
+  if (bloqueo() && !DESBLOQUEADA) { pantallaBloqueo(); return; }
   const st = vista();
   const out = (V[st.v] || V.inicio)(st);
   $('#title').textContent = out.titulo;
@@ -1355,7 +1433,7 @@ function bienvenida() {
     r.onload = () => {
       let d; try { d = JSON.parse(r.result); } catch (er) { toast('El archivo no es válido', 'err'); return; }
       if (!d || !Array.isArray(d.bases) || !Array.isArray(d.mps)) { toast('El archivo no tiene recetas de esta app', 'err'); return; }
-      S = d.esquema ? d : estadoInicial(d); S.config = S.config || {}; S.migraciones = S.migraciones || [];
+      S = d.esquema ? d : estadoInicial(d); S.config = S.config || {}; delete S.config.bloqueo; S.migraciones = S.migraciones || [];
       migrar(); migrar2(); migrar3(); guardar(); toast(`Cargadas ${new Set(S.bases.map((b) => b.id)).size} bases`, 'ok'); pila = [{ v: 'inicio' }]; render();
     };
     r.readAsText(f);
