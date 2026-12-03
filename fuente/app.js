@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.0 (etapa 2) · v34';
+const APP_VERSION = '2.1 (etapa 3) · v35';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -187,6 +187,8 @@ V.inicio = () => {
       <button class="li" data-go="costos"><span>Costos y márgenes</span><span class="mut">por sabor y envase</span></button>
       <button class="li" data-go="precios"><span>Precios de venta</span><span class="mut">${(() => { const p = precioVigente('pote', hoy()); return p ? 'Pote ' + fPesos(p.precio) : 'sin cargar'; })()}</span></button>
       <button class="li" data-go="hist-ventas"><span>Historial de ventas 2021-2026</span><span class="mut">${HIST ? fNum(HIST.filas.length) + ' registros' : 'sin importar'}</span></button>
+      <button class="li" data-go="plan"><span>Plan de producción</span><span class="mut">${planDe(lunesDe(hoy()))?.confirmado ? 'semana confirmada' : 'provisorio'}</span></button>
+      <button class="li" data-go="compras-lista"><span>Lista de compras</span><span class="mut">semana y próximas 4</span></button>
       <button class="li" data-go="stock-1dic"><span>Stock inicial</span><span class="mut ${(() => { const l = lotesIni(); return l.some((c) => c.cantidad > 0 && !(c.precio > 0)) ? 'warn-t' : ''; })()}">${(() => { const l = lotesIni(); const sp = l.filter((c) => c.cantidad > 0 && !(c.precio > 0)).length; return l.length ? l.length + ' insumos' + (sp ? ', ' + sp + ' sin precio' : '') : 'cargar lo que había al 1/12'; })()}</span></button>
       <button class="li" data-go="reportes" data-tipo="resultados"><span>Hoja de resultados</span><span class="mut">dónde ganás y dónde ajustar</span></button>
       <button class="li" data-go="reportes"><span>Reportes</span><span class="mut">producción, ventas, compras y mermas</span></button>
@@ -266,6 +268,20 @@ V.ajuste = (st) => {
 };
 
 /* ----- Compras ----- */
+/* ----- Presentaciones de compra (bolsa, lata, maple…). El stock sigue en la unidad base. ----- */
+const presDe = (m) => (m?.presentaciones || []).filter((x) => x.cant > 0);
+const fPresUna = (m, x) => `${x.nombre} de ${fCant(x.cant, m.unidad)}`;
+const plural = (t) => (/[aeiou]$/i.test(t) ? t + 's' : t + 'es');
+function textoPres(m) { return presDe(m).map((x) => `${x.nombre} ${fNum(x.cant, x.cant % 1 ? 1 : 0)}${m.unidad === 'g' ? ' g' : m.unidad === 'ml' ? ' ml' : ''}`).join(', '); }
+function leerPres(txt, unidad) {
+  return String(txt || '').split(/[,;]/).map((t) => t.trim()).filter(Boolean).map((t) => {
+    const r = t.match(/^(.*?)\s*(?:x|por|de)?\s*([\d.,]+)\s*(kg|g|l|lt|litros?|ml|u|unid\w*)?$/i); if (!r || !r[1].trim()) return null;
+    let c = numIn(r[2]); const u = (r[3] || '').toLowerCase(); if (u === 'kg' || u.startsWith('l')) c *= 1000;
+    return { nombre: r[1].trim().toLowerCase(), cant: c };
+  }).filter((x) => x && x.cant > 0);
+}
+/* Cuántas presentaciones hacen falta para cubrir una cantidad (redondeando para arriba, con la presentación más chica que alcance la mejor) */
+function enPres(m, cant) { const ps = presDe(m); if (!ps.length || !(cant > 0)) return ''; const x = ps[0]; const n = Math.ceil(cant / x.cant - 1e-9); return `${n} ${n === 1 ? x.nombre : plural(x.nombre)} de ${fCant(x.cant, m.unidad)}`; }
 V.compras = () => {
   const usado = consumosPorCompra();
   const cs = S.compras.filter((c) => !c.anulada).sort((a, b) => (b.fecha + b.creado).localeCompare(a.fecha + a.creado)).slice(0, 60);
@@ -287,7 +303,7 @@ V['compra-nueva'] = (st) => {
       <div class="two"><div><label for="c-cant">Cantidad</label><input id="c-cant" inputmode="decimal" required autocomplete="off" placeholder="ej.: 5"></div>
       <div><label for="c-u">Unidad</label><select id="c-u"><option value="kg">kg</option><option value="g">g</option><option value="l">litros</option><option value="ml">ml</option><option value="unidad">unidades</option></select></div></div>
       <label for="c-p">Precio total pagado ($)</label><input id="c-p" inputmode="decimal" autocomplete="off" placeholder="ej.: 42000">
-      <p class="hint" id="c-pk"></p>
+      <p class="hint" id="c-eq"></p><p class="hint" id="c-pk"></p>
       <label for="c-f">Fecha</label><input id="c-f" type="date" value="${hoy()}" required>
       <label for="c-n">Nota (opcional)</label><input id="c-n" autocomplete="off" placeholder="proveedor, lote del envase, vencimiento…">
       <button class="btn primary wide" type="submit">Guardar compra</button>
@@ -297,16 +313,20 @@ V['compra-nueva'] = (st) => {
       const upd = () => {
         $('#c-nueva').hidden = sel.value !== '__nueva';
         const m = mpPor(sel.value);
-        if (m) $('#c-u').value = m.unidad === 'g' ? 'kg' : m.unidad === 'ml' ? 'l' : m.unidad;
-        const c = numIn($('#c-cant').value), p = numIn($('#c-p').value), u = $('#c-u').value;
-        const base = u === 'kg' || u === 'l' ? c * 1000 : c;
+        if (m && sel.dataset.prev !== sel.value) { sel.dataset.prev = sel.value; const us = $('#c-u'); us.querySelectorAll('.opt-pres').forEach((o) => o.remove()); presDe(m).forEach((x, i) => { const o = document.createElement('option'); o.value = 'pres:' + i; o.className = 'opt-pres'; o.textContent = plural(x.nombre) + ' de ' + fCant(x.cant, m.unidad); us.appendChild(o); }); us.value = presDe(m).length ? 'pres:0' : m.unidad === 'g' ? 'kg' : m.unidad === 'ml' ? 'l' : m.unidad; }
+        const c = numIn($('#c-cant').value), p = numIn($('#c-p').value); let u = $('#c-u').value;
+        const pr = u.startsWith('pres:') ? presDe(m)[+u.slice(5)] : null;
+        let base = u === 'kg' || u === 'l' ? c * 1000 : c;
+        if (pr) { base = c * pr.cant; u = m.unidad === 'g' ? 'kg' : m.unidad === 'ml' ? 'l' : 'unidad'; }
+        $('#c-eq').textContent = pr && c ? `= ${fCant(base, m.unidad)}` : '';
         $('#c-pk').textContent = c && p && u !== 'unidad' ? `Precio por ${u === 'l' || u === 'ml' ? 'litro' : 'kg'}: ${fPesos((p / base) * 1000)}` : c && p ? `Precio por unidad: ${fPesos(p / c)}` : '';
       };
       ['change', 'input'].forEach((ev) => $('#f-compra').addEventListener(ev, upd)); upd();
       $('#f-compra').onsubmit = (e) => {
         e.preventDefault();
         let mpId = sel.value;
-        const u = $('#c-u').value;
+        let u = $('#c-u').value; const prSel = u.startsWith('pres:') ? presDe(mpPor(mpId))[+u.slice(5)] : null;
+        if (prSel) u = mpPor(mpId).unidad === 'g' ? 'g' : mpPor(mpId).unidad === 'ml' ? 'ml' : 'unidad';
         const unidadBase = u === 'kg' || u === 'g' ? 'g' : u === 'l' || u === 'ml' ? 'ml' : 'unidad';
         if (mpId === '__nueva') {
           const n = $('#c-nn').value.trim(); if (!n) { toast('Escribí el nombre de la materia prima', 'err'); return; }
@@ -315,10 +335,10 @@ V['compra-nueva'] = (st) => {
         }
         if (!mpId) { toast('Elegí la materia prima', 'err'); return; }
         const c = numIn($('#c-cant').value); if (c <= 0) { toast('La cantidad tiene que ser mayor que cero', 'err'); return; }
-        const cantidad = u === 'kg' || u === 'l' ? c * 1000 : c;
+        const cantidad = prSel ? c * prSel.cant : u === 'kg' || u === 'l' ? c * 1000 : c;
         const m = mpPor(mpId);
         if (m.unidad !== unidadBase) { toast(`Ojo: ${m.nombre} se maneja en ${m.unidad}. Guardé igual.`, 'warn'); }
-        S.compras.push({ id: uid('co'), mp: mpId, marca: $('#c-marca').value.trim(), cantidad, precio: numIn($('#c-p').value), fecha: $('#c-f').value, nota: $('#c-n').value.trim(), creado: new Date().toISOString() });
+        S.compras.push({ id: uid('co'), mp: mpId, marca: $('#c-marca').value.trim(), cantidad, precio: numIn($('#c-p').value), fecha: $('#c-f').value, nota: $('#c-n').value.trim(), ...(prSel ? { presentacion: { nombre: prSel.nombre, cant: prSel.cant, n: c } } : {}), creado: new Date().toISOString() });
         guardar(); toast('Compra guardada. Stock y precio actualizados.', 'ok'); atras();
       };
     } };
@@ -358,6 +378,8 @@ V['mp-edit'] = (st) => {
       <label for="mp-a">Otros nombres (separados por coma)</label><input id="mp-a" value="${esc(m.alias.join(', '))}" autocomplete="off">
       <div class="two"><div><label for="mp-u">Unidad</label><select id="mp-u">${['g', 'ml', 'unidad'].map((u) => `<option ${m.unidad === u ? 'selected' : ''}>${u}</option>`).join('')}</select></div>
       <div><label for="mp-min">Stock mínimo (${m.unidad === 'g' ? 'kg' : m.unidad})</label><input id="mp-min" inputmode="decimal" value="${m.minimo ? (m.unidad === 'g' ? m.minimo / 1000 : m.minimo) : ''}" autocomplete="off"></div></div>
+      <label for="mp-pres">Cómo viene (opcional)</label><input id="mp-pres" value="${esc(textoPres(m))}" autocomplete="off" placeholder="ej.: bolsa 400 g, caja 5 kg, maple 30">
+      <p class="hint">Así podés cargar las compras como "3 bolsas" y la lista de compras te lo dice en bolsas.</p>
       <label for="mp-pr">Precio de referencia ($ por ${uRef(m)}, opcional)</label><input id="mp-pr" inputmode="decimal" value="${m.precioRef?.porKg ? (m.unidad === 'unidad' ? m.precioRef.porKg / 1000 : m.precioRef.porKg) : ''}" autocomplete="off" placeholder="para costear aunque no haya compra">
       <p class="hint">${m.precioRef?.porKg ? 'Cargado el ' + fFecha(m.precioRef.fecha) + '. ' : ''}Se usa para costear hasta que registres una compra con precio más nueva.</p>
       <label class="check"><input type="checkbox" id="mp-cs" ${m.controlStock ? 'checked' : ''}> Controlar stock (desmarcá para el agua de la canilla)</label>
@@ -374,7 +396,7 @@ V['mp-edit'] = (st) => {
         const u = $('#mp-u').value;
         const datos = { nombre: $('#mp-n').value.trim(), alias: $('#mp-a').value.split(',').map((s) => s.trim()).filter(Boolean), unidad: u, controlStock: $('#mp-cs').checked, minimo: numIn($('#mp-min').value) * (m.unidad === 'g' ? 1000 : 1), nota: $('#mp-nota').value.trim() };
         if (!datos.nombre) return;
-        const pr = numIn($('#mp-pr').value); const ant = m.precioRef; datos.precioRef = pr > 0 ? { porKg: u === 'unidad' ? pr * 1000 : pr, fecha: ant && Math.abs(ant.porKg - (u === 'unidad' ? pr * 1000 : pr)) < 1e-6 ? ant.fecha : hoy() } : null;
+        datos.presentaciones = leerPres($('#mp-pres').value, u); const pr = numIn($('#mp-pr').value); const ant = m.precioRef; datos.precioRef = pr > 0 ? { porKg: u === 'unidad' ? pr * 1000 : pr, fecha: ant && Math.abs(ant.porKg - (u === 'unidad' ? pr * 1000 : pr)) < 1e-6 ? ant.fecha : hoy() } : null;
         if (st.id) Object.assign(m, datos); else S.mps.push({ id: uid('mp'), unificado: false, ...datos });
         guardar(); toast('Guardado', 'ok'); atras();
       };
@@ -1231,6 +1253,120 @@ V['stock-1dic'] = (st) => {
     } };
 };
 
+/* ===================== Etapa 3: plan de producción y lista de compras ===================== */
+const enTemporada = (h, lunes) => { const t = h.temporada; if (!t) return true; const m = +lunes.slice(5, 7); return t.desde <= t.hasta ? m >= t.desde && m <= t.hasta : m >= t.desde || m <= t.hasta; };
+/* Venta estimada de una semana: promedio de esa misma semana en las 2 temporadas anteriores del historial (±3 días). */
+function ventaEstimada(lunes) {
+  const res = {}; if (!HIST) return { res, anios: 0 };
+  const y = +lunes.slice(0, 4); let anios = 0;
+  for (const k of [1, 2]) {
+    const obj = new Date(lunes + 'T12:00:00'); obj.setFullYear(y - k);
+    const fs = HIST.filas.filter((f) => f[3] && Math.abs(new Date(f[3] + 'T12:00:00') - obj) <= 3.5 * 864e5);
+    if (!fs.length) continue; anios++;
+    for (const f of fs) { if (!(f[6] > 0)) continue; const h = heladoPorNombre(f[2]); if (!h) continue; const o = (res[h.id] = res[h.id] || {}); o[f[1]] = (o[f[1]] || 0) + f[6]; }
+  }
+  if (anios) for (const o of Object.values(res)) for (const e in o) o[e] = o[e] / anios;
+  return { res, anios };
+}
+/* Propuesta de la semana: lo que se estima vender menos el stock (solo la primera semana descuenta stock). */
+function propuestaSemana(lunes, conStock) {
+  const { res, anios } = ventaEstimada(lunes); const items = {};
+  for (const h of S.helados.filter((x) => x.activa !== false && enTemporada(x, lunes))) {
+    const est = res[h.id] || {}; const env = {}; let t = 0, sinRinde = [];
+    for (const e of ENVASES) {
+      const falta = Math.max(0, Math.round(est[e.id] || 0) - (conStock ? Math.max(0, stockHelado(h.id, e.id)) : 0)); if (!falta) continue;
+      env[e.id] = falta; const r = h.rinde?.[e.id]; if (r > 0) t += falta / r; else sinRinde.push(e.nombre);
+    }
+    const vueltas = Math.ceil(t * 3 - 1e-9);
+    if (vueltas || sinRinde.length) items[h.id] = { vueltas, env, est, sinRinde };
+  }
+  return { items, anios };
+}
+function planDe(lunes) { S.planes = S.planes || {}; return S.planes[lunes] || null; }
+/* Vueltas que valen para una semana: lo confirmado o, si no, la propuesta. */
+function vueltasSemana(lunes, conStock) {
+  const pl = planDe(lunes); const pr = propuestaSemana(lunes, conStock);
+  const out = {}; const ids = new Set([...Object.keys(pr.items), ...Object.keys(pl?.items || {})]);
+  for (const id of ids) { const v = pl?.items?.[id] ?? pr.items[id]?.vueltas ?? 0; const pi = pr.items[id]; out[id] = { vueltas: v, prop: pi?.vueltas ?? 0, env: pi?.env || {}, est: pi?.est || {}, sinRinde: pi?.sinRinde || [] }; }
+  return { out, confirmado: !!pl?.confirmado, anios: pr.anios };
+}
+/* Necesidades de materias primas para un conjunto de {hid: vueltas} */
+function necesidades(plan) {
+  const need = {}; const add = (mp, cant, unidad) => { const m = mpPor(mp); if (!m || m.controlStock === false) return; const o = (need[mp] = need[mp] || { cant: 0, unidad: m.unidad }); o.cant += cant; };
+  const lineasHuevo = [];
+  for (const [hid, x] of Object.entries(plan)) {
+    const h = heladoPor(hid); const t = x.vueltas / 3; if (!h || !(t > 0)) continue;
+    const b = baseActiva(h.base); if (b) for (const l of lineasBase(b, t)) { if (l.mp === HUEVOS.entero.mp || l.mp === HUEVOS.yema.mp) lineasHuevo.push(l); else add(l.mp, l.g, l.unidad); }
+    for (const e of h.extras || []) add(e.mp, r5(e.cant * t), mpPor(e.mp)?.unidad);
+    const prop = x.prop > 0 ? x.vueltas / x.prop : null;
+    for (const en of ENVASES) { const n = prop ? Math.ceil((x.env[en.id] || 0) * prop) : h.rinde?.[en.id] > 0 && en.id === 'pote' ? Math.ceil(h.rinde.pote * t) : 0; if (n) add(ENV_MP[en.id].id, n, 'unidad'); }
+  }
+  if (lineasHuevo.length && mpPor(HUEVOS_ID)?.controlStock) { const hv = huevosDeLineas(lineasHuevo); if (hv.total) add(HUEVOS_ID, hv.total, 'unidad'); }
+  return need;
+}
+/* Lista de compras: necesidades − stock. Jugos y banana se pasan a fruta entera con el rendimiento promedio. */
+function listaCompras(need) {
+  const filas = []; const fruta = {};
+  for (const [mp, o] of Object.entries(need)) {
+    const f = FRUTAS.find((x) => x.jugo.id === mp);
+    const falta = Math.max(0, o.cant - Math.max(0, stockMP(mp)));
+    if (f) { if (falta > 0) { const rd = rendFruta(f.id); if (rd) fruta[f.fruta.id] = (fruta[f.fruta.id] || 0) + falta / rd.r; else filas.push({ mp, need: o.cant, tiene: stockMP(mp), comprar: falta, nota: `todavía no hay ${f.pelado ? 'pelados' : 'exprimidos'} registrados: comprá la fruta según tu experiencia` }); } continue; }
+    filas.push({ mp, need: o.cant, tiene: stockMP(mp), comprar: falta });
+  }
+  for (const [mp, g] of Object.entries(fruta)) { const ex = filas.find((x) => x.mp === mp); const fr = FRUTAS.find((x) => x.fruta.id === mp); const nota = `para ${fr.pelado ? 'pelar' : 'exprimir'} (rinde ${fPct(rendFruta(fr.id).r)})`; if (ex) { ex.need += g; ex.comprar = Math.max(0, ex.need - Math.max(0, ex.tiene)); ex.nota = nota; } else { const t = stockMP(mp); filas.push({ mp, need: g, tiene: t, comprar: Math.max(0, g - Math.max(0, t)), nota }); } }
+  return filas.sort((a, b) => mpNombre(a.mp).localeCompare(mpNombre(b.mp)));
+}
+const MAS = (iso, d) => isoMas(iso, d);
+V.plan = (st) => {
+  const lunes = st.lunes || lunesDe(hoy()); const esEsta = lunes === lunesDe(hoy());
+  const { out, confirmado, anios } = vueltasSemana(lunes, esEsta);
+  const hs = Object.keys(out).map(heladoPor).filter(Boolean).sort((a, b) => a.nombre.localeCompare(b.nombre));
+  const tv = Object.values(out).reduce((a, x) => a + x.vueltas, 0);
+  const fT = (v) => { const t = Math.floor(v / 3), r = v % 3; return (t ? t + (r ? ' ' : '') : '') + (r ? (r === 1 ? '⅓' : '⅔') : t ? '' : '0'); };
+  const otros = S.helados.filter((h) => h.activa !== false && !out[h.id]).sort((a, b) => a.nombre.localeCompare(b.nombre));
+  return { titulo: 'Plan de producción', html: `
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 8px"><button type="button" class="btn ghost" data-pl="${MAS(lunes, -7)}" aria-label="Semana anterior">‹</button><b>Semana del ${fFecha(lunes)}</b><button type="button" class="btn ghost" data-pl="${MAS(lunes, 7)}" aria-label="Semana siguiente">›</button></div>
+    <p class="note ${confirmado ? 'ok' : 'warn'}">${confirmado ? '<b>Plan fijo</b> de esta semana (confirmado por vos).' : '<b>Plan provisorio</b>: es la estimación de la app. Corregilo y confirmalo.'}</p>
+    <p class="hint">Propuesta = lo que vendiste esta misma semana en ${anios ? (anios === 1 ? 'la temporada anterior' : 'las 2 temporadas anteriores (promedio)') : '— (no hay historial para esta semana)'}${esEsta ? ', menos el stock que tenés hoy' : ''}. Se carga en <b>vueltas</b> (3 vueltas = 1 tanda).</p>
+    <form id="f-pl" class="form"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Sabor</th><th class="n">Propuesta</th><th class="n">Vueltas</th></tr></thead><tbody>
+    ${hs.map((h) => { const x = out[h.id]; const est = ENVASES.filter((e) => x.est[e.id] > 0).map((e) => `${fNum(x.est[e.id], x.est[e.id] % 1 ? 1 : 0)} ${e.corto.toLowerCase()}`).join(' · ');
+      return `<tr><td>${esc(h.nombre)}${est ? `<br><small class="mut">venta est.: ${est}</small>` : ''}${x.sinRinde.length ? `<br><small class="warn-t">sin rinde en ${esc(x.sinRinde.join(', '))}</small>` : ''}</td><td class="n">${x.prop} <small class="mut">(${fT(x.prop)} t)</small></td><td class="n"><input class="cnt pl-v" data-h="${h.id}" inputmode="numeric" value="${x.vueltas}" aria-label="Vueltas de ${esc(h.nombre)}"></td></tr>`; }).join('')}
+    </tbody><tfoot><tr><td>Total</td><td></td><td class="n">${tv} <small class="mut">(${fT(tv)} t)</small></td></tr></tfoot></table></div>
+    ${otros.length ? `<label for="pl-add">Agregar otro sabor</label><select id="pl-add"><option value="">Elegí…</option>${otros.map((h) => `<option value="${h.id}">${esc(h.nombre)}${enTemporada(h, lunes) ? '' : ' (fuera de temporada)'}</option>`).join('')}</select>` : ''}
+    <button class="btn primary wide" type="submit">${confirmado ? 'Guardar cambios' : 'Confirmar plan de la semana'}</button>
+    ${confirmado ? '<button type="button" class="linkbtn" id="pl-reset">Volver a la propuesta de la app</button>' : ''}</form>
+    <button class="btn ghost wide" data-go="compras-lista" data-lunes="${lunes}">Ver lista de compras</button>`,
+    after() {
+      document.querySelectorAll('[data-pl]').forEach((b) => (b.onclick = () => reemplazar('plan', { lunes: b.dataset.pl })));
+      const leer = () => Object.fromEntries([...document.querySelectorAll('.pl-v')].map((i) => [i.dataset.h, Math.max(0, Math.round(numIn(i.value)))]));
+      const ad = $('#pl-add'); if (ad) ad.onchange = () => { if (!ad.value) return; S.planes = S.planes || {}; const it = { ...leer(), [ad.value]: 3 }; S.planes[lunes] = { items: it, confirmado: !!planDe(lunes)?.confirmado, editado: new Date().toISOString() }; guardar(); render(); };
+      $('#f-pl').onsubmit = (e) => { e.preventDefault(); S.planes = S.planes || {}; S.planes[lunes] = { items: leer(), confirmado: true, editado: new Date().toISOString() }; guardar(); toast('Plan de la semana confirmado', 'ok'); render(); };
+      const rs = $('#pl-reset'); if (rs) rs.onclick = () => { delete S.planes[lunes]; guardar(); render(); };
+    } };
+};
+V['compras-lista'] = (st) => {
+  const lunes = st.lunes || lunesDe(hoy()); const modo = st.modo || 'semana';
+  const semanas = modo === 'semana' ? [lunes] : [0, 1, 2, 3].map((k) => MAS(lunes, 7 * k));
+  const plan = {}; let conf = 0;
+  semanas.forEach((l, k) => { const v = vueltasSemana(l, k === 0 && l === lunesDe(hoy())); if (v.confirmado) conf++; for (const [id, x] of Object.entries(v.out)) { const o = (plan[id] = plan[id] || { vueltas: 0, prop: 0, env: {} }); o.vueltas += x.vueltas; o.prop += x.prop; for (const e in x.env) o.env[e] = (o.env[e] || 0) + x.env[e]; } });
+  const filas = listaCompras(necesidades(plan)); const comprar = filas.filter((f) => f.comprar > 0);
+  const cant = (f) => { const m = mpPor(f.mp); return fCant(m.unidad === 'g' || m.unidad === 'ml' ? Math.ceil(f.comprar / 5) * 5 : Math.ceil(f.comprar), m.unidad); };
+  const txt = () => `Lista de compras Fatto in Casa · ${modo === 'semana' ? 'semana del ' + fFecha(lunes) : '4 semanas desde el ' + fFecha(lunes) + ' (provisoria)'}\n` + comprar.map((f) => { const m = mpPor(f.mp); const p = enPres(m, f.comprar); return `• ${m.nombre}: ${cant(f)}${p ? ' (' + p + ')' : ''}`; }).join('\n');
+  return { titulo: 'Lista de compras', html: `
+    <div class="seg" role="tablist"><button role="tab" aria-selected="${modo === 'semana'}" data-lm="semana">Esta semana</button><button role="tab" aria-selected="${modo === 'mes'}" data-lm="mes">Próximas 4 semanas</button></div>
+    <p class="note ${modo === 'semana' && conf ? 'ok' : 'warn'}">${modo === 'semana' ? (conf ? 'Sale del <b>plan fijo</b> de la semana del ' + fFecha(lunes) + '.' : 'Sale del plan <b>provisorio</b> (todavía no lo confirmaste).') : `<b>Provisoria</b>: suma 4 semanas desde el ${fFecha(lunes)} (${conf} con plan confirmado).`} Necesidad = recetas × vueltas + agregados + envases; se resta el stock de hoy.</p>
+    ${filas.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Insumo</th><th class="n">Necesitás</th><th class="n">Tenés</th><th class="n">Comprar</th></tr></thead><tbody>
+    ${filas.map((f) => { const m = mpPor(f.mp); const p = enPres(m, f.comprar); return `<tr><td>${esc(m.nombre)}${f.nota ? `<br><small class="mut">${esc(f.nota)}</small>` : ''}</td><td class="n">${fCant(f.need, m.unidad)}</td><td class="n">${fCant(f.tiene, m.unidad)}</td><td class="n ${f.comprar > 0 ? 'strong' : 'mut'}">${f.comprar > 0 ? cant(f) + (p ? `<br><small>${esc(p)}</small>` : '') : '0'}</td></tr>`; }).join('')}
+    </tbody></table></div>` : '<p class="hint">No hay producción planeada para este período.</p>'}
+    <p class="foot">Se redondea para arriba a 5 g. La fruta para jugos y la banana salen del rendimiento promedio de tus exprimidos y pelados.</p>
+    <button class="btn primary wide" id="lc-share">Compartir lista</button>
+    <button class="btn ghost wide" data-go="plan" data-lunes="${lunes}">Ver o corregir el plan</button>`,
+    after() {
+      document.querySelectorAll('[data-lm]').forEach((b) => (b.onclick = () => reemplazar('compras-lista', { lunes, modo: b.dataset.lm })));
+      $('#lc-share').onclick = async () => { const t = txt(); try { if (navigator.share) { await navigator.share({ title: 'Lista de compras', text: t }); return; } } catch (e) { if (e.name === 'AbortError') return; } try { await navigator.clipboard.writeText(t); toast('Lista copiada. Pegala en WhatsApp.', 'ok'); } catch (e) { toast('No se pudo compartir desde este navegador', 'err'); } };
+    } };
+};
+
 /* ----- Stock inicial desde la planilla ----- */
 const norm = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 function heladoPorNombre(n) { return S.helados.find((h) => h.activa !== false && [h.nombre, ...(h.alias || [])].some((x) => norm(x) === norm(n))); }
@@ -1813,6 +1949,7 @@ function migrar3() {
   (S.helados || []).forEach((x) => { if (!x.id) x.id = uid('he'); });
   { const b = mpPor('mp-banana'); if (b && !b.esPelada) { b.alias = [...new Set([...(b.alias || []), b.nombre])].filter((x) => x !== 'Banana'); b.nombre = 'Banana'; b.esPelada = true; b.nota = ((b.nota || '') + ' Desde 3/12/2026 es la banana pelada (lo que lleva la receta). La que se compra es "Banana entera"; el pelado se registra en Producir → Fruta.').trim(); } }
   { const b = mpPor('mp-banana'); if (b && b.nombre === 'Banana pelada') { b.nombre = 'Banana'; b.alias = [...new Set([...(b.alias || []).filter((x) => x !== 'Banana'), 'Banana pelada'])]; } }
+  if (!S.migraciones?.includes('pres-1')) { const sem = { 'mp-frutilla': [{ nombre: 'bolsa', cant: 400 }], 'mp-durazno-en-almibar': [{ nombre: 'lata', cant: 435 }] }; for (const [id, ps] of Object.entries(sem)) { const m = mpPor(id); if (m && !presDe(m).length) m.presentaciones = ps; } S.migraciones = S.migraciones || []; S.migraciones.push('pres-1'); }
   asegurarMPsLimon();
   if (!mpPor(HUEVOS_ID)) { S.mps.push({ id: HUEVOS_ID, nombre: 'Huevos', alias: ['Huevo', 'Maple de huevos'], unidad: 'unidad', controlStock: true, minimo: 0, unificado: false, nota: 'Stock en unidades (pedido del usuario 3/12/2026). Las recetas siguen en gramos de huevo entero y yema; al producir se convierten a huevos con el promedio del pesaje.' }); for (const t of Object.values(HUEVOS)) { const m = mpPor(t.mp); if (m) { m.controlStock = false; m.nota = ((m.nota || '') + ' Desde 3/12/2026 el stock se lleva en Huevos (unidades).').trim(); } } }
   for (const e of ENVASES) if (!mpPor(ENV_MP[e.id].id)) S.mps.push({ ...ENV_MP[e.id], alias: [], unidad: 'unidad', controlStock: true, minimo: 0, unificado: false, nota: 'Envase: se descuenta al producir helado' });
