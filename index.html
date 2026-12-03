@@ -144,7 +144,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v35';
+const APP_VERSION = '2.1 (etapa 3) · v36';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -1652,7 +1652,9 @@ V.respaldo = () => {
   return { titulo: 'Respaldo', html: `
     <div class="card"><p class="big-name">${ult ? 'Último respaldo: ' + fFecha(ult) + ' ' + new Date(ult).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) : 'Todavía no hiciste un respaldo'}</p>
     <p class="mut">Hoy los datos viven en este dispositivo. Hasta que esté el respaldo automático a Google Drive, bajá una copia al menos una vez por semana y guardala en Drive o en la PC.</p></div>
-    <button class="btn primary wide" id="r-json">Bajar copia completa (.json)</button>
+    <button class="btn primary wide" id="r-drive">Guardar copia en Drive</button>
+    <p class="hint">Abre el menú de compartir: elegí <b>Drive</b> y guardala en una carpeta (por ejemplo "Fatto respaldos"). En la PC la recuperás desde Drive con "Recuperar o pasar a otro equipo".</p>
+    <button class="btn ghost wide" id="r-json">Bajar copia completa (.json)</button>
     <button class="btn ghost wide" id="r-xls">Bajar planilla Excel</button>
     <button class="btn ghost wide" id="r-copy">Copiar copia completa al portapapeles</button>
     <h2 class="sec">Bloqueo con huella o PIN</h2>
@@ -1669,6 +1671,11 @@ V.respaldo = () => {
       const marcar = () => { S.config.ultimoRespaldo = new Date().toISOString(); guardar(); };
       const nombre = (ext) => `fatto-in-casa_${hoy()}.${ext}`;
       $('#r-json').onclick = () => { descargar(nombre('json'), JSON.stringify({ ...sinBloqueo(S), historial: HIST || undefined }), 'application/json'); marcar(); toast('Copia bajada. Guardala en Drive o en la PC.', 'ok'); setTimeout(render, 400); };
+      $('#r-drive').onclick = async () => {
+        const f = new File([JSON.stringify({ ...sinBloqueo(S), historial: HIST || undefined })], nombre('json'), { type: 'application/json' });
+        try { if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: 'Respaldo Fatto in Casa' }); marcar(); toast('Copia enviada. Revisá que haya quedado en Drive.', 'ok'); setTimeout(render, 400); return; } } catch (e) { if (e.name === 'AbortError') return; }
+        descargar(f.name, JSON.stringify({ ...sinBloqueo(S), historial: HIST || undefined }), 'application/json'); marcar(); toast('Este equipo no deja compartir archivos: se bajó la copia. Subila a Drive desde Descargas.', 'ok'); setTimeout(render, 400);
+      };
       $('#r-xls').onclick = () => { descargar(nombre('xls'), xmlExcel(), 'application/vnd.ms-excel'); toast('Planilla bajada', 'ok'); };
       $('#r-copy').onclick = async () => { try { await navigator.clipboard.writeText(JSON.stringify({ ...sinBloqueo(S), historial: HIST || undefined })); marcar(); toast('Copiado. Pegalo en un archivo o en un mail a vos mismo.', 'ok'); render(); } catch (e) { toast('Este navegador no deja copiar. Usá "Bajar copia completa".', 'err'); } };
       $('#r-rec').onchange = (e) => importarRecetas(e.target.files[0]);
@@ -1678,7 +1685,10 @@ V.respaldo = () => {
         r.onload = () => {
           let d; try { d = JSON.parse(r.result); } catch (er) { toast('El archivo no es un respaldo válido', 'err'); return; }
           if (!d || !Array.isArray(d.bases) || !Array.isArray(d.mps)) { toast('El archivo no es un respaldo de esta app', 'err'); return; }
-          confirmar('Recuperar respaldo', `El archivo es del ${fFecha(d.actualizado || d.creado)} y tiene ${d.compras?.length || 0} compras y ${d.producciones?.length || 0} producciones. Reemplaza todo lo que hay en este dispositivo.`, 'Reemplazar', () => { if (d.historial) { HIST = d.historial; guardarHist(); delete d.historial; } S = d; S.config = S.config || {}; delete S.config.bloqueo; S.migraciones = S.migraciones || []; migrar3(); guardar(); toast('Respaldo recuperado', 'ok'); pila = [{ v: 'inicio' }]; render(); }, true);
+          const fh = (iso) => iso ? fFecha(iso) + ' ' + new Date(iso).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) : '';
+          const ultMov = (x) => ['compras', 'producciones', 'ventas', 'ajustes', 'cierres', 'gastos'].flatMap((k) => (x[k] || []).map((o) => o.editado || o.creado || '')).sort().pop() || '';
+          const mA = ultMov(S), mF = ultMov(d); const viejo = mA && mA > mF ? `<b>Ojo: en este equipo hay movimientos más nuevos que en el archivo</b> (último acá: ${fh(mA)}; en el archivo: ${mF ? fh(mF) : 'ninguno'}). Si lo recuperás, esos se pierden.<br>` : '';
+          confirmar('Recuperar respaldo', `${viejo}El archivo es del ${fh(d.actualizado || d.creado)} y tiene ${d.compras?.length || 0} compras y ${d.producciones?.length || 0} producciones. Reemplaza todo lo que hay en este dispositivo.`, 'Reemplazar', () => { if (d.historial) { HIST = d.historial; guardarHist(); delete d.historial; } const blq = S.config?.bloqueo; S = d; S.config = S.config || {}; delete S.config.bloqueo; if (blq) S.config.bloqueo = blq; S.migraciones = S.migraciones || []; migrar3(); guardar(); toast('Respaldo recuperado', 'ok'); pila = [{ v: 'inicio' }]; render(); }, true);
         };
         r.readAsText(f);
       };
