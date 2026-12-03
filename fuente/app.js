@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v38';
+const APP_VERSION = '2.1 (etapa 3) · v39';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -1529,16 +1529,22 @@ async function conectarDrive() {
   await cargarGIS();
   await new Promise((ok, mal) => {
     const tc = google.accounts.oauth2.initTokenClient({ client_id: DRIVE_CLIENT, scope: 'https://www.googleapis.com/auth/drive.file',
-      callback: (r) => { if (r.error) { mal(new Error(r.error)); return; } DRV.token = r.access_token; DRV.exp = Date.now() + ((+r.expires_in || 3600) - 60) * 1000; try { sessionStorage.setItem('fatto-drv', JSON.stringify({ token: DRV.token, exp: DRV.exp })); } catch (e) {} ok(); },
+      callback: (r) => { if (r.error) { mal(new Error(r.error)); return; } if (google.accounts.oauth2.hasGrantedAllScopes && !google.accounts.oauth2.hasGrantedAllScopes(r, 'https://www.googleapis.com/auth/drive.file')) { mal(new Error('No marcaste el permiso de Drive. Tocá "Conectar Drive" de nuevo y marcá la casilla de Drive antes de Continuar.')); return; } DRV.token = r.access_token; DRV.exp = Date.now() + ((+r.expires_in || 3600) - 60) * 1000; try { sessionStorage.setItem('fatto-drv', JSON.stringify({ token: DRV.token, exp: DRV.exp })); } catch (e) {} ok(); },
       error_callback: (e) => mal(new Error(e?.type === 'popup_closed' ? 'Cerraste la ventana de Google' : 'Google no dio el permiso')) });
-    tc.requestAccessToken({ prompt: S.config.drive?.conectado ? '' : 'consent' });
+    tc.requestAccessToken({ prompt: S.config.drive?.conectado && !DRV.error ? '' : 'consent' });
   });
   S.config.drive = { ...(S.config.drive || {}), conectado: true }; DRV.subiendo = true; guardar(); DRV.subiendo = false;
 }
 async function dFetch(url, opt = {}) {
   const r = await fetch(url, { ...opt, headers: { ...(opt.headers || {}), Authorization: 'Bearer ' + DRV.token } });
   if (r.status === 401) { DRV.token = null; try { sessionStorage.removeItem('fatto-drv'); } catch (e) {} throw new Error('El permiso de Drive venció: tocá "Conectar Drive" de nuevo'); }
-  if (!r.ok) throw new Error('Drive respondió ' + r.status);
+  if (!r.ok) {
+    let j = null; try { j = await r.json(); } catch (e) {}
+    const motivo = j?.error?.errors?.[0]?.reason || j?.error?.status || ''; const msg = j?.error?.message || '';
+    if (/accessNotConfigured|SERVICE_DISABLED/i.test(motivo + msg)) throw new Error('La API de Google Drive no está habilitada en el proyecto "Fatto in Casa" de Google Cloud (buscá "Google Drive API" y tocá Habilitar). Después de habilitarla puede tardar unos minutos.');
+    if (/insufficient|PERMISSION_DENIED|scope/i.test(motivo + msg)) { DRV.token = null; try { sessionStorage.removeItem('fatto-drv'); } catch (e) {} throw new Error('Google no dio permiso para guardar en Drive. Tocá "Conectar Drive" de nuevo y, en la pantalla de Google, marcá la casilla de Drive antes de Continuar.'); }
+    throw new Error('Drive respondió ' + r.status + (msg ? ': ' + msg : ''));
+  }
   return r;
 }
 async function archivoDrive() {
@@ -1588,11 +1594,11 @@ V.respaldo = () => {
   const ult = S.config.ultimoRespaldo;
   return { titulo: 'Respaldo', html: `
     <div class="card"><p class="big-name">${ult ? 'Último respaldo: ' + fFecha(ult) + ' ' + new Date(ult).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) : 'Todavía no hiciste un respaldo'}</p>
-    <p class="mut">Hoy los datos viven en este dispositivo. Hasta que esté el respaldo automático a Google Drive, bajá una copia al menos una vez por semana y guardala en Drive o en la PC.</p></div>
+    <p class="mut">Los datos viven en este dispositivo. Con <b>Drive automático</b> conectado se copian solos a tu Drive; si no, guardá una copia manual al menos una vez por semana.</p></div>
     <h2 class="sec">Drive automático</h2>
-    <div class="card">${driveOk() ? `<p><b>Conectado.</b> Cada cambio se guarda solo en tu Drive (archivo <i>${DRIVE_FILE}</i>).${S.config.drive?.ultimaSubida ? ' Última copia: ' + fFecha(S.config.drive.ultimaSubida) + ' ' + new Date(S.config.drive.ultimaSubida).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) : ''}</p>` : `<p>${S.config.drive?.conectado ? 'Para esta sesión falta el permiso: tocá <b>Conectar Drive</b> (es un toque).' : 'Conectá tu cuenta de Google una vez y la app guarda sola una copia en tu Drive después de cada cambio.'}</p>`}
+    <div class="card">${driveOk() && !DRV.error ? `<p><b>Conectado.</b> Cada cambio se guarda solo en tu Drive (archivo <i>${DRIVE_FILE}</i>).${S.config.drive?.ultimaSubida ? ' Última copia: ' + fFecha(S.config.drive.ultimaSubida) + ' ' + new Date(S.config.drive.ultimaSubida).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) : ''}</p>` : DRV.error ? '' : `<p>${S.config.drive?.conectado ? 'Para esta sesión falta el permiso: tocá <b>Conectar Drive</b> (es un toque).' : 'Conectá tu cuenta de Google una vez y la app guarda sola una copia en tu Drive después de cada cambio.'}</p>`}
     ${DRV.error ? `<p class="warn-t">${esc(DRV.error)}</p>` : ''}
-    <button class="btn ${driveOk() ? 'ghost' : 'primary'} wide" id="r-dcon">${driveOk() ? 'Sincronizar ahora' : 'Conectar Drive'}</button></div>
+    <button class="btn ${driveOk() && !DRV.error ? 'ghost' : 'primary'} wide" id="r-dcon">${driveOk() && !DRV.error ? 'Sincronizar ahora' : 'Conectar Drive'}</button></div>
     <h2 class="sec">Copia manual</h2>
     <button class="btn ghost wide" id="r-drive">Guardar copia en Drive (menú compartir)</button>
     <p class="hint">Abre el menú de compartir: elegí <b>Drive</b> y guardala en una carpeta (por ejemplo "Fatto respaldos"). En la PC la recuperás desde Drive con "Recuperar o pasar a otro equipo".</p>
