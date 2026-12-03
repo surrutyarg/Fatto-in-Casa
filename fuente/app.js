@@ -502,8 +502,18 @@ function lineasBase(b, mult) {
     return { mp: i.mp, nombreOriginal: i.nombreOriginal, g, unidad: i.unidad, chico: i.unidad === 'g' && g < 5, nota: i.nota };
   });
 }
+/* Huevos: la receta sigue en gramos (huevo entero y yema), el stock en unidades. Se convierte con el promedio del pesaje. */
+const HUEVOS_ID = 'mp-huevos';
+function huevosDeLineas(lineas) {
+  let e = 0, y = 0;
+  for (const l of lineas) { if (l.unidad !== 'g') continue; if (l.mp === HUEVOS.entero.mp) e += l.g; if (l.mp === HUEVOS.yema.mp) y += l.g; }
+  const ne = e > 0 ? Math.max(1, Math.round(e / promHuevo('entero').g)) : 0, ny = y > 0 ? Math.max(1, Math.round(y / promHuevo('yema').g)) : 0;
+  return { ne, ny, total: ne + ny };
+}
 function lineasConLotes(lineas, overrides) {
   const usado = consumosPorCompra();
+  const hv = mpPor(HUEVOS_ID)?.controlStock ? huevosDeLineas(lineas) : { total: 0 };
+  if (hv.total) lineas = [...lineas, { mp: HUEVOS_ID, g: hv.total, unidad: 'unidad', huevos: { enteros: hv.ne, yemas: hv.ny, gEntero: promHuevo('entero').g, gYema: promHuevo('yema').g } }];
   return lineas.map((l, k) => {
     const m = mpPor(l.mp);
     if (!m?.controlStock) return { ...l, lotes: [], sinLote: 0, sinControl: true };
@@ -514,7 +524,7 @@ function lineasConLotes(lineas, overrides) {
     return { ...l, ...a };
   });
 }
-const marcaDe = (compraId) => { const c = S.compras.find((x) => x.id === compraId); return c ? `${c.marca || 'sin marca'} (${fFecha(c.fecha)})` : ''; };
+const marcaDe = (compraId) => { const c = S.compras.find((x) => x.id === compraId); return c ? `${c.inicial ? 'stock inicial' : c.marca || 'sin marca'} (${fFecha(c.fecha)})` : ''; };
 
 V.producir = (st) => {
   const tab = st.tab || 'base';
@@ -554,7 +564,7 @@ function prodBase(st, seg) {
       <div class="tbl-wrap"><table class="tbl prod"><thead><tr><th>Ingrediente y lote</th><th class="n">Pesar</th></tr></thead><tbody>
       ${ls.map((l, k) => { const m = mpPor(l.mp); const stock = m?.controlStock ? stockMP(l.mp) : null; const opciones = S.compras.filter((c) => c.mp === l.mp && !c.anulada);
         const pesar = l.unidad === 'g' ? fNum(l.g) + ' g' + equivHuevo(l.mp, l.g) : fCant(l.g, l.unidad);
-        return `<tr><td><span class="ing-n">${esc(m?.nombre)}</span>${l.otraUnidad ? `<small class="warn-t"> · receta en ${esc(l.unidad)}, se maneja en ${esc(m.unidad)}: pendiente de pesar, no se descuenta</small>` : ''}${l.chico ? '<small class="warn-t"> · menos de 5 g: pendiente de balanza precisa</small>' : ''}${stock !== null && stock < l.g ? `<small class="crit-t"> · stock: ${fCant(stock, m.unidad)}</small>` : ''}
+        return `<tr><td><span class="ing-n">${esc(m?.nombre)}</span>${l.huevos ? `<small class="mut"> · ${[l.huevos.enteros ? l.huevos.enteros + ' enteros' : '', l.huevos.yemas ? l.huevos.yemas + ' para yemas' : ''].filter(Boolean).join(' + ')}</small>` : ''}${(l.mp === HUEVOS.entero.mp || l.mp === HUEVOS.yema.mp) && mpPor(HUEVOS_ID)?.controlStock ? '<small class="mut"> · se descuenta en Huevos (unidades)</small>' : ''}${l.otraUnidad ? `<small class="warn-t"> · receta en ${esc(l.unidad)}, se maneja en ${esc(m.unidad)}: pendiente de pesar, no se descuenta</small>` : ''}${l.chico ? '<small class="warn-t"> · menos de 5 g: pendiente de balanza precisa</small>' : ''}${stock !== null && stock < l.g ? `<small class="crit-t"> · stock: ${fCant(stock, m.unidad)}</small>` : ''}
         <div class="lote-w">${l.sinControl ? '' : opciones.length ? `<select class="lote" data-ov="${k}" aria-label="Lote de ${esc(m?.nombre)}"><option value="">${l.lotes.length ? 'Lote auto: ' + esc(l.lotes.map((x) => marcaDe(x.compra)).join(' + ')) : 'Sin lote'}</option>${opciones.map((c) => `<option value="${c.id}" ${ov[k] === c.id ? 'selected' : ''}>${esc(c.marca || 'sin marca')} · ${fFecha(c.fecha)}</option>`).join('')}</select>${l.sinLote > 0 ? `<small class="warn-t">${fCant(l.sinLote, m.unidad)} sin compra registrada</small>` : ''}` : '<small class="warn-t">sin compras registradas</small>'}</div></td><td class="n strong">${pesar}</td></tr>`; }).join('')}
       </tbody><tfoot><tr><td>Total</td><td class="n">${fNum(tot)} g</td></tr></tfoot></table></div>
       <label for="pb-f">Fecha</label><input id="pb-f" type="date" value="${st.fecha || hoy()}">
@@ -578,7 +588,7 @@ function prodBase(st, seg) {
         const negs = ls.filter((l) => !l.sinControl && stockMP(l.mp) - l.g < 0).map((l) => mpNombre(l.mp));
         const hacer = () => {
           const p = { id: uid('pr'), tipo: 'base', fecha: $('#pb-f').value || hoy(), base: b.id, baseVersion: b.version, mult, rendimientoEsperado: b.rendimiento ? (mult === 1 ? b.rendimiento : r5(b.rendimiento * mult)) : null,
-            consumos: ls.filter((l) => !l.otraUnidad).map((l) => ({ mp: l.mp, g: l.g, unidad: l.unidad, lotes: l.lotes, sinLote: l.sinLote, manual: !!l.manual, chico: l.chico })), sinDescontar: ls.filter((l) => l.otraUnidad).map((l) => ({ mp: l.mp, cant: l.g, unidad: l.unidad })), nota: $('#pb-n').value.trim(), usadaEn: null, creado: new Date().toISOString() };
+            consumos: ls.filter((l) => !l.otraUnidad).map((l) => ({ mp: l.mp, g: l.g, unidad: l.unidad, lotes: l.lotes, sinLote: l.sinLote, manual: !!l.manual, chico: l.chico, ...(l.huevos ? { huevos: l.huevos } : {}) })), sinDescontar: ls.filter((l) => l.otraUnidad).map((l) => ({ mp: l.mp, cant: l.g, unidad: l.unidad })), nota: $('#pb-n').value.trim(), usadaEn: null, creado: new Date().toISOString() };
           S.producciones.push(p); guardar(); toast('Base registrada. Materias primas descontadas.', 'ok'); pila = [{ v: 'inicio' }]; ir('prod-ver', { id: p.id });
         };
         if (negs.length) confirmar('Stock insuficiente', `Según la app no alcanza: ${esc(negs.join(', '))}. Puede ser que falte cargar una compra. Si registrás igual, ese stock queda negativo hasta que cargues la compra o corrijas el conteo.`, 'Registrar igual', hacer);
@@ -880,6 +890,8 @@ function costoConsumos(consumos) {
 }
 function costoTeoricoLineas(lineas) {
   let total = 0; const faltan = new Set();
+  const hv = mpPor(HUEVOS_ID)?.controlStock ? huevosDeLineas(lineas.map((i) => ({ mp: i.mp, g: i.cant, unidad: i.unidad || mpPor(i.mp)?.unidad }))) : { total: 0 };
+  if (hv.total) { const pu = precioUnitUltimo(HUEVOS_ID); if (pu == null) faltan.add('Huevos'); else total += pu * hv.total; }
   for (const i of lineas) {
     const m = mpPor(i.mp); if (!m || m.controlStock === false || m.unidad !== (i.unidad || m.unidad)) continue;
     const pu = precioUnitUltimo(i.mp); if (pu == null) faltan.add(m.nombre); else total += pu * i.cant;
@@ -1727,6 +1739,7 @@ function migrar3() {
   S.gastos = S.gastos || []; S.ventas = S.ventas || []; S.cierres = S.cierres || []; S.precios = S.precios || [];
   (S.helados || []).forEach((x) => { if (!x.id) x.id = uid('he'); });
   asegurarMPsLimon();
+  if (!mpPor(HUEVOS_ID)) { S.mps.push({ id: HUEVOS_ID, nombre: 'Huevos', alias: ['Huevo', 'Maple de huevos'], unidad: 'unidad', controlStock: true, minimo: 0, unificado: false, nota: 'Stock en unidades (pedido del usuario 3/12/2026). Las recetas siguen en gramos de huevo entero y yema; al producir se convierten a huevos con el promedio del pesaje.' }); for (const t of Object.values(HUEVOS)) { const m = mpPor(t.mp); if (m) { m.controlStock = false; m.nota = ((m.nota || '') + ' Desde 3/12/2026 el stock se lleva en Huevos (unidades).').trim(); } } }
   for (const e of ENVASES) if (!mpPor(ENV_MP[e.id].id)) S.mps.push({ ...ENV_MP[e.id], alias: [], unidad: 'unidad', controlStock: true, minimo: 0, unificado: false, nota: 'Envase: se descuenta al producir helado' });
 }
 const ENV_MP = { pote: { id: 'mp-envase-pote', nombre: 'Envase: pote telgopor ½ kg' }, balde: { id: 'mp-envase-balde', nombre: 'Envase: balde plástico 3 kg' }, potecito: { id: 'mp-envase-potecito', nombre: 'Envase: potecito polipapel 180 g' } };
