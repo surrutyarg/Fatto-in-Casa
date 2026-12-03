@@ -1600,6 +1600,16 @@ function costoKgSabor(hid, hasta) {
   if (t && !t.faltan.length && t.porKg > 0) return { porKg: t.porKg, real: false, n: 0 };
   return null;
 }
+const temporadasHist = () => (HIST ? [...new Set(HIST.filas.map((f) => f[0]))].sort() : []);
+function fuenteMezcla() { const ts = temporadasHist(); const f = S.config?.mezcla; if (f === 'periodo' || ts.includes(f)) return f; return ts.length > 1 ? ts[ts.length - 2] : ts[0] || 'periodo'; }
+/* Unidades vendidas por sabor y presentación según la fuente elegida (temporada del historial o ventas de la app en el período). */
+function mezclaVentas(r) {
+  const fuente = fuenteMezcla(); const porEnv = {}; const fuera = new Set();
+  const sumar = (nombreOId, env, n, esId) => { if (!(n > 0)) return; const h = esId ? heladoPor(nombreOId) : heladoPorNombre(nombreOId); if (!h || h.activa === false) { fuera.add(esId ? h?.nombre || '?' : nombreOId); return; } const o = (porEnv[env] = porEnv[env] || {}); o[h.id] = (o[h.id] || 0) + n; };
+  if (fuente === 'periodo') ventasValidas().filter((v) => enRango(fechaVenta(v), r)).forEach((v) => sumar(v.helado, v.envase, v.cantidad, true));
+  else HIST.filas.filter((f) => f[0] === fuente).forEach((f) => sumar(f[2], f[1], f[6], false));
+  return { fuente, txt: fuente === 'periodo' ? 'ventas cargadas en la app en este período' : `temporada ${fuente} del historial`, porEnv, fuera: [...fuera] };
+}
 function datosResultados(r, F = {}) {
   const T = { titulo: '', resumen: [], tablas: [], avisos: [] };
   const vs = ventasValidas().filter((v) => enRango(fechaVenta(v), r) && (!F.sabor || v.helado === F.sabor) && (!F.envase || v.envase === F.envase) && (!F.canal || (F.canal === 'local' ? v.tipo === 'local' : v.tipo !== 'local')));
@@ -1657,15 +1667,31 @@ function datosResultados(r, F = {}) {
   if (vs.some((v) => v.tipo === 'local') && r.hasta === r.desde) T.avisos.push('La venta del local se carga por semana: por día solo se ve gastronomía.');
   if ((F.sabor || F.envase || F.canal)) T.avisos.push('Con filtros se muestra el margen bruto; los gastos fijos se ven sin filtros.');
   else if (r.hasta !== r.desde && lunesDe(r.desde) === r.desde && isoMas(r.desde, 6) === r.hasta) T.avisos.push('Los gastos fijos cuentan en la fecha en que los cargás: para el resultado conviene mirar el mes o el año.');
-  // Precio ideal: (costo de MP + envase + parte de gastos fijos) / (1 − ganancia buscada)
+  // Precio ideal: un solo precio por presentación para todos los sabores.
+  // Costo = promedio ponderado por la mezcla de ventas de sabores (de cada presentación), con envase. + gastos fijos por kg. ÷ (1 − ganancia).
   if (!F.sabor && !F.envase && !F.canal) {
-    const g = gananciaObj() / 100, gKg = kgV > 0 ? totG / kgV : null, cKgP = kgC > 0 ? cHel / kgC : null;
+    const g = gananciaObj() / 100, gKg = kgV > 0 ? totG / kgV : null;
     const r100 = (x) => Math.ceil(x / 100) * 100;
-    const fila = (e, cKg, etq) => { const peso = e.gProv; const cMP = cKg != null ? (cKg * peso) / 1000 + (cEnv[e.id] || 0) : null; const gf = gKg != null ? (gKg * peso) / 1000 : 0; const pv = precioVigente(e.id, r.hasta);
-      const ideal = cMP != null ? r100((cMP + gf) / (1 - g)) : ''; const act = pv ? (pv.precio - (cMP ?? 0) - gf) / pv.precio : null;
-      return [e.nombre + etq + (cEnv[e.id] == null ? ' (falta precio del envase)' : ''), cMP != null ? Math.round(cMP) : '', Math.round(gf), ideal, pv ? pv.precio : '', pv && cMP != null ? Math.round(act * 100) : '']; };
-    T.ideal = { g: gananciaObj(), propuesta: !S.config?.gananciaObj, gKg, kgV, filas: [...ENVASES.map((e) => fila(e, cKgP, '')), ...(maxKg && cKgP && maxKg.porKg > cKgP * 1.05 ? [fila(ENVASES[0], maxKg.porKg, ' · ' + maxKg.nom + ' (el más caro)')] : [])] };
-    T.tablas.push({ nombre: 'Precio ideal', cab: ['Envase', 'Costo MP + envase $', 'Gastos fijos por unidad $', `Precio ideal (${gananciaObj()} % de ganancia) $`, 'Precio actual $', 'Ganancia actual %'], filas: T.ideal.filas });
+    const mz = mezclaVentas(r); const filas = [], detalle = [];
+    for (const e of ENVASES) {
+      const m = mz.porEnv[e.id] || {}; const tot = Object.values(m).reduce((a, x) => a + x, 0); if (!tot) continue;
+      let u = 0, c = 0, kg = 0; const det = [];
+      for (const [hid, n] of Object.entries(m)) {
+        const h = heladoPor(hid); const ck = cKg(hid); const pe = pesoEnvase(h, e.id);
+        const cu = ck ? (ck.porKg * pe.g) / 1000 + (cEnv[e.id] || 0) : null;
+        if (cu != null) { u += n; c += n * cu; kg += (n * pe.g) / 1000; }
+        det.push({ nom: h.nombre + (ck && !ck.real ? ' (teórico)' : ''), n, share: n / tot, cu, gfu: gKg != null ? (gKg * pe.g) / 1000 : 0 });
+      }
+      const cMP = u ? c / u : null, gf = gKg != null && u ? (gKg * kg * 1000) / u / 1000 : 0; const pv = precioVigente(e.id, r.hasta);
+      const ideal = cMP != null ? r100((cMP + gf) / (1 - g)) : null;
+      filas.push([e.nombre + (cEnv[e.id] == null ? ' (falta precio del envase)' : ''), cMP != null ? Math.round(cMP) : '', Math.round(gf), ideal ?? '', pv ? pv.precio : '', pv && cMP != null ? Math.round(((pv.precio - cMP - gf) / pv.precio) * 100) : '', Math.round((u / tot) * 100)]);
+      const mg = (precio, d) => (precio && d.cu != null ? Math.round(((precio - d.cu - d.gfu) / precio) * 100) : '');
+      detalle.push({ nombre: `${e.nombre}: sabor por sabor`, cab: ['Sabor', '% de las ventas', 'Costo con envase $', 'Ganancia con precio actual %', `Ganancia con precio ideal %`], filas: det.sort((a, b) => b.share - a.share).map((d) => { const mi = mg(ideal, d); return [d.nom + (d.cu == null ? ' (sin costo)' : mi !== '' && mi < gananciaObj() ? ' ▼ debajo' : ''), Math.round(d.share * 1000) / 10, d.cu != null ? Math.round(d.cu) : '', mg(pv?.precio, d), mi]; }) });
+    }
+    T.ideal = { g: gananciaObj(), propuesta: !S.config?.gananciaObj, gKg, kgV, mezcla: mz };
+    T.tablas.push({ nombre: 'Precio ideal', cab: ['Envase', 'Costo promedio con envase $', 'Gastos fijos por unidad $', `Precio ideal (${gananciaObj()} % de ganancia) $`, 'Precio actual $', 'Ganancia actual %', '% de ventas con costo'], filas });
+    detalle.forEach((t) => T.tablas.push(t));
+    if (mz.fuera.length) T.avisos.push(`No entran en la mezcla (fuera de circulación o sin receta en la app): ${mz.fuera.join(', ')}.`);
   }
   T.nota = 'Costo = materias primas + envase, con el precio real de cada compra (lo del stock inicial va al último precio). Incluye la merma de base. No incluye mano de obra ni energía salvo que las cargues como gasto fijo.';
   return T;
@@ -1713,7 +1739,9 @@ V.reportes = (st) => {
     : sel('rf-sabor', 'Sabor', F.sabor, sabores) + (tipo !== 'mermas' ? sel('rf-envase', 'Envase', F.envase, ENVASES.map((e) => [e.id, e.nombre])) : '')
       + (tipo === 'resultados' ? sel('rf-canal', 'Canal', F.canal, [['local', 'Local'], ['gastro', 'Gastronomía']]) : '') + (tipo === 'ventas' ? sel('rf-canal', 'Canal', F.canal, [['local', 'Local'], ['gastro', 'Gastronomía']]) + sel('rf-cliente', 'Cliente', F.cliente, [...new Set(ventasValidas().filter((v) => v.cliente).map((v) => v.cliente))].sort().map((c) => [c, c])) : '');
   const cardIdeal = T.ideal ? `<div class="card"><p class="lbl" style="margin-top:0">Precio ideal: tu ganancia buscada</p><div class="two"><div><label for="pi-g">Ganancia buscada (%)</label><input id="pi-g" inputmode="decimal" value="${T.ideal.g}" autocomplete="off"></div><div class="hint" style="align-self:end">${T.ideal.propuesta ? 'Propuesta inicial: 20 %. Cambiala por la que quieras.' : 'La elegiste vos.'}</div></div>
-      <p class="hint">Precio = (materias primas + envase + parte de los gastos fijos) ÷ (1 − ganancia). Los gastos fijos se reparten por kilo vendido en el período${T.ideal.gKg != null ? ` (${fPesos(T.ideal.gKg)} por kg)` : ': todavía no hay ventas, así que no se suman'}. Mirá el mes o la temporada para que sea representativo.</p></div>` : '';
+      <label for="pi-m">Mezcla de sabores para el promedio</label><select id="pi-m">${temporadasHist().map((t) => `<option value="${t}" ${T.ideal.mezcla.fuente === t ? 'selected' : ''}>Temporada ${t}${t === temporadasHist().slice(-1)[0] ? ' (en curso)' : ''}</option>`).join('')}<option value="periodo" ${T.ideal.mezcla.fuente === 'periodo' ? 'selected' : ''}>Ventas cargadas en la app en este período</option></select>
+      <p class="hint">Como cobrás lo mismo por todos los sabores, el costo es el promedio de los sabores pesado por cuánto vendés de cada uno (${esc(T.ideal.mezcla.txt)}), por separado para cada presentación. Algunos sabores ganan menos y otros más; en total tenés que llegar a la ganancia buscada.</p>
+      <p class="hint">Precio = (costo promedio con envase + parte de los gastos fijos) ÷ (1 − ganancia). Los gastos fijos se reparten por kilo vendido en el período${T.ideal.gKg != null ? ` (${fPesos(T.ideal.gKg)} por kg)` : ': todavía no hay ventas, así que no se suman'}. Mirá el mes o la temporada para que sea representativo.</p></div>` : '';
   const celda = (c) => (typeof c === 'number' ? fNum(c, c % 1 ? (Math.abs(c) < 10 ? 2 : 1) : 0) : esc(c));
   return { titulo: 'Reportes', html: `
     <div class="chips" role="group" aria-label="Reporte">${REP_TIPOS.map(([k, t]) => `<button type="button" class="chip" aria-pressed="${k === tipo}" data-rt="${k}">${t}</button>`).join('')}</div>
@@ -1732,6 +1760,7 @@ V.reportes = (st) => {
       document.querySelectorAll('[data-rp]').forEach((b) => (b.onclick = () => reemplazar('reportes', { tipo, per: b.dataset.rp, ref, f: F })));
       document.querySelectorAll('[data-rr]').forEach((b) => (b.onclick = () => reemplazar('reportes', { tipo, per, ref: b.dataset.rr, f: F })));
       document.querySelectorAll('.rf').forEach((x) => (x.onchange = () => reemplazar('reportes', { tipo, per, ref, f: { ...F, [x.dataset.k]: x.value || undefined } })));
+      const pim = $('#pi-m'); if (pim) pim.onchange = () => { S.config.mezcla = pim.value; guardar(); render(); };
       const pig = $('#pi-g'); if (pig) pig.onchange = () => { const v = numIn(pig.value); if (!(v >= 0 && v < 90)) { toast('Poné un porcentaje entre 0 y 89', 'err'); return; } S.config.gananciaObj = v; guardar(); render(); };
       const rc = $('#rf-clear'); if (rc) rc.onclick = () => reemplazar('reportes', { tipo, per, ref, f: {} });
       const filtTxt = () => Object.entries(F).filter(([, v]) => v).map(([k, v]) => k === 'sabor' ? heladoPor(v)?.nombre : k === 'mp' ? mpNombre(v) : k === 'envase' ? ENVASES.find((e) => e.id === v)?.nombre : k === 'canal' ? (v === 'local' ? 'Local' : 'Gastronomía') : k === 'clase' ? (v === 'envases' ? 'Envases' : 'Materias primas') : v).join(', ');
