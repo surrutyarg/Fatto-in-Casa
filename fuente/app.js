@@ -100,7 +100,7 @@ function stockHelado(hId, env) {
   return s;
 }
 function ultimoPrecio(mpId) {
-  const cs = S.compras.filter((c) => c.mp === mpId && !c.anulada && c.precio > 0).sort((a, b) => (b.fecha + b.creado).localeCompare(a.fecha + a.creado));
+  const cs = S.compras.filter((c) => c.mp === mpId && !c.anulada && c.precio > 0 && c.cantidad > 0).sort((a, b) => (b.fecha + b.creado).localeCompare(a.fecha + a.creado));
   const c = cs[0] ? { porKg: (cs[0].precio / cs[0].cantidad) * 1000, fecha: cs[0].fecha, marca: cs[0].marca } : null;
   /* Precio de referencia (sin compra): vale hasta que haya una compra con precio de esa fecha o posterior */
   const r = mpPor(mpId)?.precioRef; const ref = r?.porKg > 0 ? { porKg: r.porKg, fecha: r.fecha, marca: '', ref: true } : null;
@@ -212,8 +212,8 @@ V.stock = (st) => {
         <span class="qty ${cls}">${fCant(s, m.unidad)}${cls === 'crit' ? '<small>negativo</small>' : cls === 'warn' ? '<small>bajo mínimo</small>' : ''}</span></button>`;
     }).join('')}</div>`;
   } else {
-    const hs = S.helados.filter((h) => h.activa !== false && (ENVASES.some((e) => stockHelado(h.id, e.id) !== 0) || st.todos));
-    body = hs.length || S.helados.length ? `<p class="hint">Unidades por sabor y envase. Tocá un número para corregir con el conteo.${st.todos ? '' : ' Se muestran los sabores con stock: <button class="linkbtn" data-go="stock" data-tab="helado" data-todos="1">ver todos</button>.'}</p>
+    const hs = S.helados.filter((h) => h.activa !== false || ENVASES.some((e) => stockHelado(h.id, e.id) !== 0)).sort((a, b) => a.nombre.localeCompare(b.nombre));
+    body = hs.length || S.helados.length ? `<p class="hint">Unidades por sabor y envase. Tocá un número para corregir con el conteo.</p>
       <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Sabor</th>${ENVASES.map((e) => `<th class="n">${e.col}</th>`).join('')}</tr></thead><tbody>
       ${hs.map((h) => `<tr><td>${esc(h.nombre)}</td>${ENVASES.map((e) => { const s = stockHelado(h.id, e.id); return `<td class="n"><button class="cell ${s < 0 ? 'crit-t' : ''}" data-go="ajuste" data-tipo="helado" data-ref="${h.id}" data-env="${e.id}" aria-label="${esc(h.nombre)}, ${e.nombre}: ${s}">${s}</button></td>`; }).join('')}</tr>`).join('')}
       </tbody><tfoot><tr><td>Total</td>${ENVASES.map((e) => `<td class="n">${hs.reduce((a, h) => a + stockHelado(h.id, e.id), 0)}</td>`).join('')}</tr></tfoot></table></div>
@@ -1055,7 +1055,7 @@ V['cierre-ver'] = (st) => {
   const pv = precioVigente('pote', c.fecha);
   return { titulo: 'Cierre ' + fFecha(c.fecha), html: `<div class="card"><p class="big-name">${c.ventaLocal} potes vendidos en el local${pv ? ' · ' + fPesos(c.ventaLocal * pv.precio) : ''}</p>${c.anulado ? '<p class="note crit">Anulado</p>' : ''}
     <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Sabor</th><th>Envase</th><th class="n">Calc.</th><th class="n">Contado</th><th class="n">Dif.</th></tr></thead><tbody>
-    ${c.filas.filter((f) => f.contado || f.dif).map((f) => `<tr><td>${esc(heladoPor(f.helado)?.nombre || '')}</td><td>${ENVASES.find((x) => x.id === f.envase).col}</td><td class="n">${f.calculado}</td><td class="n">${f.contado}</td><td class="n ${f.dif ? 'strong' : 'mut'}">${f.dif > 0 ? '−' + f.dif : f.dif < 0 ? '+' + -f.dif : '0'}</td></tr>`).join('')}
+    ${c.filas.map((f) => `<tr><td>${esc(heladoPor(f.helado)?.nombre || '')}</td><td>${ENVASES.find((x) => x.id === f.envase).col}</td><td class="n">${f.calculado}</td><td class="n">${f.contado}</td><td class="n ${f.dif ? 'strong' : 'mut'}">${f.dif > 0 ? '−' + f.dif : f.dif < 0 ? '+' + -f.dif : '0'}</td></tr>`).join('')}
     </tbody></table></div></div>
     ${c.anulado ? '' : '<button class="btn ghost danger-t wide" id="an">Anular este cierre</button>'}`,
     after() { const a = $('#an'); if (a) a.onclick = () => confirmar('Anular cierre', 'Se anulan la venta del local y los ajustes de este cierre. El stock vuelve a lo calculado antes del conteo.', 'Anular', () => { c.anulado = true; S.ventas.forEach((v) => { if (v.cierre === c.id) v.anulada = true; }); S.ajustes.forEach((x) => { if (x.cierre === c.id) x.anulada = true; }); guardar(); render(); }, true); } };
@@ -1168,7 +1168,7 @@ V['stock-1dic'] = (st) => {
   const seg = `<div class="seg" role="tablist"><button role="tab" aria-selected="${tab === 'mp'}" data-tab-set="mp">Materias primas</button><button role="tab" aria-selected="${tab === 'env'}" data-tab-set="env">Envases</button><button role="tab" aria-selected="${tab === 'ref'}" data-tab-set="ref">Precios sin stock</button></div>`;
   let body;
   if (tab === 'ref') {
-    const ms = S.mps.filter((m) => m.controlStock !== false && !PREPARADOS.includes(m.id) && !loteDe(m.id)).sort((a, b) => a.nombre.localeCompare(b.nombre));
+    const ms = S.mps.filter((m) => m.controlStock !== false && !PREPARADOS.includes(m.id) && !(loteDe(m.id)?.cantidad > 0)).sort((a, b) => a.nombre.localeCompare(b.nombre));
     body = `<p class="hint">Para lo que hoy no tenés en stock (por ejemplo, fruta fresca): el último precio que pagaste, <b>por kilo, litro o unidad</b>. Se usa para costear las bases hasta que cargues una compra nueva.</p>
       <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Insumo</th><th class="n">$ por</th></tr></thead><tbody>
       ${ms.map((m) => { const r = m.precioRef?.porKg; const p = ultimoPrecio(m.id); return `<tr><td>${esc(m.nombre)}<br><small class="mut">${p && !p.ref ? 'última compra ' + fFecha(p.fecha) + ': ' + fPesos(m.unidad === 'unidad' ? p.porKg / 1000 : p.porKg) : r ? 'referencia del ' + fFecha(m.precioRef.fecha) : 'sin precio'}</small></td><td class="n"><input class="cnt si-r" data-mp="${m.id}" inputmode="decimal" value="${r ? (m.unidad === 'unidad' ? r / 1000 : r) : ''}" aria-label="${esc(m.nombre)} precio por ${uRef(m)}"><br><small class="mut">${uRef(m)}</small></td></tr>`; }).join('')}
@@ -1201,12 +1201,13 @@ V['stock-1dic'] = (st) => {
           const m = mpPor(i.dataset.mp); const pi = document.querySelector(`.si-p[data-mp="${m.id}"]`);
           const tc = i.value.trim(), tp = pi.value.trim(); const l = loteDe(m.id);
           if (!tc && !l) { if (tp) avisos.push(`${m.nombre}: falta la cantidad`); continue; }
-          const cant = tc === '' ? l.cantidad : aBase(m, numIn(tc)); const precio = tp === '' ? 0 : numIn(tp);
+          const cant = tc === '' ? l.cantidad : aBase(m, numIn(tc)); let precio = tp === '' ? 0 : numIn(tp);
+          if (cant === 0 && precio > 0) { avisos.push(`${m.nombre}: con cantidad 0 el precio no se puede repartir; cargalo por kilo en la pestaña "Precios sin stock"`); precio = 0; }
           if (l) {
-            if (cant <= 0) { if (usado[l.id]) { avisos.push(`${m.nombre}: ya se usó en producciones, no se puede dejar en 0`); continue; } l.anulada = true; n++; continue; }
+            if (cant < 0) continue;
             if (cant < (usado[l.id] || 0)) avisos.push(`${m.nombre}: ya se usó más de lo que cargaste; revisá`);
             if (l.cantidad !== cant || (l.precio || 0) !== precio) { l.cantidad = cant; l.precio = precio; l.editado = new Date().toISOString(); n++; }
-          } else if (cant > 0) {
+          } else if (cant >= 0 && tc !== '') {
             S.compras.push({ id: uid('co'), mp: m.id, marca: '', cantidad: cant, precio, fecha: f, nota: 'Stock inicial', inicial: true, creado: new Date(f + 'T00:00:00').toISOString() }); n++;
             S.ajustes.forEach((a) => { if (a.tipo === 'mp' && a.ref === m.id && a.motivo === 'Stock inicial' && !a.anulada && !a.cierre) { a.anulada = true; a.nota = (a.nota ? a.nota + ' · ' : '') + 'reemplazado por la carga de stock inicial'; } });
           }
