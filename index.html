@@ -237,7 +237,11 @@ function stockHelado(hId, env) {
 }
 function ultimoPrecio(mpId) {
   const cs = S.compras.filter((c) => c.mp === mpId && !c.anulada && c.precio > 0).sort((a, b) => (b.fecha + b.creado).localeCompare(a.fecha + a.creado));
-  return cs[0] ? { porKg: (cs[0].precio / cs[0].cantidad) * 1000, fecha: cs[0].fecha, marca: cs[0].marca } : null;
+  const c = cs[0] ? { porKg: (cs[0].precio / cs[0].cantidad) * 1000, fecha: cs[0].fecha, marca: cs[0].marca } : null;
+  /* Precio de referencia (sin compra): vale hasta que haya una compra con precio de esa fecha o posterior */
+  const r = mpPor(mpId)?.precioRef; const ref = r?.porKg > 0 ? { porKg: r.porKg, fecha: r.fecha, marca: '', ref: true } : null;
+  if (c && ref) return ref.fecha > c.fecha ? ref : c;
+  return c || ref;
 }
 /* Asigna lotes: la compra más vieja con saldo primero. extraUsado = lo ya asignado en esta misma pantalla. */
 function asignarFIFO(mpId, g, usado) {
@@ -473,9 +477,10 @@ V.mps = () => {
   const ms = [...S.mps].sort((a, b) => a.nombre.localeCompare(b.nombre));
   return { titulo: 'Materias primas', html: `
     <p class="hint">Nombre genérico; la marca va en cada compra. Si dos nombres son el mismo producto, abrí uno y usá "Unificar".</p>
-    <div class="list">${ms.map((m) => { const p = ultimoPrecio(m.id); return `<button class="li" data-go="mp-edit" data-id="${m.id}"><span>${esc(m.nombre)}${m.alias.length ? `<small class="mut"> · también: ${esc(m.alias.join(', '))}</small>` : ''}</span><span class="mut">${!m.controlStock ? 'sin control de stock' : p ? fPesos(p.porKg) + '/' + (m.unidad === 'ml' ? 'l' : m.unidad === 'unidad' ? 'u' : 'kg') : 'sin precio'}</span></button>`; }).join('')}</div>
+    <div class="list">${ms.map((m) => { const p = ultimoPrecio(m.id); return `<button class="li" data-go="mp-edit" data-id="${m.id}"><span>${esc(m.nombre)}${m.alias.length ? `<small class="mut"> · también: ${esc(m.alias.join(', '))}</small>` : ''}</span><span class="mut">${!m.controlStock ? 'sin control de stock' : p ? fPesos(m.unidad === 'unidad' ? p.porKg / 1000 : p.porKg) + '/' + (m.unidad === 'ml' ? 'l' : m.unidad === 'unidad' ? 'u' : 'kg') + (p.ref ? ' (ref.)' : '') : 'sin precio'}</span></button>`; }).join('')}</div>
     <button class="btn ghost wide" data-go="mp-edit" data-id="">Agregar materia prima</button>` };
 };
+const uRef = (m) => (m.unidad === 'ml' ? 'litro' : m.unidad === 'unidad' ? 'unidad' : 'kg');
 V['mp-edit'] = (st) => {
   const m = st.id ? mpPor(st.id) : { id: '', nombre: '', alias: [], unidad: 'g', controlStock: true, minimo: 0, nota: '' };
   const usos = st.id ? S.bases.filter((b) => b.activa && b.ingredientes.some((i) => i.mp === m.id)).map((b) => b.id + ' ' + b.nombre) : [];
@@ -486,6 +491,8 @@ V['mp-edit'] = (st) => {
       <label for="mp-a">Otros nombres (separados por coma)</label><input id="mp-a" value="${esc(m.alias.join(', '))}" autocomplete="off">
       <div class="two"><div><label for="mp-u">Unidad</label><select id="mp-u">${['g', 'ml', 'unidad'].map((u) => `<option ${m.unidad === u ? 'selected' : ''}>${u}</option>`).join('')}</select></div>
       <div><label for="mp-min">Stock mínimo (${m.unidad === 'g' ? 'kg' : m.unidad})</label><input id="mp-min" inputmode="decimal" value="${m.minimo ? (m.unidad === 'g' ? m.minimo / 1000 : m.minimo) : ''}" autocomplete="off"></div></div>
+      <label for="mp-pr">Precio de referencia ($ por ${uRef(m)}, opcional)</label><input id="mp-pr" inputmode="decimal" value="${m.precioRef?.porKg ? (m.unidad === 'unidad' ? m.precioRef.porKg / 1000 : m.precioRef.porKg) : ''}" autocomplete="off" placeholder="para costear aunque no haya compra">
+      <p class="hint">${m.precioRef?.porKg ? 'Cargado el ' + fFecha(m.precioRef.fecha) + '. ' : ''}Se usa para costear hasta que registres una compra con precio más nueva.</p>
       <label class="check"><input type="checkbox" id="mp-cs" ${m.controlStock ? 'checked' : ''}> Controlar stock (desmarcá para el agua de la canilla)</label>
       <label for="mp-nota">Nota</label><input id="mp-nota" value="${esc(m.nota || '')}" autocomplete="off">
       <button class="btn primary wide" type="submit">Guardar</button>
@@ -500,6 +507,7 @@ V['mp-edit'] = (st) => {
         const u = $('#mp-u').value;
         const datos = { nombre: $('#mp-n').value.trim(), alias: $('#mp-a').value.split(',').map((s) => s.trim()).filter(Boolean), unidad: u, controlStock: $('#mp-cs').checked, minimo: numIn($('#mp-min').value) * (m.unidad === 'g' ? 1000 : 1), nota: $('#mp-nota').value.trim() };
         if (!datos.nombre) return;
+        const pr = numIn($('#mp-pr').value); const ant = m.precioRef; datos.precioRef = pr > 0 ? { porKg: u === 'unidad' ? pr * 1000 : pr, fecha: ant && Math.abs(ant.porKg - (u === 'unidad' ? pr * 1000 : pr)) < 1e-6 ? ant.fecha : hoy() } : null;
         if (st.id) Object.assign(m, datos); else S.mps.push({ id: uid('mp'), unificado: false, ...datos });
         guardar(); toast('Guardado', 'ok'); atras();
       };
@@ -1193,13 +1201,13 @@ V.costos = () => {
   const cEnv = Object.fromEntries(ENVASES.map((e) => [e.id, precioUnitUltimo(ENV_MP[e.id].id)]));
   const faltaEnv = ENVASES.filter((e) => cEnv[e.id] == null);
   return { titulo: 'Costos y márgenes', html: `
-    <p class="hint">Costo de cada presentación <b>con su envase</b>, con el último precio de compra de cada materia prima. Abajo de cada costo, lo que sale el kilo en esa presentación (envase incluido). Se recalcula solo cuando cargás una compra nueva. No incluye energía, mano de obra ni gastos fijos (esos están en la Hoja de resultados).</p>
+    <p class="hint">Costo de cada presentación <b>con su envase</b>: costo de la tanda (base + agregados) ÷ envases que salen por tanda + envase. Así incluye la merma. Usa el último precio de compra de cada materia prima (o el precio de referencia si no hay compra). Abajo de cada costo, lo que sale el kilo en esa presentación (envase incluido). Se recalcula solo cuando cargás una compra nueva. No incluye energía, mano de obra ni gastos fijos (esos están en la Hoja de resultados).</p>
     <div class="card"><p class="lbl" style="margin-top:0">Envases</p>${ENVASES.map((e) => `<div class="row-between"><span>${e.nombre}</span><span class="strong">${cEnv[e.id] != null ? fPesos(cEnv[e.id]) + ' c/u' : '<span class="warn-t">falta cargar la compra con precio</span>'}</span></div>`).join('')}</div>
     ${filas.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Sabor</th><th class="n">Helado solo $/kg</th>${ENVASES.map((e) => `<th class="n">${e.col} con envase</th>`).join('')}</tr></thead><tbody>
     ${filas.map(({ h, c }) => `<tr><td>${esc(h.nombre)}${c.faltan.length ? '<br><small class="warn-t">incompleto: faltan precios</small>' : ''}</td><td class="n">${fPesos(c.porKg)}</td>${ENVASES.map((e) => {
       if (h.rinde && Object.keys(h.rinde).length && !(h.rinde[e.id] > 0)) return '<td class="n mut">—</td>';
-      const pe = pesoEnvase(h, e.id); const ce = cEnv[e.id] || 0; const costo = (c.porKg * pe.g) / 1000 + ce; const pv = precioVigente(e.id, hoy());
-      return `<td class="n">${fPesos(costo)}${pe.prov ? '*' : ''}${cEnv[e.id] == null ? '<br><small class="warn-t">sin envase</small>' : ''}<br><small class="mut">${fPesos((costo / pe.g) * 1000)}/kg</small>${pv && !c.faltan.length ? `<br><small class="${pv.precio > costo ? 'mut' : 'crit-t'}">margen ${fPct((pv.precio - costo) / pv.precio)}</small>` : ''}</td>`; }).join('')}</tr>`).join('')}
+      const pe = pesoEnvase(h, e.id); const ce = cEnv[e.id] || 0; const rin = h.rinde?.[e.id] > 0 ? h.rinde[e.id] : 0; const costo = rin ? c.total / rin + ce : (c.porKg * pe.g) / 1000 + ce; const pv = precioVigente(e.id, hoy());
+      return `<td class="n">${fPesos(costo)}${pe.prov ? '*' : ''}${cEnv[e.id] == null ? '<br><small class="warn-t">sin envase</small>' : ''}<br><small class="mut">${fPesos((costo / pe.g) * 1000)}/kg</small>${rin ? '' : '<br><small class="warn-t">sin rinde: no incluye merma</small>'}${pv && !c.faltan.length ? `<br><small class="${pv.precio > costo ? 'mut' : 'crit-t'}">margen ${fPct((pv.precio - costo) / pv.precio)}</small>` : ''}</td>`; }).join('')}</tr>`).join('')}
     </tbody></table></div><p class="foot">* con peso provisorio del envase (pote 500 g, balde 3 kg, potecito 180 g). — = ese sabor no tiene rinde cargado en ese envase. Margen = (precio − costo) / precio.</p>` : '<div class="empty"><p>Cargá los sabores en Helados terminados para ver su costo.</p></div>'}
     ${faltaEnv.length ? `<p class="note warn"><b>Sin precio de envase:</b> ${esc(faltaEnv.map((e) => e.nombre).join(', '))}. Hasta que cargues una compra de envases con precio, esa columna muestra el costo sin envase.</p>` : ''}
     ${filas.some((x) => x.c.sinRend) ? '<p class="note warn">Algunas bases no tienen rendimiento declarado: el costo por kg usa la suma de ingredientes.</p>' : ''}
@@ -1275,9 +1283,15 @@ V['stock-1dic'] = (st) => {
   const lotes = lotesIni(); const loteDe = (id) => lotes.find((c) => c.mp === id);
   const fecha = lotes[0]?.fecha || FECHA_INI;
   const nCant = lotes.length, nSinP = lotes.filter((c) => !(c.precio > 0)).length;
-  const seg = `<div class="seg" role="tablist"><button role="tab" aria-selected="${tab === 'mp'}" data-tab-set="mp">Materias primas</button><button role="tab" aria-selected="${tab === 'env'}" data-tab-set="env">Envases</button></div>`;
+  const seg = `<div class="seg" role="tablist"><button role="tab" aria-selected="${tab === 'mp'}" data-tab-set="mp">Materias primas</button><button role="tab" aria-selected="${tab === 'env'}" data-tab-set="env">Envases</button><button role="tab" aria-selected="${tab === 'ref'}" data-tab-set="ref">Precios sin stock</button></div>`;
   let body;
-  {
+  if (tab === 'ref') {
+    const ms = S.mps.filter((m) => m.controlStock !== false && !JUGOS.includes(m.id) && !loteDe(m.id)).sort((a, b) => a.nombre.localeCompare(b.nombre));
+    body = `<p class="hint">Para lo que hoy no tenés en stock (por ejemplo, fruta fresca): el último precio que pagaste, <b>por kilo, litro o unidad</b>. Se usa para costear las bases hasta que cargues una compra nueva.</p>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Insumo</th><th class="n">$ por</th></tr></thead><tbody>
+      ${ms.map((m) => { const r = m.precioRef?.porKg; const p = ultimoPrecio(m.id); return `<tr><td>${esc(m.nombre)}<br><small class="mut">${p && !p.ref ? 'última compra ' + fFecha(p.fecha) + ': ' + fPesos(m.unidad === 'unidad' ? p.porKg / 1000 : p.porKg) : r ? 'referencia del ' + fFecha(m.precioRef.fecha) : 'sin precio'}</small></td><td class="n"><input class="cnt si-r" data-mp="${m.id}" inputmode="decimal" value="${r ? (m.unidad === 'unidad' ? r / 1000 : r) : ''}" aria-label="${esc(m.nombre)} precio por ${uRef(m)}"><br><small class="mut">${uRef(m)}</small></td></tr>`; }).join('')}
+      </tbody></table></div>`;
+  } else {
     let ms = S.mps.filter((m) => m.controlStock !== false && (tab === 'env' ? esEnvMP(m.id) : !esEnvMP(m.id) && !JUGOS.includes(m.id))).sort((a, b) => a.nombre.localeCompare(b.nombre));
     if (solo === 'sinp') ms = ms.filter((m) => { const l = loteDe(m.id); return l && !(l.precio > 0); });
     body = `<div class="chips" role="group" aria-label="Mostrar"><button type="button" class="chip" aria-pressed="${!solo}" data-solo="">Todas</button><button type="button" class="chip" aria-pressed="${solo === 'sinp'}" data-solo="sinp">Cargadas sin precio (${nSinP})</button></div>
@@ -1314,6 +1328,11 @@ V['stock-1dic'] = (st) => {
             S.compras.push({ id: uid('co'), mp: m.id, marca: '', cantidad: cant, precio, fecha: f, nota: 'Stock inicial', inicial: true, creado: new Date(f + 'T00:00:00').toISOString() }); n++;
             S.ajustes.forEach((a) => { if (a.tipo === 'mp' && a.ref === m.id && a.motivo === 'Stock inicial' && !a.anulada && !a.cierre) { a.anulada = true; a.nota = (a.nota ? a.nota + ' · ' : '') + 'reemplazado por la carga de stock inicial'; } });
           }
+        }
+        for (const i of document.querySelectorAll('.si-r')) {
+          const m = mpPor(i.dataset.mp); const v = i.value.trim() === '' ? 0 : numIn(i.value); const pk = m.unidad === 'unidad' ? v * 1000 : v;
+          if (!(pk > 0)) { if (m.precioRef) { m.precioRef = null; n++; } continue; }
+          if (!m.precioRef || Math.abs(m.precioRef.porKg - pk) > 1e-6) { m.precioRef = { porKg: pk, fecha: hoy() }; n++; }
         }
         // Lo que ya se produjo sin lote (porque faltaba este stock) pasa a usar el lote inicial, así su costo sale de acá
         const us2 = consumosPorCompra();
@@ -1593,6 +1612,12 @@ function costoRealHelado(p) {
   return { helado, base: cb * parte, extras: ce.total, envases: cEnv.total, kg, porKg: kg ? (helado / kg) * 1000 : null, faltan: [...faltan] };
 }
 /* Costo por kg de un sabor: promedio ponderado de sus producciones con costo completo hasta la fecha. Si no hay ninguna, el teórico de la fórmula. */
+/* Costo de una unidad con envase. Real: costo/kg de las producciones (ya incluye merma) × peso. Teórico: tanda ÷ rinde (incluye merma); sin rinde, por kilo. */
+function costoUnidad(h, env, ck) {
+  const ce = precioUnitUltimo(ENV_MP[env].id) || 0;
+  if (!ck.real && h.rinde?.[env] > 0) { const t = costoTeoricoHelado(h); if (t) return t.total / h.rinde[env] + ce; }
+  return (ck.porKg * pesoEnvase(h, env).g) / 1000 + ce;
+}
 function costoKgSabor(hid, hasta) {
   const xs = prodsValidas().filter((p) => p.tipo === 'helado' && p.helado === hid && p.fecha <= hasta && p.kgEstimados > 0).map(costoRealHelado).filter((c) => !c.sinBase && !c.faltan.length && c.kg > 0);
   if (xs.length) { const kg = xs.reduce((a, c) => a + c.kg, 0); return { porKg: (xs.reduce((a, c) => a + c.helado, 0) / kg) * 1000, real: true, n: xs.length }; }
@@ -1627,7 +1652,7 @@ function datosResultados(r, F = {}) {
     if (pe) { s.kg += (v.cantidad * pe.g) / 1000; kgV += (v.cantidad * pe.g) / 1000; }
     if (!c) { sinCosto.add(nom); s.sin += imp; ingSin += imp; continue; }
     if (!c.real) { teor.add(nom); s.teor = true; }
-    const cu = (c.porKg * pe.g) / 1000 + (ce || 0), cv = cu * v.cantidad;
+    const cu = costoUnidad(h, v.envase, c), cv = cu * v.cantidad;
     cHel += (c.porKg * pe.g * v.cantidad) / 1000; kgC += (pe.g * v.cantidad) / 1000; if (!maxKg || c.porKg > maxKg.porKg) maxKg = { porKg: c.porKg, nom };
     costo += cv; ingC += imp; s.ingC += imp; s.costo += cv; e.uC += v.cantidad; e.ingC += imp; e.costo += cv;
   }
@@ -1678,7 +1703,7 @@ function datosResultados(r, F = {}) {
       let u = 0, c = 0, kg = 0; const det = [];
       for (const [hid, n] of Object.entries(m)) {
         const h = heladoPor(hid); const ck = cKg(hid); const pe = pesoEnvase(h, e.id);
-        const cu = ck ? (ck.porKg * pe.g) / 1000 + (cEnv[e.id] || 0) : null;
+        const cu = ck ? costoUnidad(h, e.id, ck) : null;
         if (cu != null) { u += n; c += n * cu; kg += (n * pe.g) / 1000; }
         det.push({ nom: h.nombre + (ck && !ck.real ? ' (teórico)' : ''), n, share: n / tot, cu, gfu: gKg != null ? (gKg * pe.g) / 1000 : 0 });
       }
