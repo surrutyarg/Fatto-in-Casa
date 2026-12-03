@@ -643,7 +643,7 @@ const FRUTAS = [
   { id: 'limon', nombre: 'Limón', fruta: { id: LIMON_ID, nombre: 'Limón (fruta)', alias: ['Limones'] }, jugo: { id: JUGO_ID, nombre: 'Jugo de limón' } },
   { id: 'mandarina', nombre: 'Mandarina criolla', fruta: { id: 'mp-mandarina', nombre: 'Mandarina criolla (fruta)', alias: ['Mandarinas'] }, jugo: { id: 'mp-jugo-de-mandarina', nombre: 'Jugo de mandarina' } },
   { id: 'naranja', nombre: 'Naranja', fruta: { id: 'mp-naranja', nombre: 'Naranja (fruta)', alias: ['Naranjas'] }, jugo: { id: 'mp-jugo-de-naranja', nombre: 'Jugo de naranja' } },
-  { id: 'banana', nombre: 'Banana', pelado: true, fruta: { id: 'mp-banana-entera', nombre: 'Banana entera (con cáscara)', alias: ['Bananas'] }, jugo: { id: 'mp-banana', nombre: 'Banana pelada' } },
+  { id: 'banana', nombre: 'Banana', pelado: true, fruta: { id: 'mp-banana-entera', nombre: 'Banana entera (con cáscara)', alias: ['Bananas'] }, jugo: { id: 'mp-banana', nombre: 'Banana' } },
 ];
 const JUGOS = FRUTAS.filter((f) => !f.pelado).map((f) => f.jugo.id);
 /* Rendimiento promedio fruta → jugo (o pelada) con todos los registros; null si no hay datos */
@@ -1810,7 +1810,8 @@ function migrar2() {
 function migrar3() {
   S.gastos = S.gastos || []; S.ventas = S.ventas || []; S.cierres = S.cierres || []; S.precios = S.precios || [];
   (S.helados || []).forEach((x) => { if (!x.id) x.id = uid('he'); });
-  { const b = mpPor('mp-banana'); if (b && !b.esPelada) { b.alias = [...new Set([...(b.alias || []), b.nombre])].filter((x) => x !== 'Banana pelada'); b.nombre = 'Banana pelada'; b.esPelada = true; b.nota = ((b.nota || '') + ' Desde 3/12/2026 es la banana pelada (lo que lleva la receta). La que se compra es "Banana entera"; el pelado se registra en Producir → Fruta.').trim(); } }
+  { const b = mpPor('mp-banana'); if (b && !b.esPelada) { b.alias = [...new Set([...(b.alias || []), b.nombre])].filter((x) => x !== 'Banana'); b.nombre = 'Banana'; b.esPelada = true; b.nota = ((b.nota || '') + ' Desde 3/12/2026 es la banana pelada (lo que lleva la receta). La que se compra es "Banana entera"; el pelado se registra en Producir → Fruta.').trim(); } }
+  { const b = mpPor('mp-banana'); if (b && b.nombre === 'Banana pelada') { b.nombre = 'Banana'; b.alias = [...new Set([...(b.alias || []).filter((x) => x !== 'Banana'), 'Banana pelada'])]; } }
   asegurarMPsLimon();
   if (!mpPor(HUEVOS_ID)) { S.mps.push({ id: HUEVOS_ID, nombre: 'Huevos', alias: ['Huevo', 'Maple de huevos'], unidad: 'unidad', controlStock: true, minimo: 0, unificado: false, nota: 'Stock en unidades (pedido del usuario 3/12/2026). Las recetas siguen en gramos de huevo entero y yema; al producir se convierten a huevos con el promedio del pesaje.' }); for (const t of Object.values(HUEVOS)) { const m = mpPor(t.mp); if (m) { m.controlStock = false; m.nota = ((m.nota || '') + ' Desde 3/12/2026 el stock se lleva en Huevos (unidades).').trim(); } } }
   for (const e of ENVASES) if (!mpPor(ENV_MP[e.id].id)) S.mps.push({ ...ENV_MP[e.id], alias: [], unidad: 'unidad', controlStock: true, minimo: 0, unificado: false, nota: 'Envase: se descuenta al producir helado' });
