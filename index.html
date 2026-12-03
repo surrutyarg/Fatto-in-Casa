@@ -1175,13 +1175,20 @@ V.precios = () => ({ titulo: 'Precios de venta', html: `
 /* ----- Costos ----- */
 V.costos = () => {
   const hs = S.helados.filter((h) => h.activa !== false);
-  const sinPrecio = S.mps.filter((m) => m.controlStock && !ultimoPrecio(m.id)).map((m) => m.nombre);
+  const sinPrecio = S.mps.filter((m) => m.controlStock && !ultimoPrecio(m.id) && !Object.values(ENV_MP).some((e) => e.id === m.id)).map((m) => m.nombre);
   const filas = hs.map((h) => ({ h, c: costoTeoricoHelado(h) })).filter((x) => x.c);
+  const cEnv = Object.fromEntries(ENVASES.map((e) => [e.id, precioUnitUltimo(ENV_MP[e.id].id)]));
+  const faltaEnv = ENVASES.filter((e) => cEnv[e.id] == null);
   return { titulo: 'Costos y márgenes', html: `
-    <p class="hint">Costo de materias primas con el último precio de compra de cada una. Se recalcula solo cuando cargás una compra nueva. Incluye el envase cuando tiene precio cargado. No incluye energía ni mano de obra.</p>
-    ${filas.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Sabor</th><th class="n">$/kg</th>${ENVASES.map((e) => `<th class="n">${e.col}</th>`).join('')}</tr></thead><tbody>
-    ${filas.map(({ h, c }) => `<tr><td>${esc(h.nombre)}${c.faltan.length ? '<br><small class="warn-t">incompleto: faltan precios</small>' : ''}</td><td class="n">${fPesos(c.porKg)}</td>${ENVASES.map((e) => { const pe = pesoEnvase(h, e.id); const ce = precioUnitUltimo(ENV_MP[e.id].id) || 0; const costo = (c.porKg * pe.g) / 1000 + ce; const pv = precioVigente(e.id, hoy()); return `<td class="n">${fPesos(costo)}${pe.prov ? '*' : ''}${ce ? '' : '<br><small class="mut">sin envase</small>'}${pv && !c.faltan.length ? `<br><small class="${pv.precio > costo ? 'mut' : 'crit-t'}">margen ${fPct((pv.precio - costo) / pv.precio)}</small>` : ''}</td>`; }).join('')}</tr>`).join('')}
-    </tbody></table></div><p class="foot">* con peso provisorio del envase. Margen = (precio − costo) / precio.</p>` : '<div class="empty"><p>Cargá los sabores en Helados terminados para ver su costo.</p></div>'}
+    <p class="hint">Costo de cada presentación <b>con su envase</b>, con el último precio de compra de cada materia prima. Abajo de cada costo, lo que sale el kilo en esa presentación (envase incluido). Se recalcula solo cuando cargás una compra nueva. No incluye energía, mano de obra ni gastos fijos (esos están en la Hoja de resultados).</p>
+    <div class="card"><p class="lbl" style="margin-top:0">Envases</p>${ENVASES.map((e) => `<div class="row-between"><span>${e.nombre}</span><span class="strong">${cEnv[e.id] != null ? fPesos(cEnv[e.id]) + ' c/u' : '<span class="warn-t">falta cargar la compra con precio</span>'}</span></div>`).join('')}</div>
+    ${filas.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Sabor</th><th class="n">Helado solo $/kg</th>${ENVASES.map((e) => `<th class="n">${e.col} con envase</th>`).join('')}</tr></thead><tbody>
+    ${filas.map(({ h, c }) => `<tr><td>${esc(h.nombre)}${c.faltan.length ? '<br><small class="warn-t">incompleto: faltan precios</small>' : ''}</td><td class="n">${fPesos(c.porKg)}</td>${ENVASES.map((e) => {
+      if (h.rinde && Object.keys(h.rinde).length && !(h.rinde[e.id] > 0)) return '<td class="n mut">—</td>';
+      const pe = pesoEnvase(h, e.id); const ce = cEnv[e.id] || 0; const costo = (c.porKg * pe.g) / 1000 + ce; const pv = precioVigente(e.id, hoy());
+      return `<td class="n">${fPesos(costo)}${pe.prov ? '*' : ''}${cEnv[e.id] == null ? '<br><small class="warn-t">sin envase</small>' : ''}<br><small class="mut">${fPesos((costo / pe.g) * 1000)}/kg</small>${pv && !c.faltan.length ? `<br><small class="${pv.precio > costo ? 'mut' : 'crit-t'}">margen ${fPct((pv.precio - costo) / pv.precio)}</small>` : ''}</td>`; }).join('')}</tr>`).join('')}
+    </tbody></table></div><p class="foot">* con peso provisorio del envase (pote 500 g, balde 3 kg, potecito 180 g). — = ese sabor no tiene rinde cargado en ese envase. Margen = (precio − costo) / precio.</p>` : '<div class="empty"><p>Cargá los sabores en Helados terminados para ver su costo.</p></div>'}
+    ${faltaEnv.length ? `<p class="note warn"><b>Sin precio de envase:</b> ${esc(faltaEnv.map((e) => e.nombre).join(', '))}. Hasta que cargues una compra de envases con precio, esa columna muestra el costo sin envase.</p>` : ''}
     ${filas.some((x) => x.c.sinRend) ? '<p class="note warn">Algunas bases no tienen rendimiento declarado: el costo por kg usa la suma de ingredientes.</p>' : ''}
     ${sinPrecio.length ? `<p class="note warn"><b>Sin precio todavía:</b> ${esc(sinPrecio.join(', '))}. Se completa al registrar la primera compra de cada una.</p>` : ''}` };
 };
