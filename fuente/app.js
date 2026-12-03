@@ -185,6 +185,7 @@ V.inicio = () => {
       <button class="li" data-go="reportes" data-tipo="resultados"><span>Hoja de resultados</span><span class="mut">dónde ganás y dónde ajustar</span></button>
       <button class="li" data-go="reportes"><span>Reportes</span><span class="mut">producción, ventas, compras y mermas</span></button>
       <button class="li" data-go="gastos"><span>Gastos fijos</span><span class="mut">luz, gas, alquiler, sueldos</span></button>
+      <button class="li" data-go="mant"><span>Mantenimiento y arreglos</span><span class="mut">freezers, heladeras, máquinas</span></button>
       <button class="li" data-go="mermas"><span>Mermas</span><span class="mut">por sabor y por mes</span></button>
       <button class="li" data-go="huevos"><span>Pesaje de huevos</span><span class="mut">huevo ${fNum(promHuevo('entero').g, 1)} g · yema ${fNum(promHuevo('yema').g, 1)} g</span></button>
       <button class="li" data-go="historial"><span>Historial de producciones</span><span class="mut">${prodsValidas().length}</span></button>
@@ -258,13 +259,24 @@ V.ajuste = (st) => {
 };
 
 /* ----- Compras ----- */
+/* Comprobante de cada compra: factura o remito (remito = sin factura). Todas cuentan igual para stock y costos. */
+const compLbl = (c) => (c.comp === 'factura' ? 'Factura' : c.comp === 'remito' ? 'Remito' : 'Sin dato');
+const compTxt = (c) => compLbl(c) + (c.compNro ? ' ' + c.compNro : '');
+function resumenComprobantes(cs) {
+  const o = { factura: 0, remito: 0, sin: 0 };
+  cs.forEach((c) => { o[c.comp === 'factura' || c.comp === 'remito' ? c.comp : 'sin'] += c.precio || 0; });
+  const tot = o.factura + o.remito + o.sin;
+  return { ...o, tot, pct: tot ? Math.round((o.factura / tot) * 100) : null };
+}
+const compRadios = (val) => `<div class="seg" role="radiogroup" aria-label="Comprobante">${[['factura', 'Factura'], ['remito', 'Remito']].map(([v, t]) => `<label class="seg-o"><input type="radio" name="c-comp" value="${v}" ${val === v ? 'checked' : ''}> ${t}</label>`).join('')}</div>`;
 V.compras = () => {
   const usado = consumosPorCompra();
   const cs = S.compras.filter((c) => !c.anulada).sort((a, b) => (b.fecha + b.creado).localeCompare(a.fecha + a.creado)).slice(0, 60);
   return { titulo: 'Compras', html: `
     <button class="btn primary wide" data-go="compra-nueva">Registrar compra</button>
     <p class="hint">Cada compra es un lote: guarda la marca y el precio. Las producciones usan primero el lote más viejo.</p>
-    ${cs.length ? `<div class="list">${cs.map((c) => { const m = mpPor(c.mp); const r = restanteCompra(c, usado); return `<button class="li" data-go="compra-ver" data-id="${c.id}"><span>${esc(m?.nombre)}<small class="mut"> · ${esc(c.marca || 'sin marca')} · ${fFecha(c.fecha)}</small></span><span class="qty">${fCant(c.cantidad, m?.unidad)}<small>${r <= 0 ? 'usado' : 'quedan ' + fCant(r, m?.unidad)}</small></span></button>`; }).join('')}</div>`
+    ${(() => { const mes = hoy().slice(0, 7); const rc = resumenComprobantes(S.compras.filter((c) => !c.anulada && !c.exprimido && c.fecha.slice(0, 7) === mes)); return rc.tot ? `<div class="card"><p class="lbl" style="margin-top:0">Compras de este mes con factura</p><p class="big-name">${rc.pct} %</p><p class="hint">Factura ${fPesos(rc.factura)} · Remito ${fPesos(rc.remito)}${rc.sin ? ' · Sin dato ' + fPesos(rc.sin) : ''}. Por importe. Todas cuentan igual para stock y costos.</p></div>` : ''; })()}
+    ${cs.length ? `<div class="list">${cs.map((c) => { const m = mpPor(c.mp); const r = restanteCompra(c, usado); return `<button class="li" data-go="compra-ver" data-id="${c.id}"><span>${esc(m?.nombre)}<small class="mut"> · ${esc(c.marca || 'sin marca')} · ${fFecha(c.fecha)} · ${esc(compLbl(c))}</small></span><span class="qty">${fCant(c.cantidad, m?.unidad)}<small>${r <= 0 ? 'usado' : 'quedan ' + fCant(r, m?.unidad)}</small></span></button>`; }).join('')}</div>`
       : `<div class="empty"><p>Todavía no hay compras. Los precios se empiezan a cargar con cada compra desde el 1/12/2026.</p></div>`}` };
 };
 V['compra-nueva'] = (st) => {
@@ -281,6 +293,8 @@ V['compra-nueva'] = (st) => {
       <label for="c-p">Precio total pagado ($)</label><input id="c-p" inputmode="decimal" autocomplete="off" placeholder="ej.: 42000">
       <p class="hint" id="c-pk"></p>
       <label for="c-f">Fecha</label><input id="c-f" type="date" value="${hoy()}" required>
+      <label>Comprobante <small class="mut">(remito = sin factura)</small></label>${compRadios('')}
+      <label for="c-cn">Número de factura o remito (opcional)</label><input id="c-cn" autocomplete="off" placeholder="ej.: 0003-00012345">
       <label for="c-n">Nota (opcional)</label><input id="c-n" autocomplete="off" placeholder="proveedor, lote del envase, vencimiento…">
       <button class="btn primary wide" type="submit">Guardar compra</button>
     </form>`,
@@ -306,11 +320,13 @@ V['compra-nueva'] = (st) => {
           if (ex) mpId = ex.id; else { mpId = uid('mp'); S.mps.push({ id: mpId, nombre: n, alias: [], unidad: unidadBase, controlStock: true, minimo: 0, unificado: false, nota: '' }); }
         }
         if (!mpId) { toast('Elegí la materia prima', 'err'); return; }
+        const comp = document.querySelector('input[name="c-comp"]:checked')?.value || '';
+        if (!comp) { toast('Elegí si es factura o remito', 'err'); return; }
         const c = numIn($('#c-cant').value); if (c <= 0) { toast('La cantidad tiene que ser mayor que cero', 'err'); return; }
         const cantidad = u === 'kg' || u === 'l' ? c * 1000 : c;
         const m = mpPor(mpId);
         if (m.unidad !== unidadBase) { toast(`Ojo: ${m.nombre} se maneja en ${m.unidad}. Guardé igual.`, 'warn'); }
-        S.compras.push({ id: uid('co'), mp: mpId, marca: $('#c-marca').value.trim(), cantidad, precio: numIn($('#c-p').value), fecha: $('#c-f').value, nota: $('#c-n').value.trim(), creado: new Date().toISOString() });
+        S.compras.push({ id: uid('co'), mp: mpId, marca: $('#c-marca').value.trim(), cantidad, precio: numIn($('#c-p').value), fecha: $('#c-f').value, comp, compNro: $('#c-cn').value.trim(), nota: $('#c-n').value.trim(), creado: new Date().toISOString() });
         guardar(); toast('Compra guardada. Stock y precio actualizados.', 'ok'); atras();
       };
     } };
@@ -322,11 +338,15 @@ V['compra-ver'] = (st) => {
   return { titulo: 'Compra', html: `
     <div class="card"><p class="big-name">${esc(m?.nombre)}</p>
       <dl class="dl"><dt>Marca</dt><dd>${esc(c.marca || 'sin marca')}</dd><dt>Fecha</dt><dd>${fFecha(c.fecha)}</dd><dt>Cantidad</dt><dd>${fCant(c.cantidad, m?.unidad)}</dd>
-      <dt>Precio</dt><dd>${c.precio ? fPesos(c.precio) + (m?.unidad !== 'unidad' ? ` (${fPesos((c.precio / c.cantidad) * 1000)} por ${m?.unidad === 'ml' ? 'litro' : 'kg'})` : '') : 'sin precio'}</dd>${c.nota ? `<dt>Nota</dt><dd>${esc(c.nota)}</dd>` : ''}</dl></div>
+      <dt>Precio</dt><dd>${c.precio ? fPesos(c.precio) + (m?.unidad !== 'unidad' ? ` (${fPesos((c.precio / c.cantidad) * 1000)} por ${m?.unidad === 'ml' ? 'litro' : 'kg'})` : '') : 'sin precio'}</dd><dt>Comprobante</dt><dd>${esc(compTxt(c))}</dd>${c.nota ? `<dt>Nota</dt><dd>${esc(c.nota)}</dd>` : ''}</dl></div>
+    <form id="f-comp" class="form card"><p class="lbl" style="margin-top:0">Cambiar comprobante</p><p class="hint">Por ejemplo, si te llega la factura de algo que vino con remito.</p>${compRadios(c.comp)}
+      <label for="cv-cn">Número</label><input id="cv-cn" autocomplete="off" value="${esc(c.compNro || '')}">
+      <button class="btn ghost wide" type="submit">Guardar comprobante</button></form>
     <h2 class="sec">Dónde se usó este lote</h2>
     ${usos.length ? `<div class="list">${usos.map((u) => `<button class="li" data-go="prod-ver" data-id="${u.p.id}"><span>${fFecha(u.p.fecha)} · ${esc(prodTitulo(u.p))}</span><span class="mut">${fCant(u.g, m?.unidad)}</span></button>`).join('')}</div>` : '<p class="hint">Todavía no se usó en ninguna producción.</p>'}
     <button class="btn ghost danger-t wide" id="anular">Anular esta compra</button>`,
     after() {
+      $('#f-comp').onsubmit = (e) => { e.preventDefault(); const v = document.querySelector('input[name="c-comp"]:checked')?.value; if (!v) { toast('Elegí factura o remito', 'err'); return; } c.comp = v; c.compNro = $('#cv-cn').value.trim(); guardar(); toast('Comprobante guardado', 'ok'); render(); };
       $('#anular').onclick = () => confirmar('Anular compra', usos.length ? 'Este lote ya se usó en producciones. Si lo anulás, esas producciones quedan sin este lote asignado y el stock baja. ¿Seguro?' : 'La compra deja de contar para el stock y el precio. Queda en el respaldo como anulada.', 'Anular', () => { c.anulada = true; guardar(); toast('Compra anulada'); atras(); }, true);
     } };
 };
@@ -1242,7 +1262,7 @@ function xmlExcel() {
   const sheets = [
     hoja('Stock materias primas', ['Materia prima', 'Unidad', 'Stock', 'Mínimo', 'Último precio por kg/l', 'Fecha precio'], S.mps.filter((m) => m.controlStock).map((m) => { const p = ultimoPrecio(m.id); return [m.nombre, m.unidad, stockMP(m.id), m.minimo || 0, p ? Math.round(p.porKg) : '', p ? fFecha(p.fecha) : '']; })),
     hoja('Stock helado', ['Sabor', ...ENVASES.map((e) => e.nombre)], S.helados.filter((h) => h.activa !== false).map((h) => [h.nombre, ...ENVASES.map((e) => stockHelado(h.id, e.id))])),
-    hoja('Compras', ['Fecha', 'Materia prima', 'Marca', 'Cantidad', 'Unidad', 'Precio total', 'Nota', 'Anulada'], S.compras.map((c) => [fFecha(c.fecha), mpNombre(c.mp), c.marca, c.cantidad, mpPor(c.mp)?.unidad || '', c.precio || 0, c.nota, c.anulada ? 'sí' : ''])),
+    hoja('Compras', ['Fecha', 'Materia prima', 'Marca', 'Cantidad', 'Unidad', 'Precio total', 'Comprobante', 'Número', 'Nota', 'Anulada'], S.compras.map((c) => [fFecha(c.fecha), mpNombre(c.mp), c.marca, c.cantidad, mpPor(c.mp)?.unidad || '', c.precio || 0, compLbl(c), c.compNro || '', c.nota, c.anulada ? 'sí' : ''])),
     hoja('Producciones', ['Fecha', 'Tipo', 'Producto', 'Tandas', ...ENVASES.map((e) => e.corto), 'Nota', 'Anulada'], S.producciones.map((p) => [fFecha(p.fecha), p.tipo === 'base' ? 'Base (día 1)' : p.tipo === 'exprimido' ? 'Exprimido' : 'Helado (día 2)', prodTitulo(p), p.mult || '', ...ENVASES.map((e) => p.envases?.[e.id] || 0), p.nota, p.anulada ? 'sí' : ''])),
     hoja('Consumos por lote', ['Fecha', 'Producción', 'Materia prima', 'Gramos', 'Marca del lote', 'Fecha compra'], S.producciones.filter((p) => !p.anulada).flatMap((p) => (p.consumos || []).flatMap((c) => (c.lotes?.length ? c.lotes : [{ compra: null, g: c.g }]).map((l) => { const co = S.compras.find((y) => y.id === l.compra); return [fFecha(p.fecha), prodTitulo(p), mpNombre(c.mp), l.g, co ? co.marca : 'sin lote', co ? fFecha(co.fecha) : '']; })))),
     hoja('Ajustes', ['Fecha', 'Qué', 'Envase', 'Calculado', 'Contado', 'Diferencia', 'Motivo', 'Nota'], S.ajustes.map((a) => [fFecha(a.fecha), a.tipo === 'mp' ? mpNombre(a.ref) : heladoPor(a.ref)?.nombre, a.envase || '', a.calculado, a.contado, a.delta, a.motivo, a.nota])),
@@ -1333,9 +1353,10 @@ function datosReporte(tipo, r, F = {}) {
   } else if (tipo === 'compras') {
     const cs = S.compras.filter((c) => !c.anulada && !c.exprimido && enRango(c.fecha, r) && (!F.mp || c.mp === F.mp) && (!F.clase || (F.clase === 'envases' ? esEnvaseMP(c.mp) : !esEnvaseMP(c.mp))));
     const pm = {}; cs.forEach((c) => { const m = mpPor(c.mp); const o = (pm[c.mp] = pm[c.mp] || { n: m?.nombre || c.mp, u: m?.unidad || '', cant: 0, imp: 0, k: 0, sinP: 0 }); o.cant += c.cantidad; o.imp += c.precio || 0; o.k++; if (!(c.precio > 0)) o.sinP++; });
-    T.resumen = [['Gasto total', fPesos(cs.reduce((a, c) => a + (c.precio || 0), 0))], ['Compras registradas', fNum(cs.length)], ['Insumos distintos', fNum(Object.keys(pm).length)]];
+    const rc = resumenComprobantes(cs);
+    T.resumen = [['Gasto total', fPesos(cs.reduce((a, c) => a + (c.precio || 0), 0))], ['Con factura', rc.tot ? `${fPesos(rc.factura)} · ${rc.pct} %` : '—'], ['Con remito (sin factura)', fPesos(rc.remito)], ...(rc.sin ? [['Sin dato de comprobante', fPesos(rc.sin)]] : []), ['Compras registradas', fNum(cs.length)], ['Insumos distintos', fNum(Object.keys(pm).length)]];
     T.tablas.push({ nombre: 'Compras por insumo', cab: ['Insumo', 'Cantidad', 'Unidad', 'Importe $', 'Precio promedio'], filas: Object.values(pm).sort((a, b) => b.imp - a.imp).map((o) => { const kg = o.u === 'g' || o.u === 'ml'; return [o.n + (o.sinP ? ' (' + o.sinP + ' sin precio)' : ''), kg ? o.cant / 1000 : o.cant, o.u === 'g' ? 'kg' : o.u === 'ml' ? 'l' : o.u, Math.round(o.imp), o.cant ? Math.round(kg ? (o.imp / o.cant) * 1000 : o.imp / o.cant) : '']; }) });
-    T.tablas.push({ nombre: 'Detalle de compras', cab: ['Fecha', 'Insumo', 'Marca', 'Cantidad', 'Importe $'], filas: cs.sort((a, b) => a.fecha.localeCompare(b.fecha)).map((c) => [fFecha(c.fecha), mpNombre(c.mp), c.marca || '', fCant(c.cantidad, mpPor(c.mp)?.unidad || ''), c.precio || 0]) });
+    T.tablas.push({ nombre: 'Detalle de compras', cab: ['Fecha', 'Insumo', 'Marca', 'Cantidad', 'Comprobante', 'Importe $'], filas: cs.sort((a, b) => a.fecha.localeCompare(b.fecha)).map((c) => [fFecha(c.fecha), mpNombre(c.mp), c.marca || '', fCant(c.cantidad, mpPor(c.mp)?.unidad || ''), compTxt(c), c.precio || 0]) });
   } else {
     const vistos = new Set();
     const ps = prodsValidas().filter((p) => p.tipo === 'helado' && enRango(p.fecha, r)).filter((p) => { if (!p.grupo) return true; if (vistos.has(p.grupo)) return false; vistos.add(p.grupo); return true; }).map((p) => ({ p, m: mermaDe(p), nom: [...new Set(grupoDe(p).map((x) => heladoPor(x.helado)?.nombre || ''))].join(' + ') })).filter((x) => x.m && (!F.sabor || grupoDe(x.p).some((y) => y.helado === F.sabor)));
@@ -1348,8 +1369,11 @@ function datosReporte(tipo, r, F = {}) {
   return T;
 }
 /* ===================== Hoja de resultados (solo lectura) ===================== */
-const GASTO_CAT = ['Luz', 'Gas', 'Agua', 'Alquiler', 'Sueldos', 'Impuestos y tasas', 'Mantenimiento', 'Limpieza', 'Transporte', 'Otros'];
-const gastosValidos = () => (S.gastos || []).filter((g) => !g.anulado);
+const GASTO_CAT = ['Luz', 'Gas', 'Agua', 'Alquiler', 'Sueldos', 'Impuestos y tasas', 'Limpieza', 'Transporte', 'Otros'];
+/* Gastos fijos (mensuales) y mantenimiento/arreglos (eventuales, tipo 'mant') comparten S.gastos. Ninguno entra al stock. */
+const gastosValidos = () => (S.gastos || []).filter((g) => !g.anulado && g.tipo !== 'mant');
+const mantValidos = () => (S.gastos || []).filter((g) => !g.anulado && g.tipo === 'mant');
+const MANT_EQUIPOS = ['Máquina de helado', 'Freezer', 'Heladera', 'Pasteurizadora', 'Otro equipo', 'Local / instalación'];
 /* Parte que absorbe el negocio (los gastos de la casa se cargan enteros con el % que corresponde a la heladería) */
 const gananciaObj = () => S.config?.gananciaObj ?? 20;
 const gastoNeg = (g) => (g.monto * (g.pct ?? 100)) / 100;
@@ -1378,6 +1402,37 @@ function costoKgSabor(hid, hasta) {
   if (t && !t.faltan.length && t.porKg > 0) return { porKg: t.porKg, real: false, n: 0 };
   return null;
 }
+V.mant = () => {
+  const gs = mantValidos().sort((a, b) => b.fecha.localeCompare(a.fecha) || b.creado.localeCompare(a.creado));
+  const anio = hoy().slice(0, 4); const delAnio = gs.filter((g) => g.fecha.slice(0, 4) === anio);
+  const eqs = [...new Set([...MANT_EQUIPOS, ...gs.map((g) => g.equipo).filter(Boolean)])];
+  return { titulo: 'Mantenimiento y arreglos', html: `
+    <p class="hint">Técnicos de freezers y heladeras, service de las máquinas, repuestos. No entra al stock. En la Hoja de resultados se resta aparte de los gastos fijos.</p>
+    <form id="f-mt" class="form">
+      <div class="two"><div><label for="mt-f">Fecha</label><input id="mt-f" type="date" value="${hoy()}" required></div>
+      <div><label for="mt-m">Importe ($)</label><input id="mt-m" inputmode="decimal" required autocomplete="off"></div></div>
+      <label for="mt-e">Equipo</label><input id="mt-e" list="mt-eqs" autocomplete="off" required placeholder="ej.: Freezer de potes"><datalist id="mt-eqs">${eqs.map((e) => `<option value="${esc(e)}">`).join('')}</datalist>
+      <label for="mt-q">Quién lo hizo (opcional)</label><input id="mt-q" list="mt-qs" autocomplete="off" placeholder="técnico o empresa"><datalist id="mt-qs">${[...new Set(gs.map((g) => g.proveedor).filter(Boolean))].map((e) => `<option value="${esc(e)}">`).join('')}</datalist>
+      <label for="mt-d">Qué se hizo (opcional)</label><input id="mt-d" autocomplete="off" placeholder="ej.: cambio de compresor">
+      <label>Comprobante <small class="mut">(remito = sin factura)</small></label>${compRadios('')}
+      <label for="mt-cn">Número de factura o remito (opcional)</label><input id="mt-cn" autocomplete="off">
+      <button class="btn primary wide" type="submit">Guardar arreglo</button>
+    </form>
+    ${delAnio.length ? (() => { const pe = {}; delAnio.forEach((g) => (pe[g.equipo || 'Sin equipo'] = (pe[g.equipo || 'Sin equipo'] || 0) + g.monto)); const rc = resumenComprobantes(delAnio.map((g) => ({ ...g, precio: g.monto }))); return `<h2 class="sec">${anio}: ${fPesos(delAnio.reduce((a, g) => a + g.monto, 0))} · ${rc.pct} % con factura</h2><div class="list">${Object.entries(pe).sort((a, b) => b[1] - a[1]).map(([e, m]) => `<div class="li static"><span>${esc(e)}</span><span class="qty">${fPesos(m)}</span></div>`).join('')}</div>`; })() : ''}
+    <h2 class="sec">Registro</h2>
+    ${gs.length ? `<div class="list">${gs.map((g) => `<div class="li static"><span>${esc(g.equipo || 'Sin equipo')}<small class="mut"> · ${fFecha(g.fecha)}${g.proveedor ? ' · ' + esc(g.proveedor) : ''}${g.concepto ? ' · ' + esc(g.concepto) : ''} · ${esc(compTxt(g))}</small></span><span class="qty">${fPesos(g.monto)} <button type="button" class="linkbtn mt-del" data-id="${g.id}" aria-label="Anular arreglo">Anular</button></span></div>`).join('')}</div>` : '<p class="hint">Todavía no cargaste arreglos.</p>'}`,
+    after() {
+      $('#f-mt').onsubmit = (e) => { e.preventDefault();
+        const monto = numIn($('#mt-m').value); if (!(monto > 0)) { toast('Anotá el importe', 'err'); return; }
+        const equipo = $('#mt-e').value.trim(); if (!equipo) { toast('Anotá qué equipo se arregló', 'err'); return; }
+        const comp = document.querySelector('input[name="c-comp"]:checked')?.value; if (!comp) { toast('Elegí si es factura o remito', 'err'); return; }
+        S.gastos = S.gastos || [];
+        S.gastos.push({ id: uid('mt'), tipo: 'mant', fecha: $('#mt-f').value || hoy(), categoria: 'Mantenimiento y arreglos', equipo, proveedor: $('#mt-q').value.trim(), concepto: $('#mt-d').value.trim(), monto, pct: 100, comp, compNro: $('#mt-cn').value.trim(), creado: new Date().toISOString() });
+        guardar(); toast('Arreglo guardado', 'ok'); render(); };
+      document.querySelectorAll('.mt-del').forEach((b) => (b.onclick = () => confirmar('Anular arreglo', 'Deja de contar en los resultados. Queda en el registro como anulado.', 'Anular', () => { const g = S.gastos.find((x) => x.id === b.dataset.id); if (g) g.anulado = true; guardar(); render(); }, true)));
+    } };
+};
+
 function datosResultados(r, F = {}) {
   const T = { titulo: '', resumen: [], tablas: [], avisos: [] };
   const vs = ventasValidas().filter((v) => enRango(fechaVenta(v), r) && (!F.sabor || v.helado === F.sabor) && (!F.envase || v.envase === F.envase) && (!F.canal || (F.canal === 'local' ? v.tipo === 'local' : v.tipo !== 'local')));
@@ -1418,15 +1473,18 @@ function datosResultados(r, F = {}) {
   const totIns = Object.values(ins).reduce((a, o) => a + o.pesos, 0);
   const gs = F.sabor || F.envase || F.canal ? [] : gastosValidos().filter((g) => enRango(g.fecha, r));
   const totG = gs.reduce((a, g) => a + gastoNeg(g), 0);
+  const ms = F.sabor || F.envase || F.canal ? [] : mantValidos().filter((g) => enRango(g.fecha, r));
+  const totM = ms.reduce((a, g) => a + g.monto, 0);
   const compras = S.compras.filter((c) => !c.anulada && !c.exprimido && enRango(c.fecha, r)).reduce((a, c) => a + (c.precio || 0), 0);
   T.resumen = [['Ventas', fPesos(ing)], ['Costo de lo vendido', fPesos(costo)], ['Margen bruto', `${fPesos(margen)}${ingC ? ' (' + fPct(margen / ingC) + ')' : ''}`]];
   if (ingSin) T.resumen.push(['Ventas todavía sin costo', fPesos(ingSin)]);
-  if (!F.sabor && !F.envase && !F.canal) { T.resumen.push(['Gastos fijos', fPesos(totG)]); T.resumen.push(['Resultado', fPesos(margen - totG)]); }
+  if (!F.sabor && !F.envase && !F.canal) { T.resumen.push(['Gastos fijos', fPesos(totG)]); T.resumen.push(['Mantenimiento y arreglos', fPesos(totM)]); T.resumen.push(['Resultado', fPesos(margen - totG - totM)]); }
   T.resumen.push(['Merma (base tirada)', mermaG ? `${fG(mermaG)} · ${fPesos(mermaPesos)}` : '—'], ['Compras del período (informativo)', fPesos(compras)]);
   T.tablas.push({ nombre: 'Dónde ganás por sabor', cab: ['Sabor', 'Envases', 'Ventas $', 'Costo $', 'Margen $', 'Margen %', 'Costo $/kg'], filas: Object.entries(porSabor).sort((a, b) => (b[1].ingC - b[1].costo) - (a[1].ingC - a[1].costo)).map(([n, o]) => [n + (o.sin && !o.ingC ? ' (sin costo)' : o.teor ? ' (teórico)' : ''), o.u, Math.round(o.ing), o.ingC ? Math.round(o.costo) : '', o.ingC ? Math.round(o.ingC - o.costo) : '', o.ingC ? Math.round(((o.ingC - o.costo) / o.ingC) * 100) : '', o.porKg ? Math.round(o.porKg) : '']) });
   T.tablas.push({ nombre: 'Por envase y canal', cab: ['Envase', 'Canal', 'Unidades', 'Precio prom. $', 'Costo prom. $', 'Margen por unidad $', 'Margen %'], filas: Object.entries(porEnv).sort((a, b) => b[1].ing - a[1].ing).map(([k, o]) => { const [env, can] = k.split('|'); return [ENVASES.find((e) => e.id === env)?.nombre || env, can, o.u, Math.round(o.ing / o.u), o.uC ? Math.round(o.costo / o.uC) : '', o.uC ? Math.round((o.ingC - o.costo) / o.uC) : '', o.ingC ? Math.round(((o.ingC - o.costo) / o.ingC) * 100) : '']; }) });
   T.tablas.push({ nombre: 'En qué se va la plata', cab: ['Insumo usado en producción', 'Cantidad', '$', '% del total'], filas: Object.entries(ins).filter(([, o]) => o.pesos > 0 || o.sin).sort((a, b) => b[1].pesos - a[1].pesos).map(([n, o]) => [n + (o.sin ? ' (sin precio en parte)' : ''), fCant(o.cant, o.u), Math.round(o.pesos), totIns ? Math.round((o.pesos / totIns) * 100) : '']) });
   if (gs.length) { const pc = {}; gs.forEach((g) => (pc[g.categoria] = (pc[g.categoria] || 0) + gastoNeg(g))); T.tablas.push({ nombre: 'Gastos fijos', cab: ['Categoría', '$ (parte del negocio)', '% de las ventas'], filas: Object.entries(pc).sort((a, b) => b[1] - a[1]).map(([c, m]) => [c, Math.round(m), ing ? Math.round((m / ing) * 100) : '']) }); }
+  if (ms.length) { const pe = {}; ms.forEach((g) => { const o = (pe[g.equipo || 'Sin equipo'] = pe[g.equipo || 'Sin equipo'] || { n: 0, m: 0 }); o.n++; o.m += g.monto; }); T.tablas.push({ nombre: 'Mantenimiento y arreglos por equipo', cab: ['Equipo', 'Arreglos', '$', '% de las ventas'], filas: Object.entries(pe).sort((a, b) => b[1].m - a[1].m).map(([e, o]) => [e, o.n, Math.round(o.m), ing ? Math.round((o.m / ing) * 100) : '']) }); }
   if (sinCosto.size) T.avisos.push(`Sin costo todavía (faltan precios de compra o producciones con base vinculada): ${[...sinCosto].join(', ')}. Esas ventas no entran en el margen.`);
   if (teor.size) T.avisos.push(`Costo teórico (fórmula con el último precio, todavía sin producción real con precios completos): ${[...teor].join(', ')}.`);
   if (sinEnv.size) T.avisos.push(`Sin precio de envase: ${[...sinEnv].join(', ')}. El costo no incluye ese envase.`);
@@ -1445,7 +1503,7 @@ function datosResultados(r, F = {}) {
     T.ideal = { g: gananciaObj(), propuesta: !S.config?.gananciaObj, gKg, kgV, filas: [...ENVASES.map((e) => fila(e, cKgP, '')), ...(maxKg && cKgP && maxKg.porKg > cKgP * 1.05 ? [fila(ENVASES[0], maxKg.porKg, ' · ' + maxKg.nom + ' (el más caro)')] : [])] };
     T.tablas.push({ nombre: 'Precio ideal', cab: ['Envase', 'Costo MP + envase $', 'Gastos fijos por unidad $', `Precio ideal (${gananciaObj()} % de ganancia) $`, 'Precio actual $', 'Ganancia actual %'], filas: T.ideal.filas });
   }
-  T.nota = 'Costo = materias primas + envase, con el precio real de cada compra (lo del stock inicial va al último precio). Incluye la merma de base. No incluye mano de obra ni energía salvo que las cargues como gasto fijo.';
+  T.nota = 'Costo = materias primas + envase, con el precio real de cada compra (lo del stock inicial va al último precio). Incluye la merma de base. No incluye mano de obra ni energía salvo que las cargues como gasto fijo. El precio ideal reparte solo los gastos fijos; los arreglos se restan en el resultado.';
   return T;
 }
 
@@ -1455,7 +1513,7 @@ V.gastos = (st) => {
   const gs = gastosValidos().sort((a, b) => b.fecha.localeCompare(a.fecha) || b.creado.localeCompare(a.creado));
   const meses = {}; gs.forEach((g) => { const k = g.fecha.slice(0, 7); (meses[k] = meses[k] || []).push(g); });
   return { titulo: 'Gastos fijos', html: `
-    <p class="hint">Luz, gas, alquiler, sueldos y todo lo que no es materia prima ni envase. Si el gasto es de la casa, cargá la factura entera y el porcentaje que le toca a la heladería: en la Hoja de resultados se resta solo esa parte.</p>
+    <p class="hint">Luz, gas, alquiler, sueldos y todo lo que se paga todos los meses. Los arreglos de freezers, heladeras o máquinas van en <button type="button" class="linkbtn" data-go="mant">Mantenimiento y arreglos</button>. Si el gasto es de la casa, cargá la factura entera y el porcentaje que le toca a la heladería: en la Hoja de resultados se resta solo esa parte.</p>
     <form id="f-ga" class="form">
       <div class="two"><div><label for="ga-f">Fecha</label><input id="ga-f" type="date" value="${hoy()}" required></div>
       <div><label for="ga-c">Tipo</label><select id="ga-c">${GASTO_CAT.map((c) => `<option ${c === st.cat ? 'selected' : ''}>${c}</option>`).join('')}</select></div></div>
