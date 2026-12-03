@@ -144,7 +144,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.0 (etapa 2)';
+const APP_VERSION = '2.0 (etapa 2) · v34';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -323,7 +323,7 @@ V.inicio = () => {
       <button class="li" data-go="costos"><span>Costos y márgenes</span><span class="mut">por sabor y envase</span></button>
       <button class="li" data-go="precios"><span>Precios de venta</span><span class="mut">${(() => { const p = precioVigente('pote', hoy()); return p ? 'Pote ' + fPesos(p.precio) : 'sin cargar'; })()}</span></button>
       <button class="li" data-go="hist-ventas"><span>Historial de ventas 2021-2026</span><span class="mut">${HIST ? fNum(HIST.filas.length) + ' registros' : 'sin importar'}</span></button>
-      <button class="li" data-go="stock-1dic"><span>Stock inicial</span><span class="mut ${(() => { const l = lotesIni(); return l.some((c) => !(c.precio > 0)) ? 'warn-t' : ''; })()}">${(() => { const l = lotesIni(); const sp = l.filter((c) => !(c.precio > 0)).length; return l.length ? l.length + ' insumos' + (sp ? ', ' + sp + ' sin precio' : '') : 'cargar lo que había al 1/12'; })()}</span></button>
+      <button class="li" data-go="stock-1dic"><span>Stock inicial</span><span class="mut ${(() => { const l = lotesIni(); return l.some((c) => c.cantidad > 0 && !(c.precio > 0)) ? 'warn-t' : ''; })()}">${(() => { const l = lotesIni(); const sp = l.filter((c) => c.cantidad > 0 && !(c.precio > 0)).length; return l.length ? l.length + ' insumos' + (sp ? ', ' + sp + ' sin precio' : '') : 'cargar lo que había al 1/12'; })()}</span></button>
       <button class="li" data-go="reportes" data-tipo="resultados"><span>Hoja de resultados</span><span class="mut">dónde ganás y dónde ajustar</span></button>
       <button class="li" data-go="reportes"><span>Reportes</span><span class="mut">producción, ventas, compras y mermas</span></button>
       <button class="li" data-go="gastos"><span>Gastos fijos</span><span class="mut">luz, gas, alquiler, sueldos</span></button>
@@ -1300,22 +1300,22 @@ V['stock-1dic'] = (st) => {
   const tab = st.tab || 'mp', solo = st.solo || '';
   const lotes = lotesIni(); const loteDe = (id) => lotes.find((c) => c.mp === id);
   const fecha = lotes[0]?.fecha || FECHA_INI;
-  const nCant = lotes.length, nSinP = lotes.filter((c) => !(c.precio > 0)).length;
+  const nCant = lotes.length, nSinP = lotes.filter((c) => c.cantidad > 0 && !(c.precio > 0)).length;
   const seg = `<div class="seg" role="tablist"><button role="tab" aria-selected="${tab === 'mp'}" data-tab-set="mp">Materias primas</button><button role="tab" aria-selected="${tab === 'env'}" data-tab-set="env">Envases</button><button role="tab" aria-selected="${tab === 'ref'}" data-tab-set="ref">Precios sin stock</button></div>`;
   let body;
   if (tab === 'ref') {
     const ms = S.mps.filter((m) => m.controlStock !== false && !PREPARADOS.includes(m.id) && !(loteDe(m.id)?.cantidad > 0)).sort((a, b) => a.nombre.localeCompare(b.nombre));
     body = `<p class="hint">Para lo que hoy no tenés en stock (por ejemplo, fruta fresca): el último precio que pagaste, <b>por kilo, litro o unidad</b>. Se usa para costear las bases hasta que cargues una compra nueva.</p>
       <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Insumo</th><th class="n">$ por</th></tr></thead><tbody>
-      ${ms.map((m) => { const r = m.precioRef?.porKg; const p = ultimoPrecio(m.id); return `<tr><td>${esc(m.nombre)}<br><small class="mut">${p && !p.ref ? 'última compra ' + fFecha(p.fecha) + ': ' + fPesos(m.unidad === 'unidad' ? p.porKg / 1000 : p.porKg) : r ? 'referencia del ' + fFecha(m.precioRef.fecha) : 'sin precio'}</small></td><td class="n"><input class="cnt si-r" data-mp="${m.id}" inputmode="decimal" value="${r ? (m.unidad === 'unidad' ? r / 1000 : r) : ''}" aria-label="${esc(m.nombre)} precio por ${uRef(m)}"><br><small class="mut">${uRef(m)}</small></td></tr>`; }).join('')}
+      ${ms.map((m) => { const r = m.precioRef?.porKg; const rC = m.precioRef && m.precioRef.porKg != null; const p = ultimoPrecio(m.id); return `<tr><td>${esc(m.nombre)}<br><small class="mut">${p && !p.ref ? 'última compra ' + fFecha(p.fecha) + ': ' + fPesos(m.unidad === 'unidad' ? p.porKg / 1000 : p.porKg) : r ? 'referencia del ' + fFecha(m.precioRef.fecha) : 'sin precio'}</small></td><td class="n"><input class="cnt si-r" data-mp="${m.id}" inputmode="decimal" value="${rC ? (m.unidad === 'unidad' ? r / 1000 : r) : ''}" aria-label="${esc(m.nombre)} precio por ${uRef(m)}"><br><small class="mut">${uRef(m)}</small></td></tr>`; }).join('')}
       </tbody></table></div>`;
   } else {
     let ms = S.mps.filter((m) => m.controlStock !== false && (tab === 'env' ? esEnvMP(m.id) : !esEnvMP(m.id) && !PREPARADOS.includes(m.id))).sort((a, b) => a.nombre.localeCompare(b.nombre));
-    if (solo === 'sinp') ms = ms.filter((m) => { const l = loteDe(m.id); return l && !(l.precio > 0); });
+    if (solo === 'sinp') ms = ms.filter((m) => { const l = loteDe(m.id); return l && l.cantidad > 0 && !(l.precio > 0); });
     body = `<div class="chips" role="group" aria-label="Mostrar"><button type="button" class="chip" aria-pressed="${!solo}" data-solo="">Todas</button><button type="button" class="chip" aria-pressed="${solo === 'sinp'}" data-solo="sinp">Cargadas sin precio (${nSinP})</button></div>
       <p class="hint">Cantidad que tenías al empezar el día, antes de las compras y producciones de ese día. El precio es lo que pagaste por esa cantidad (total); si no lo sabés, dejalo vacío y completalo después.</p>
       ${ms.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Insumo</th><th class="n">Cantidad</th><th class="n">Precio total $</th></tr></thead><tbody>
-      ${ms.map((m) => { const l = loteDe(m.id); return `<tr><td>${esc(m.nombre)}<br><small class="mut">${uIn(m)}${l && !(l.precio > 0) ? ' · <span class="warn-t">sin precio</span>' : ''}</small></td><td class="n"><input class="cnt si-c" data-mp="${m.id}" inputmode="decimal" value="${l ? fNum(deBase(m, l.cantidad), deBase(m, l.cantidad) % 1 ? 3 : 0).replace(/(,\d*?)0+$/, '$1').replace(/,$/, '') : ''}" aria-label="${esc(m.nombre)} cantidad en ${uIn(m)}"></td><td class="n"><input class="cnt si-p" data-mp="${m.id}" inputmode="decimal" value="${l?.precio > 0 ? l.precio : ''}" aria-label="${esc(m.nombre)} precio total"></td></tr>`; }).join('')}
+      ${ms.map((m) => { const l = loteDe(m.id); return `<tr><td>${esc(m.nombre)}<br><small class="mut">${uIn(m)}${l && l.cantidad > 0 && !(l.precio > 0) ? ' · <span class="warn-t">sin precio</span>' : ''}</small></td><td class="n"><input class="cnt si-c" data-mp="${m.id}" inputmode="decimal" value="${l ? fNum(deBase(m, l.cantidad), deBase(m, l.cantidad) % 1 ? 3 : 0).replace(/(,\d*?)0+$/, '$1').replace(/,$/, '') : ''}" aria-label="${esc(m.nombre)} cantidad en ${uIn(m)}"></td><td class="n"><input class="cnt si-p" data-mp="${m.id}" inputmode="decimal" value="${l?.precio > 0 || (l && l.precioCargado) ? l.precio || 0 : ''}" aria-label="${esc(m.nombre)} precio total"></td></tr>`; }).join('')}
       </tbody></table></div>` : '<p class="hint">No hay nada para mostrar con este filtro.</p>'}`;
   }
   return { titulo: 'Stock inicial', html: `${seg}
@@ -1342,15 +1342,15 @@ V['stock-1dic'] = (st) => {
           if (l) {
             if (cant < 0) continue;
             if (cant < (usado[l.id] || 0)) avisos.push(`${m.nombre}: ya se usó más de lo que cargaste; revisá`);
-            if (l.cantidad !== cant || (l.precio || 0) !== precio) { l.cantidad = cant; l.precio = precio; l.editado = new Date().toISOString(); n++; }
+            const pc = tp !== ''; if (l.cantidad !== cant || (l.precio || 0) !== precio || !!l.precioCargado !== pc) { l.cantidad = cant; l.precio = precio; l.precioCargado = pc; l.editado = new Date().toISOString(); n++; }
           } else if (cant >= 0 && tc !== '') {
-            S.compras.push({ id: uid('co'), mp: m.id, marca: '', cantidad: cant, precio, fecha: f, nota: 'Stock inicial', inicial: true, creado: new Date(f + 'T00:00:00').toISOString() }); n++;
+            S.compras.push({ id: uid('co'), mp: m.id, marca: '', cantidad: cant, precio, precioCargado: tp !== '', fecha: f, nota: 'Stock inicial', inicial: true, creado: new Date(f + 'T00:00:00').toISOString() }); n++;
             S.ajustes.forEach((a) => { if (a.tipo === 'mp' && a.ref === m.id && a.motivo === 'Stock inicial' && !a.anulada && !a.cierre) { a.anulada = true; a.nota = (a.nota ? a.nota + ' · ' : '') + 'reemplazado por la carga de stock inicial'; } });
           }
         }
         for (const i of document.querySelectorAll('.si-r')) {
-          const m = mpPor(i.dataset.mp); const v = i.value.trim() === '' ? 0 : numIn(i.value); const pk = m.unidad === 'unidad' ? v * 1000 : v;
-          if (!(pk > 0)) { if (m.precioRef) { m.precioRef = null; n++; } continue; }
+          const m = mpPor(i.dataset.mp); const vacio = i.value.trim() === ''; const v = vacio ? 0 : numIn(i.value); const pk = m.unidad === 'unidad' ? v * 1000 : v;
+          if (vacio) { if (m.precioRef) { m.precioRef = null; n++; } continue; }
           if (!m.precioRef || Math.abs(m.precioRef.porKg - pk) > 1e-6) { m.precioRef = { porKg: pk, fecha: hoy() }; n++; }
         }
         // Lo que ya se produjo sin lote (porque faltaba este stock) pasa a usar el lote inicial, así su costo sale de acá
