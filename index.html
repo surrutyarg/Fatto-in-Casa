@@ -144,7 +144,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v36';
+const APP_VERSION = '2.1 (etapa 3) · v37';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -192,6 +192,7 @@ function guardar() {
     try { const db = await idb(); await new Promise((res, rej) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(copia, KEY); t.oncomplete = res; t.onerror = () => rej(t.error); }); } catch (e) {}
     try { localStorage.setItem(DBNAME, JSON.stringify(copia)); } catch (e) {}
   })();
+  if (typeof programarDrive === 'function') programarDrive();
 }
 function estadoInicial(seed = SEED) {
   return {
@@ -314,6 +315,7 @@ V.inicio = () => {
       <button class="tile" data-go="compras"><span class="tile-k">Compras</span><span class="tile-s">Registrar lo que entra, con marca</span></button>
       <button class="tile" data-go="vender"><span class="tile-k">Vender</span><span class="tile-s">${cierrePendiente() ? '<b class="warn-t">Falta el cierre del lunes</b>' : 'Gastronomía y cierre del lunes'}</span></button>
     </div>
+    ${S.config.drive?.conectado && !driveOk() ? `<button class="aviso" id="in-drive"><b>Drive sin conectar en esta sesión.</b> Tocá para conectar y que se guarde solo.</button>` : ''}
     ${basesPend ? `<button class="aviso" data-go="producir" data-tab="helado"><b>${basesPend} ${basesPend === 1 ? 'base hecha espera' : 'bases hechas esperan'}</b> convertirse en helado.</button>` : ''}
     <h2 class="sec">Recetas y datos</h2>
     <div class="list">
@@ -334,7 +336,8 @@ V.inicio = () => {
       <button class="li" data-go="historial"><span>Historial de producciones</span><span class="mut">${prodsValidas().length}</span></button>
       <button class="li" data-go="respaldo"><span>Respaldo</span><span class="mut ${dias === null || dias > 7 ? 'warn-t' : ''}">${ult ? 'Último: ' + fFecha(ult) : 'Sin respaldo todavía'}</span></button>
     </div>
-    <p class="foot">Versión ${APP_VERSION}. Los datos se guardan en este dispositivo.</p>` };
+    <p class="foot">Versión ${APP_VERSION}. Los datos se guardan en este dispositivo${S.config.drive?.ultimaSubida ? ' y en tu Drive' : ''}.</p>`,
+    after() { const d = $('#in-drive'); if (d) d.onclick = () => sincronizarDrive(); } };
 };
 
 /* ----- Stock ----- */
@@ -1647,12 +1650,87 @@ function xmlExcel() {
   ];
   return `<?xml version="1.0" encoding="UTF-8"?><?mso-application progid="Excel.Sheet"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Styles><Style ss:ID="h"><Font ss:Bold="1"/></Style></Styles>${sheets.join('')}</Workbook>`;
 }
+/* ===================== Respaldo automático en Google Drive =====================
+   Permiso drive.file: la app solo ve los archivos que ella misma crea. Un solo archivo, que se reemplaza en cada copia. */
+const DRIVE_CLIENT = '94824513109-ir9d35c3csc7vb2uhgtpilbo6k7aamok.apps.googleusercontent.com';
+const DRIVE_FILE = 'fatto-in-casa-respaldo.json';
+const DRV = { token: null, exp: 0, fileId: null, timer: null, subiendo: false, error: '' };
+try { const t = JSON.parse(sessionStorage.getItem('fatto-drv') || 'null'); if (t && t.exp > Date.now()) { DRV.token = t.token; DRV.exp = t.exp; } } catch (e) {}
+const driveOk = () => !!DRV.token && DRV.exp > Date.now();
+const ultMov = (x) => ['compras', 'producciones', 'ventas', 'ajustes', 'cierres', 'gastos'].flatMap((k) => (x?.[k] || []).map((o) => o.editado || o.creado || '')).sort().pop() || '';
+function cargarGIS() {
+  return new Promise((ok, mal) => { if (window.google?.accounts?.oauth2) return ok(); const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true; s.onload = () => ok(); s.onerror = () => mal(new Error('No se pudo cargar Google (¿sin conexión?)')); document.head.appendChild(s); });
+}
+async function conectarDrive() {
+  await cargarGIS();
+  await new Promise((ok, mal) => {
+    const tc = google.accounts.oauth2.initTokenClient({ client_id: DRIVE_CLIENT, scope: 'https://www.googleapis.com/auth/drive.file',
+      callback: (r) => { if (r.error) { mal(new Error(r.error)); return; } DRV.token = r.access_token; DRV.exp = Date.now() + ((+r.expires_in || 3600) - 60) * 1000; try { sessionStorage.setItem('fatto-drv', JSON.stringify({ token: DRV.token, exp: DRV.exp })); } catch (e) {} ok(); },
+      error_callback: (e) => mal(new Error(e?.type === 'popup_closed' ? 'Cerraste la ventana de Google' : 'Google no dio el permiso')) });
+    tc.requestAccessToken({ prompt: S.config.drive?.conectado ? '' : 'consent' });
+  });
+  S.config.drive = { ...(S.config.drive || {}), conectado: true }; DRV.subiendo = true; guardar(); DRV.subiendo = false;
+}
+async function dFetch(url, opt = {}) {
+  const r = await fetch(url, { ...opt, headers: { ...(opt.headers || {}), Authorization: 'Bearer ' + DRV.token } });
+  if (r.status === 401) { DRV.token = null; try { sessionStorage.removeItem('fatto-drv'); } catch (e) {} throw new Error('El permiso de Drive venció: tocá "Conectar Drive" de nuevo'); }
+  if (!r.ok) throw new Error('Drive respondió ' + r.status);
+  return r;
+}
+async function archivoDrive() {
+  if (DRV.fileId) return { id: DRV.fileId };
+  const q = encodeURIComponent(`name='${DRIVE_FILE}' and trashed=false`);
+  const r = await (await dFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=modifiedTime%20desc&fields=files(id,modifiedTime)`)).json();
+  const f = r.files?.[0] || null; if (f) DRV.fileId = f.id; return f;
+}
+async function subirDrive() {
+  const f = await archivoDrive(); const b = 'fatto' + Date.now();
+  const meta = f ? {} : { name: DRIVE_FILE, mimeType: 'application/json', description: 'Respaldo automático de la app Fatto in Casa' };
+  const cuerpo = `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${b}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify({ ...sinBloqueo(S), historial: HIST || undefined })}\r\n--${b}--`;
+  const r = await (await dFetch(`https://www.googleapis.com/upload/drive/v3/files${f ? '/' + f.id : ''}?uploadType=multipart&fields=id,modifiedTime`, { method: f ? 'PATCH' : 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + b }, body: cuerpo })).json();
+  DRV.fileId = r.id; const ahora = new Date().toISOString();
+  S.config.ultimoRespaldo = ahora; S.config.drive = { ...(S.config.drive || {}), conectado: true, ultimaSubida: ahora, ultMovSubido: ultMov(S) };
+  DRV.subiendo = true; guardar(); DRV.subiendo = false; DRV.error = '';
+}
+async function bajarDrive() { const f = await archivoDrive(); if (!f) return null; return (await dFetch(`https://www.googleapis.com/drive/v3/files/${f.id}?alt=media`)).json(); }
+/* Después de cada cambio, si hay permiso vigente, sube la copia (espera 15 s para juntar varios cambios). */
+function programarDrive() {
+  if (DRV.subiendo || !driveOk()) return;
+  clearTimeout(DRV.timer);
+  DRV.timer = setTimeout(async () => { try { await subirDrive(); } catch (e) { DRV.error = e.message; } }, 15000);
+}
+function aplicarRespaldo(d) {
+  if (d.historial) { HIST = d.historial; guardarHist(); delete d.historial; }
+  const blq = S.config?.bloqueo, drv = S.config?.drive;
+  S = d; S.config = S.config || {}; delete S.config.bloqueo; if (blq) S.config.bloqueo = blq; S.config.drive = { ...(drv || {}), ...(S.config.drive || {}), conectado: true };
+  S.migraciones = S.migraciones || []; migrar3(); DRV.subiendo = true; guardar(); DRV.subiendo = false;
+}
+/* Conectar y sincronizar: si en Drive hay movimientos más nuevos (de otro equipo), ofrece traerlos; si no, sube la copia de este equipo. */
+async function sincronizarDrive() {
+  try {
+    await conectarDrive(); toast('Conectado con Drive. Revisando…');
+    const d = await bajarDrive();
+    const mD = ultMov(d), mA = ultMov(S);
+    if (d && Array.isArray(d.bases) && mD > mA) {
+      const fh = (iso) => (iso ? fFecha(iso) + ' ' + new Date(iso).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) : 'ninguno');
+      confirmar('Hay datos más nuevos en Drive', `La copia de Drive tiene movimientos hasta el <b>${fh(mD)}</b> (de otro equipo); en este equipo el último es del ${fh(mA)}.<br>¿Traigo la copia de Drive? Reemplaza lo de este equipo.`, 'Traer de Drive', () => { aplicarRespaldo(d); toast('Datos traídos de Drive', 'ok'); pila = [{ v: 'inicio' }]; render(); });
+      return;
+    }
+    await subirDrive(); toast('Copia guardada en Drive', 'ok'); render();
+  } catch (e) { DRV.error = e.message; toast(e.message, 'err'); render(); }
+}
+
 V.respaldo = () => {
   const ult = S.config.ultimoRespaldo;
   return { titulo: 'Respaldo', html: `
     <div class="card"><p class="big-name">${ult ? 'Último respaldo: ' + fFecha(ult) + ' ' + new Date(ult).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) : 'Todavía no hiciste un respaldo'}</p>
     <p class="mut">Hoy los datos viven en este dispositivo. Hasta que esté el respaldo automático a Google Drive, bajá una copia al menos una vez por semana y guardala en Drive o en la PC.</p></div>
-    <button class="btn primary wide" id="r-drive">Guardar copia en Drive</button>
+    <h2 class="sec">Drive automático</h2>
+    <div class="card">${driveOk() ? `<p><b>Conectado.</b> Cada cambio se guarda solo en tu Drive (archivo <i>${DRIVE_FILE}</i>).${S.config.drive?.ultimaSubida ? ' Última copia: ' + fFecha(S.config.drive.ultimaSubida) + ' ' + new Date(S.config.drive.ultimaSubida).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) : ''}</p>` : `<p>${S.config.drive?.conectado ? 'Para esta sesión falta el permiso: tocá <b>Conectar Drive</b> (es un toque).' : 'Conectá tu cuenta de Google una vez y la app guarda sola una copia en tu Drive después de cada cambio.'}</p>`}
+    ${DRV.error ? `<p class="warn-t">${esc(DRV.error)}</p>` : ''}
+    <button class="btn ${driveOk() ? 'ghost' : 'primary'} wide" id="r-dcon">${driveOk() ? 'Sincronizar ahora' : 'Conectar Drive'}</button></div>
+    <h2 class="sec">Copia manual</h2>
+    <button class="btn ghost wide" id="r-drive">Guardar copia en Drive (menú compartir)</button>
     <p class="hint">Abre el menú de compartir: elegí <b>Drive</b> y guardala en una carpeta (por ejemplo "Fatto respaldos"). En la PC la recuperás desde Drive con "Recuperar o pasar a otro equipo".</p>
     <button class="btn ghost wide" id="r-json">Bajar copia completa (.json)</button>
     <button class="btn ghost wide" id="r-xls">Bajar planilla Excel</button>
@@ -1671,6 +1749,7 @@ V.respaldo = () => {
       const marcar = () => { S.config.ultimoRespaldo = new Date().toISOString(); guardar(); };
       const nombre = (ext) => `fatto-in-casa_${hoy()}.${ext}`;
       $('#r-json').onclick = () => { descargar(nombre('json'), JSON.stringify({ ...sinBloqueo(S), historial: HIST || undefined }), 'application/json'); marcar(); toast('Copia bajada. Guardala en Drive o en la PC.', 'ok'); setTimeout(render, 400); };
+      $('#r-dcon').onclick = () => sincronizarDrive();
       $('#r-drive').onclick = async () => {
         const f = new File([JSON.stringify({ ...sinBloqueo(S), historial: HIST || undefined })], nombre('json'), { type: 'application/json' });
         try { if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: 'Respaldo Fatto in Casa' }); marcar(); toast('Copia enviada. Revisá que haya quedado en Drive.', 'ok'); setTimeout(render, 400); return; } } catch (e) { if (e.name === 'AbortError') return; }
