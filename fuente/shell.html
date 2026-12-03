@@ -102,6 +102,9 @@ legend{font-size:.86rem;font-weight:650;padding:0 6px}
 .seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:var(--accent-2);border-radius:10px;padding:4px;gap:4px}
 .seg button{background:none;border:0;border-radius:8px;padding:10px;font-weight:600;cursor:pointer;color:var(--mut)}
 .seg button[aria-selected="true"]{background:var(--surface);color:var(--fg);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.seg-o{display:flex;align-items:center;justify-content:center;gap:6px;border-radius:8px;padding:10px;font-weight:600;cursor:pointer;color:var(--mut);margin:0}
+.seg-o:has(input:checked){background:var(--surface);color:var(--fg);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.seg-o input{width:18px;height:18px;min-height:0;margin:0;padding:0;flex:none;accent-color:var(--accent);box-shadow:none;border:0}
 .chips{display:flex;gap:8px;flex-wrap:wrap}
 .chip{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:9px 18px;font-weight:650;cursor:pointer;min-height:44px}
 .chip[aria-pressed="true"]{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
