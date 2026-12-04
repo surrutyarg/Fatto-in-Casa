@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v46';
+const APP_VERSION = '2.1 (etapa 3) · v47';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -48,6 +48,17 @@ async function leerHist() {
 }
 async function guardarHist() {
   try { const db = await idb(); await new Promise((res, rej) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(HIST, 'historial'); t.oncomplete = res; t.onerror = () => rej(t.error); }); } catch (e) { toast('No se pudo guardar el historial en este dispositivo', 'err'); }
+}
+/* Fotos de comprobantes: aparte del estado (no inflan el respaldo .json); se suben a Drive en una carpeta propia. */
+async function fotoPut(id, blob) { const db = await idb(); await new Promise((res, rej) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(blob, 'foto:' + id); t.oncomplete = res; t.onerror = () => rej(t.error); }); }
+async function fotoGet(id) { try { const db = await idb(); return await new Promise((res) => { const t = db.transaction('kv').objectStore('kv').get('foto:' + id); t.onsuccess = () => res(t.result || null); t.onerror = () => res(null); }); } catch (e) { return null; } }
+async function comprimirFoto(file) {
+  if (!file.type.startsWith('image/')) return file;
+  const img = await new Promise((ok, mal) => { const i = new Image(); i.onload = () => ok(i); i.onerror = mal; i.src = URL.createObjectURL(file); });
+  const max = 1600, k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+  const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(img.src);
+  return await new Promise((ok) => c.toBlob((b) => ok(b || file), 'image/jpeg', 0.72));
 }
 function guardar() {
   S.actualizado = new Date().toISOString();
@@ -313,6 +324,8 @@ V['compra-nueva'] = (st) => {
       <p class="hint" id="c-eq"></p><p class="hint" id="c-pk"></p>
       <label for="c-f">Fecha</label><input id="c-f" type="date" value="${hoy()}" required>
       <label for="c-n">Nota (opcional)</label><input id="c-n" autocomplete="off" placeholder="proveedor, lote del envase, vencimiento…">
+      <label for="c-foto">Foto del recibo o factura (opcional)</label><input id="c-foto" type="file" accept="image/*,application/pdf">
+      <p class="hint" id="c-foto-h">${ed?.comprobante ? 'Ya tiene comprobante. Si elegís otro, reemplaza al actual (el anterior queda guardado).' : 'Sacale una foto o elegila de la galería. Se achica para que no ocupe tanto.'}</p>
       <button class="btn primary wide" type="submit">${ed ? 'Guardar cambios' : 'Guardar compra'}</button>
     </form>`,
     after() {
@@ -334,7 +347,10 @@ V['compra-nueva'] = (st) => {
       };
       ['change', 'input'].forEach((ev) => $('#f-compra').addEventListener(ev, upd)); upd();
       if (ed) { const m0 = mpPor(ed.mp); const k = ed.presentacion ? presDe(m0).findIndex((x) => x.nombre === ed.presentacion.nombre && x.cant === ed.presentacion.cant) : -1; const us = $('#c-u'); if (k >= 0) { us.value = 'pres:' + k; $('#c-cant').value = String(ed.presentacion.n).replace('.', ','); } else us.value = m0?.unidad === 'g' ? 'kg' : m0?.unidad === 'ml' ? 'l' : 'unidad'; upd(); }
-      $('#f-compra').onsubmit = (e) => {
+      let FOTO = null;
+      $('#c-foto').onchange = async (e) => { const f = e.target.files[0]; if (!f) { FOTO = null; return; } try { FOTO = await comprimirFoto(f); if (FOTO.size > 4e6) { toast('El archivo es muy grande (más de 4 MB)', 'err'); FOTO = null; e.target.value = ''; return; } $('#c-foto-h').textContent = `Listo: ${fNum(FOTO.size / 1024, 0)} KB. Se guarda con la compra.`; } catch (er) { FOTO = null; toast('No se pudo leer la imagen', 'err'); } };
+      const conFoto = async (datos) => { if (!FOTO) return datos; const id = uid('cp'); await fotoPut(id, FOTO); return { ...datos, comprobante: { id, tipo: FOTO.type || 'image/jpeg', tam: FOTO.size, fecha: new Date().toISOString(), driveId: null } }; };
+      $('#f-compra').onsubmit = async (e) => {
         e.preventDefault();
         let mpId = sel.value;
         let u = $('#c-u').value; const prSel = u.startsWith('pres:') ? presDe(mpPor(mpId))[+u.slice(5)] : null;
@@ -350,12 +366,14 @@ V['compra-nueva'] = (st) => {
         const cantidad = prSel ? c * prSel.cant : u === 'kg' || u === 'l' ? c * 1000 : c;
         const m = mpPor(mpId);
         if (m.unidad !== unidadBase) { toast(`Ojo: ${m.nombre} se maneja en ${m.unidad}. Guardé igual.`, 'warn'); }
-        const datos = { mp: mpId, marca: $('#c-marca').value.trim(), cantidad, precio: numIn($('#c-p').value), fecha: $('#c-f').value, nota: $('#c-n').value.trim(), ...(prSel ? { presentacion: { nombre: prSel.nombre, cant: prSel.cant, n: c } } : {}) };
+        let datos = { mp: mpId, marca: $('#c-marca').value.trim(), cantidad, precio: numIn($('#c-p').value), fecha: $('#c-f').value, nota: $('#c-n').value.trim(), ...(prSel ? { presentacion: { nombre: prSel.nombre, cant: prSel.cant, n: c } } : {}) };
+        try { datos = await conFoto(datos); } catch (er) { toast('No se pudo guardar la foto en este dispositivo', 'err'); return; }
+        if (ed && !datos.comprobante && ed.comprobante) datos.comprobante = ed.comprobante;
         if (ed) {
           const usado = prodsValidas().reduce((a, p) => a + (p.consumos || []).reduce((b, k) => b + (k.lotes || []).filter((l) => l.compra === ed.id).reduce((x, l) => x + l.g, 0), 0), 0);
           if (datos.mp !== ed.mp && usado > 0) { toast('Este lote ya se usó en producciones: no se puede cambiar la materia prima. Anulala y cargala de nuevo.', 'err'); return; }
           const campos = ['mp', 'marca', 'cantidad', 'precio', 'fecha', 'nota'];
-          const cambios = campos.filter((k) => String(ed[k] ?? '') !== String(datos[k] ?? '')).concat(JSON.stringify(ed.presentacion || null) !== JSON.stringify(datos.presentacion || null) ? ['presentacion'] : []);
+          const cambios = campos.filter((k) => String(ed[k] ?? '') !== String(datos[k] ?? '')).concat(JSON.stringify(ed.presentacion || null) !== JSON.stringify(datos.presentacion || null) ? ['presentacion'] : []).concat((ed.comprobante?.id || null) !== (datos.comprobante?.id || null) ? ['comprobante'] : []);
           if (!cambios.length) { toast('No cambiaste nada'); atras(); return; }
           const aplicar = () => {
             const ant = JSON.parse(JSON.stringify(ed)); delete ant.historial;
@@ -381,12 +399,15 @@ V['compra-ver'] = (st) => {
     <div class="card"><p class="big-name">${esc(m?.nombre)}</p>
       <dl class="dl"><dt>Marca</dt><dd>${esc(c.marca || 'sin marca')}</dd><dt>Fecha</dt><dd>${fFecha(c.fecha)}</dd><dt>Cantidad</dt><dd>${fCant(c.cantidad, m?.unidad)}</dd>
       <dt>Precio</dt><dd>${c.precio ? fPesos(c.precio) + (m?.unidad !== 'unidad' ? ` (${fPesos((c.precio / c.cantidad) * 1000)} por ${m?.unidad === 'ml' ? 'litro' : 'kg'})` : '') : 'sin precio'}</dd>${c.nota ? `<dt>Nota</dt><dd>${esc(c.nota)}</dd>` : ''}</dl></div>
+    <h2 class="sec">Comprobante</h2>
+    ${c.comprobante ? `<div class="card" id="cp-box"><p class="mut">Cargando…</p></div>` : `<p class="hint">Sin foto del recibo.${c.anulada ? '' : ' Tocá Modificar para agregarla.'}</p>`}
     <h2 class="sec">Dónde se usó este lote</h2>
     ${usos.length ? `<div class="list">${usos.map((u) => `<button class="li" data-go="prod-ver" data-id="${u.p.id}"><span>${fFecha(u.p.fecha)} · ${esc(prodTitulo(u.p))}</span><span class="mut">${fCant(u.g, m?.unidad)}</span></button>`).join('')}</div>` : '<p class="hint">Todavía no se usó en ninguna producción.</p>'}
-    ${(c.historial || []).length ? `<h2 class="sec">Cambios</h2><div class="list">${c.historial.slice().reverse().map((h) => `<div class="li"><span>${fFecha(h.hasta.slice(0, 10))} · cambió ${esc(h.cambios.map((k) => ({ mp: 'materia prima', cantidad: 'cantidad', precio: 'precio', fecha: 'fecha', nota: 'nota', marca: 'marca', presentacion: 'presentación' }[k] || k)).join(', '))}</span><span class="mut">antes: ${esc([h.cambios.includes('marca') ? h.marca || 'sin marca' : '', h.cambios.includes('cantidad') ? fCant(h.cantidad, m?.unidad) : '', h.cambios.includes('precio') ? (h.precio ? fPesos(h.precio) : 'sin precio') : '', h.cambios.includes('fecha') ? fFecha(h.fecha) : '', h.cambios.includes('mp') ? mpNombre(h.mp) : ''].filter(Boolean).join(' · '))}</span></div>`).join('')}</div>` : ''}
+    ${(c.historial || []).length ? `<h2 class="sec">Cambios</h2><div class="list">${c.historial.slice().reverse().map((h) => `<div class="li"><span>${fFecha(h.hasta.slice(0, 10))} · cambió ${esc(h.cambios.map((k) => ({ mp: 'materia prima', cantidad: 'cantidad', precio: 'precio', fecha: 'fecha', nota: 'nota', marca: 'marca', presentacion: 'presentación', comprobante: 'comprobante' }[k] || k)).join(', '))}</span><span class="mut">antes: ${esc([h.cambios.includes('marca') ? h.marca || 'sin marca' : '', h.cambios.includes('cantidad') ? fCant(h.cantidad, m?.unidad) : '', h.cambios.includes('precio') ? (h.precio ? fPesos(h.precio) : 'sin precio') : '', h.cambios.includes('fecha') ? fFecha(h.fecha) : '', h.cambios.includes('mp') ? mpNombre(h.mp) : ''].filter(Boolean).join(' · '))}</span></div>`).join('')}</div>` : ''}
     ${c.anulada ? '<p class="note warn">Compra anulada.</p>' : `<button class="btn primary wide" id="modif">Modificar</button>
     <button class="btn ghost danger-t wide" id="anular">Anular esta compra</button>`}`,
     after() {
+      if (c.comprobante) mostrarComprobante(c);
       if (c.anulada) return;
       $('#modif').onclick = () => verificarIdentidad('Modificar compra', () => ir('compra-nueva', { edit: c.id }));
       $('#anular').onclick = () => confirmar('Anular compra', usos.length ? 'Este lote ya se usó en producciones. Si lo anulás, esas producciones quedan sin este lote asignado y el stock baja. ¿Seguro?' : 'La compra deja de contar para el stock y el precio. Queda en el respaldo como anulada.', 'Anular', () => { c.anulada = true; guardar(); toast('Compra anulada'); atras(); }, true);
@@ -1953,6 +1974,7 @@ async function archivoDrive() {
   const f = r.files?.[0] || null; if (f) DRV.fileId = f.id; return f;
 }
 async function subirDrive() {
+  try { await subirComprobantes(); } catch (e) { DRV.error = 'Comprobantes: ' + e.message; }
   const f = await archivoDrive(); const b = 'fatto' + Date.now();
   const meta = f ? {} : { name: DRIVE_FILE, mimeType: 'application/json', description: 'Respaldo automático de la app Fatto in Casa' };
   const cuerpo = `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${b}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify({ ...sinBloqueo(S), historial: HIST || undefined })}\r\n--${b}--`;
@@ -1962,6 +1984,39 @@ async function subirDrive() {
   DRV.subiendo = true; guardar(); DRV.subiendo = false; DRV.error = '';
 }
 async function bajarDrive() { const f = await archivoDrive(); if (!f) return null; return (await dFetch(`https://www.googleapis.com/drive/v3/files/${f.id}?alt=media`)).json(); }
+async function carpetaComprobantes() {
+  const dv = S.config.drive || {}; if (dv.carpetaComp) return dv.carpetaComp;
+  const q = encodeURIComponent("name='Fatto in Casa - comprobantes' and mimeType='application/vnd.google-apps.folder' and trashed=false");
+  const r = await (await dFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)`)).json();
+  let id = r.files?.[0]?.id;
+  if (!id) id = (await (await dFetch('https://www.googleapis.com/drive/v3/files?fields=id', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Fatto in Casa - comprobantes', mimeType: 'application/vnd.google-apps.folder' }) })).json()).id;
+  S.config.drive = { ...(S.config.drive || {}), carpetaComp: id }; return id;
+}
+/* Sube a Drive las fotos de comprobantes que todavía no están allá. Devuelve cuántas subió. */
+async function subirComprobantes() {
+  const pend = S.compras.filter((c) => c.comprobante && !c.comprobante.driveId); if (!pend.length) return 0;
+  const carpeta = await carpetaComprobantes(); let n = 0;
+  for (const c of pend) {
+    const blob = await fotoGet(c.comprobante.id); if (!blob) continue;
+    const ext = (c.comprobante.tipo || '').includes('pdf') ? 'pdf' : 'jpg';
+    const nombre = `${c.fecha}_${(mpNombre(c.mp) || '').replace(/[^\wáéíóúñÁÉÍÓÚÑ ]+/g, '')}_${(c.marca || 'sin marca').replace(/[^\wáéíóúñÁÉÍÓÚÑ ]+/g, '')}_${c.comprobante.id}.${ext}`;
+    const b = 'fattoimg' + Date.now(); const meta = { name: nombre, parents: [carpeta], description: `Comprobante de compra ${c.id}` };
+    const cuerpo = new Blob([`--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${b}\r\nContent-Type: ${c.comprobante.tipo || 'image/jpeg'}\r\n\r\n`, blob, `\r\n--${b}--`]);
+    const r = await (await dFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + b }, body: cuerpo })).json();
+    if (r.id) { c.comprobante.driveId = r.id; n++; }
+  }
+  return n;
+}
+async function mostrarComprobante(c) {
+  const box = $('#cp-box'); if (!box) return;
+  let blob = await fotoGet(c.comprobante.id);
+  if (!blob && c.comprobante.driveId && driveOk()) { try { blob = await (await dFetch(`https://www.googleapis.com/drive/v3/files/${c.comprobante.driveId}?alt=media`)).blob(); await fotoPut(c.comprobante.id, blob); } catch (e) { blob = null; } }
+  if (!$('#cp-box')) return;
+  const dr = c.comprobante.driveId ? 'Guardado también en tu Drive (carpeta "Fatto in Casa - comprobantes").' : 'Solo en este dispositivo: se sube a Drive la próxima vez que se guarde la copia automática.';
+  if (!blob) { box.innerHTML = `<p class="hint">${c.comprobante.driveId ? 'La foto está en tu Drive. Conectá Drive (Respaldo) para verla en este equipo.' : 'La foto quedó en el equipo donde se cargó la compra.'}</p>`; return; }
+  const url = URL.createObjectURL(blob);
+  box.innerHTML = (blob.type || '').includes('pdf') ? `<a class="btn ghost wide" href="${url}" target="_blank" rel="noopener">Abrir PDF del comprobante</a><p class="hint">${dr}</p>` : `<a href="${url}" target="_blank" rel="noopener"><img src="${url}" alt="Foto del recibo" style="width:100%;border-radius:12px;display:block"></a><p class="hint">Tocá la foto para verla grande. ${dr}</p>`;
+}
 /* Después de cada cambio, si hay permiso vigente, sube la copia (espera 15 s para juntar varios cambios). */
 function programarDrive() {
   if (DRV.subiendo || !driveOk()) return;
