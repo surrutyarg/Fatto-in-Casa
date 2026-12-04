@@ -149,7 +149,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v52';
+const APP_VERSION = '2.1 (etapa 3) · v53';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -284,15 +284,33 @@ function asignarFIFO(mpId, g, usado) {
   }
   return { lotes, sinLote: Math.max(0, falta) };
 }
+/* Tara de envases (pedido del usuario 4/12/2026): peso vacío promedio por tipo, de pesajes de varios envases juntos. Sin pesajes no hay tara (no se inventa). */
+function promTara(env) {
+  const xs = (S.pesajesEnv || []).filter((x) => x.clase === 'vacio' && x.env === env && !x.anulado && x.unidades > 0 && x.g > 0);
+  if (!xs.length) return null;
+  const u = xs.reduce((a, x) => a + x.unidades, 0), g = xs.reduce((a, x) => a + x.g, 0);
+  return { g: g / u, n: xs.length, unidades: u };
+}
+/* Envases llenos pesados juntos (peso con envase), de la producción o sueltos. Neto = bruto − unidades × tara. */
+function pesadasLlenos(hId, env) {
+  const xs = [];
+  for (const p of prodsValidas()) if (p.helado === hId && p.pesajesLlenos?.[env]?.n > 0) xs.push({ unidades: p.pesajesLlenos[env].n, g: p.pesajesLlenos[env].g, fecha: p.fecha, prod: p.id });
+  for (const x of S.pesajesEnv || []) if (x.clase === 'lleno' && x.helado === hId && x.env === env && !x.anulado && x.unidades > 0) xs.push(x);
+  return xs;
+}
 function pesoPromedio(hId, env) {
   const ps = [];
-  for (const p of prodsValidas()) if (p.helado === hId) for (const x of p.pesajes?.[env] || []) ps.push(x);
-  if (!ps.length) return null;
-  return { g: ps.reduce((a, b) => a + b, 0) / ps.length, n: ps.length };
+  for (const p of prodsValidas()) if (p.helado === hId) for (const x of p.pesajes?.[env] || []) ps.push(x); /* pesajes viejos: ya netos, uno por envase */
+  const ll = pesadasLlenos(hId, env); const t = promTara(env);
+  let g = ps.reduce((a, b) => a + b, 0), n = ps.length;
+  if (t) for (const x of ll) { g += x.g - x.unidades * t.g; n += x.unidades; }
+  const faltaTara = !t && ll.length > 0;
+  if (!n) return faltaTara ? { faltaTara: true } : null;
+  return { g: g / n, n, faltaTara, conTara: !!t && ll.length > 0 };
 }
 function pesoEnvase(h, env) {
   const p = pesoPromedio(h.id, env);
-  if (p) return { g: p.g, prov: false, n: p.n };
+  if (p && p.n) return { g: p.g, prov: false, n: p.n };
   return { g: h.pesos?.[env] || ENVASES.find((e) => e.id === env).gProv, prov: true };
 }
 const ESTADO_BASE = {
@@ -359,6 +377,7 @@ V.inicio = () => {
       <button class="li" data-go="reportes"><span>Reportes</span><span class="mut">producción, ventas, compras y mermas</span></button>
       <button class="li" data-go="gastos"><span>Gastos fijos</span><span class="mut">luz, gas, alquiler, sueldos</span></button>
       <button class="li" data-go="mermas"><span>Mermas</span><span class="mut">por sabor y por mes</span></button>
+      <button class="li" data-go="envases-peso"><span>Pesaje de envases</span><span class="mut">${ENVASES.map((e) => { const t = promTara(e.id); return e.col + ' ' + (t ? fNum(t.g, 1) + ' g' : '–'); }).join(' · ')}</span></button>
       <button class="li" data-go="huevos"><span>Pesaje de huevos</span><span class="mut">huevo ${fNum(promHuevo('entero').g, 1)} g · yema ${fNum(promHuevo('yema').g, 1)} g</span></button>
       <button class="li" data-go="historial"><span>Historial de producciones</span><span class="mut">${prodsValidas().length}</span></button>
       <button class="li" data-go="respaldo"><span>Respaldo</span><span class="mut ${dias === null || dias > 7 ? 'warn-t' : ''}">${ult ? 'Último: ' + fFecha(ult) : 'Sin respaldo todavía'}</span></button>
@@ -1029,7 +1048,7 @@ V['helado-edit'] = (st) => {
       ${h ? (() => { const rr = ENVASES.map((e) => ({ e, r: rindeReal(h.id, e.id) })).filter((x) => x.r); return rr.length ? `<div class="note ok"><b>Rinde real registrado</b><br>${rr.map(({ e, r }) => `${e.corto}: <b>${fNum(r.porTanda, 1)}</b> por tanda <small class="mut">(promedio de ${r.producciones} ${r.producciones === 1 ? 'producción' : 'producciones'}, ${fNum(r.tandas, r.tandas % 1 ? 1 : 0)} tandas; fórmula: ${d.rinde?.[e.id] ? fNum(d.rinde[e.id], 1) : '—'})</small> <button type="button" class="linkbtn rr-usar" data-e="${e.id}" data-v="${Math.round(r.porTanda * 10) / 10}">usar este valor</button>`).join('<br>')}<br><small class="mut">Cuenta solo producciones de un sabor y un tipo de envase con la base vinculada. Guardá el helado para que quede.</small></div>` : '<p class="hint">Todavía no hay producciones registradas para calcular el rinde real.</p>'; })() : ''}</fieldset>
       <fieldset><legend>Peso de helado por envase (provisorio)</legend>
       <div class="three">${ENVASES.map((e) => `<div><label for="h-p-${e.id}">${e.nombre} (g)</label><input id="h-p-${e.id}" inputmode="decimal" value="${d.pesos?.[e.id] ?? e.gProv}"></div>`).join('')}</div>
-      <p class="hint">Se reemplaza por el promedio real cuando pesás envases al producir.${h ? ' ' + ENVASES.map((e) => { const p = pesoPromedio(h.id, e.id); return p ? `${e.nombre}: promedio ${fNum(p.g)} g (${p.n} pesajes)` : ''; }).filter(Boolean).join(' · ') : ''}</p></fieldset>
+      <p class="hint">Se reemplaza por el promedio real (sin el envase) cuando pesás envases llenos.${h ? ' ' + ENVASES.map((e) => { const p = pesoPromedio(h.id, e.id); return p?.n ? `${e.nombre}: promedio neto ${fNum(p.g)} g (${p.n} envases)` : p?.faltaTara ? `${e.nombre}: hay pesadas de llenos, falta pesar envases vacíos` : ''; }).filter(Boolean).join(' · ') : ''}</p></fieldset>
       ${d.temporada ? `<p class="note">De temporada: se hace de ${MESES[d.temporada.desde - 1].toLowerCase()} a ${MESES[d.temporada.hasta - 1].toLowerCase()}${d.temporada.motivo ? ' (' + esc(d.temporada.motivo) + ')' : ''}. La planificación lo va a sugerir solo en esos meses.</p>` : ''}
       <label for="h-nota">Nota</label><input id="h-nota" value="${esc(d.nota || '')}" autocomplete="off">
       <button class="btn primary wide" type="submit">Guardar helado</button>
@@ -1306,6 +1325,46 @@ V.huevos = (st) => {
       document.querySelectorAll('.hu-del').forEach((b) => (b.onclick = () => confirmar('Anular pesaje', 'Deja de contar para el promedio.', 'Anular', () => { const x = S.pesajesHuevos.find((y) => y.id === b.dataset.id); if (x) x.anulado = true; guardar(); render(); }, true)));
     } };
 };
+/* ----- Pesaje de envases: vacíos (tara) y llenos por sabor ----- */
+V['envases-peso'] = (st) => {
+  const clase = st.clase || 'vacio'; const env = st.env || 'pote';
+  const hs = S.helados.filter((h) => h.activa !== false).sort((a, b) => a.nombre.localeCompare(b.nombre));
+  const xs = (S.pesajesEnv || []).filter((x) => !x.anulado).sort((a, b) => b.fecha.localeCompare(a.fecha) || b.creado.localeCompare(a.creado));
+  const envN = (id) => ENVASES.find((e) => e.id === id).nombre;
+  return { titulo: 'Pesaje de envases', html: `
+    <p class="lbl">Envase vacío (tara)</p>
+    <div class="three">${ENVASES.map((e) => { const t = promTara(e.id); return `<div class="card"><p class="lbl">${e.nombre}</p><p class="big-name">${t ? fNum(t.g, 1) + ' g' : '–'}</p><p class="mut">${t ? `promedio de ${fNum(t.unidades)} envases` : 'sin pesar'}</p></div>`; }).join('')}</div>
+    <form id="f-pe" class="form">
+      <div class="chips" role="group" aria-label="Qué pesás"><button type="button" class="chip" aria-pressed="${clase === 'vacio'}" data-cl="vacio">Envases vacíos</button><button type="button" class="chip" aria-pressed="${clase === 'lleno'}" data-cl="lleno">Envases llenos de un sabor</button></div>
+      <label for="pe-e">Envase</label><select id="pe-e">${ENVASES.map((e) => `<option value="${e.id}" ${e.id === env ? 'selected' : ''}>${e.nombre}</option>`).join('')}</select>
+      ${clase === 'lleno' ? `<label for="pe-h">Sabor</label><select id="pe-h"><option value="">Elegí el sabor…</option>${hs.map((h) => `<option value="${h.id}" ${st.helado === h.id ? 'selected' : ''}>${esc(h.nombre)}</option>`).join('')}</select>` : ''}
+      <div class="two"><div><label for="pe-u">Cuántos envases</label><input id="pe-u" inputmode="numeric" required autocomplete="off" placeholder="ej.: 10"></div>
+      <div><label for="pe-g">Peso total (g)</label><input id="pe-g" inputmode="decimal" required autocomplete="off"></div></div>
+      <p class="big-name" id="pe-r"></p>
+      <label for="pe-f">Fecha</label><input id="pe-f" type="date" value="${hoy()}">
+      <label for="pe-n">Nota (opcional)</label><input id="pe-n" autocomplete="off" placeholder="${clase === 'vacio' ? 'ej.: con tapa, lote nuevo' : ''}">
+      <button class="btn primary wide" type="submit">Guardar pesaje</button>
+      <p class="hint">${clase === 'vacio' ? 'Pesá varios juntos (por ejemplo 10) <b>como se usan</b>: si el pote lleva tapa, con tapa. La app guarda el promedio por envase y lo descuenta de todas las pesadas de envases llenos, también de las que ya cargaste.' : 'Pesá varios juntos, con el envase. La app descuenta el envase vacío y el promedio neto pasa a ser el peso por envase de ese sabor (stock en kilos y merma por tanda). También podés cargar estas pesadas al registrar la producción.'}</p>
+    </form>
+    ${xs.length ? `<p class="lbl">Pesajes</p><div class="list">${xs.slice(0, 40).map((x) => { const t = promTara(x.env); const neto = x.clase === 'lleno' && t ? x.g / x.unidades - t.g : null; return `<div class="li static"><span><small class="mut">${fFecha(x.fecha)} · ${x.clase === 'vacio' ? 'vacíos' : esc(heladoPor(x.helado)?.nombre || '?')}</small><br>${fNum(x.unidades)} × ${esc(envN(x.env))} = ${fG(x.g)}${x.nota ? `<small class="mut"> · ${esc(x.nota)}</small>` : ''}</span><span class="qty">${x.clase === 'vacio' ? fNum(x.g / x.unidades, 1) + ' g c/u' : neto != null ? fNum(neto) + ' g netos' : 'falta tara'}<button type="button" class="linkbtn danger-t pe-del" data-id="${x.id}">anular</button></span></div>`; }).join('')}</div>` : ''}`,
+    after() {
+      const leerSt = () => ({ clase, env: $('#pe-e').value, helado: $('#pe-h')?.value || st.helado });
+      document.querySelectorAll('[data-cl]').forEach((b) => (b.onclick = () => reemplazar('envases-peso', { ...leerSt(), clase: b.dataset.cl })));
+      const rr = () => { const u = numIn($('#pe-u').value), g = numIn($('#pe-g').value), e = $('#pe-e').value; if (!(u > 0 && g > 0)) { $('#pe-r').textContent = ''; return; } if (clase === 'vacio') { $('#pe-r').textContent = `${fNum(g / u, 1)} g por envase vacío`; return; } const t = promTara(e); $('#pe-r').textContent = t ? `${fNum(g / u - t.g)} g de helado por envase (${fNum(g / u)} − ${fNum(t.g, 1)} del envase)` : `${fNum(g / u)} g por envase con el envase. Falta pesar los vacíos para descontarlo.`; };
+      $('#pe-u').oninput = rr; $('#pe-g').oninput = rr; $('#pe-e').onchange = rr;
+      $('#f-pe').onsubmit = (e) => {
+        e.preventDefault();
+        const u = Math.round(numIn($('#pe-u').value)), g = numIn($('#pe-g').value), en = $('#pe-e').value, h = clase === 'lleno' ? $('#pe-h').value : null;
+        if (clase === 'lleno' && !h) { toast('Elegí el sabor', 'err'); return; }
+        if (!(u > 0) || !(g > 0)) { toast('Anotá cuántos envases y el peso total', 'err'); return; }
+        const guardarP = () => { S.pesajesEnv = S.pesajesEnv || []; S.pesajesEnv.push({ id: uid('pe'), clase, env: en, ...(h ? { helado: h } : {}), unidades: u, g, fecha: $('#pe-f').value || hoy(), nota: $('#pe-n').value.trim(), creado: new Date().toISOString() }); guardar(); toast('Pesaje guardado', 'ok'); reemplazar('envases-peso', { clase, env: en, helado: h }); };
+        const c = g / u, ref = ENVASES.find((x) => x.id === en).gProv;
+        const raro = clase === 'vacio' ? c > ref * 0.3 : (c < ref * 0.5 || c > ref * 1.8);
+        if (raro) confirmar('Revisá los números', `Da ${fNum(c, 1)} g por ${clase === 'vacio' ? 'envase vacío' : 'envase lleno'}, que parece ${clase === 'vacio' ? 'mucho para un envase vacío' : 'muy distinto de lo esperable'}. ¿Lo guardo igual?`, 'Guardar', guardarP); else guardarP();
+      };
+      document.querySelectorAll('.pe-del').forEach((b) => (b.onclick = () => confirmar('Anular pesaje', 'Deja de contar para el promedio.', 'Anular', () => { const x = S.pesajesEnv.find((y) => y.id === b.dataset.id); if (x) x.anulado = true; guardar(); render(); }, true)));
+    } };
+};
 const MULTS = [[1 / 3, '1 vuelta'], [2 / 3, '2 vueltas'], [1, '1'], [1.5, '1,5'], [2, '2'], [3, '3']];
 const fMult = (m) => (Math.abs(m - 1 / 3) < 1e-9 ? '⅓' : Math.abs(m - 2 / 3) < 1e-9 ? '⅔' : fNum(m, m % 1 ? 1 : 0));
 function prodHelado(st, seg) {
@@ -1330,9 +1389,9 @@ function prodHelado(st, seg) {
       <button type="button" class="btn ghost" id="ph-add">Agregar otro sabor</button>
       <p class="hint">Ej.: 2 tandas de Base Chocolate → 2 baldes de Chocolate y 1 balde de Chocolate con Almendras. Los extras del otro sabor se calculan por la parte de tanda que le toca (podés corregirlos). La merma se calcula sobre el total.</p></fieldset>
       <p class="big-name" id="ph-merma"></p>
-      <details><summary>Pesar envases para el promedio (diciembre)</summary>
-      <p class="hint">Pesá algunos envases llenos (sin contar el envase vacío) y anotá los gramos separados por espacio. Ej.: 520 515 530</p>
-      ${ENVASES.map((e) => `<label for="ph-w-${e.id}">${e.nombre}</label><input id="ph-w-${e.id}" inputmode="decimal" autocomplete="off">`).join('')}</details>
+      <details><summary>Pesar envases llenos para el promedio (diciembre)</summary>
+      <p class="hint">Pesá varios envases llenos juntos, <b>con el envase</b>, y anotá cuántos y el peso total. La app descuenta el peso de los envases vacíos (Inicio → Pesaje de envases).</p>
+      ${ENVASES.map((e) => { const t = promTara(e.id); return `<p class="lbl">${e.nombre} <small class="mut">${t ? '· vacío ' + fNum(t.g, 1) + ' g' : '· falta pesar el envase vacío'}</small></p><div class="two"><div><label for="ph-wn-${e.id}">Cuántos</label><input id="ph-wn-${e.id}" inputmode="numeric" autocomplete="off" placeholder="ej.: 10"></div><div><label for="ph-wg-${e.id}">Peso total (g)</label><input id="ph-wg-${e.id}" inputmode="decimal" autocomplete="off"></div></div>`; }).join('')}</details>
       <label for="ph-f">Fecha</label><input id="ph-f" type="date" value="${hoy()}">
       <label for="ph-n">Nota (opcional)</label><input id="ph-n" autocomplete="off">
       <button class="btn primary wide" id="ph-save">Registrar helado</button>`;
@@ -1380,7 +1439,8 @@ function prodHelado(st, seg) {
       sv.onclick = () => {
         const envases = leerEnv();
         if (!Object.values(envases).some((n) => n > 0)) { toast('Anotá cuántos envases llenaste', 'err'); return; }
-        const pesajes = Object.fromEntries(ENVASES.map((e) => [e.id, ($('#ph-w-' + e.id).value || '').split(/[\s;]+/).map(numIn).filter((n) => n > 0)]));
+        const pesajesLlenos = {};
+        for (const e of ENVASES) { const n = Math.round(numIn($('#ph-wn-' + e.id).value)), g = numIn($('#ph-wg-' + e.id).value); if (!n && !g) continue; if (!(n > 0) || !(g > 0)) { toast(`${e.nombre}: anotá cuántos pesaste y el peso total`, 'err'); return; } pesajesLlenos[e.id] = { n, g }; }
         const ids = leerSel();
         const otros = filasOtros().map(leerOtro).filter((o) => o.oh && Object.values(o.env).some((n) => n > 0));
         if (filasOtros().some((r) => !r.querySelector('.ot-h').value)) { toast('Elegí el sabor de cada fila o quitala', 'err'); return; }
@@ -1389,7 +1449,7 @@ function prodHelado(st, seg) {
         const todas = lineasConLotes([...xp, ...otros.flatMap((o) => o.xs.filter((x) => x.g > 0))], {});
         const ls = todas.slice(0, xp.length); let pos = xp.length;
         const kg = ENVASES.reduce((a, e) => a + envases[e.id] * pesoEnvase(h, e.id).g, 0);
-        const p = { id: uid('pr'), tipo: 'helado', fecha: $('#ph-f').value || hoy(), helado: h.id, heladoVersion: h.version || 1, prodBases: [], envases, pesajes, kgEstimados: kg,
+        const p = { id: uid('pr'), tipo: 'helado', fecha: $('#ph-f').value || hoy(), helado: h.id, heladoVersion: h.version || 1, prodBases: [], envases, pesajes: {}, pesajesLlenos, kgEstimados: kg,
           consumos: [...ls.map((l) => ({ mp: l.mp, g: l.g, unidad: l.unidad, lotes: l.lotes, sinLote: l.sinLote, chico: l.chico, editado: !!l.editado })), ...consumosEnvases(envases)], nota: $('#ph-n').value.trim(), creado: new Date().toISOString() };
         vincularBases(p, ids);
         if (!h.base && ids.length) { const b0 = S.producciones.find((x) => x.id === ids[0]); if (b0) h.base = b0.base; }
@@ -1426,6 +1486,7 @@ V['prod-ver'] = (st) => {
       <dt>Base usada</dt><dd>${basesDe(p).length ? basesDe(p).map((id) => { const pb = S.producciones.find((x) => x.id === id); return pb ? `<button class="linkbtn" data-go="prod-ver" data-id="${pb.id}">${esc(prodTitulo(pb))}, ${fFecha(pb.fecha)}</button>` : ''; }).join('<br>') : '<span class="warn-t">sin vincular</span>'}</dd>
       ${p.grupo ? `<dt>Misma base que</dt><dd>${grupoDe(p).filter((x) => x.id !== p.id).map((x) => `<button class="linkbtn" data-go="prod-ver" data-id="${x.id}">${esc(prodTitulo(x))}: ${ENVASES.filter((e) => x.envases[e.id]).map((e) => x.envases[e.id] + ' ' + e.corto.toLowerCase()).join(', ')}</button>`).join('<br>') || '—'}</dd>` : ''}
       ${(() => { const m = mermaDe(p); return m ? `<dt>Merma${m.sabores > 1 ? ' de la tanda completa (' + m.sabores + ' sabores)' : ''}</dt><dd class="${m.merma < 0 ? 'crit-t' : ''}"><b>${fG(m.merma)} (${fPct(m.pct)})</b><br><small class="mut">base hecha ${fG(m.gBase)} · base usada ${fG(m.sale - m.gExtras)} (helado ${fG(m.sale)}${m.gExtras ? ' − agregados ' + fG(m.gExtras) : ''})</small></dd>` : ''; })()}
+      ${ENVASES.some((e) => p.pesajesLlenos?.[e.id]) ? `<dt>Pesados llenos</dt><dd>${ENVASES.filter((e) => p.pesajesLlenos?.[e.id]).map((e) => { const x = p.pesajesLlenos[e.id], t = promTara(e.id); return `${e.nombre}: ${x.n} = ${fG(x.g)} con envase` + (t ? ` → ${fNum(x.g / x.n - t.g)} g netos c/u` : ' (falta la tara)'); }).join('<br>')}</dd>` : ''}
       ${ENVASES.some((e) => p.pesajes?.[e.id]?.length) ? `<dt>Pesajes</dt><dd>${ENVASES.filter((e) => p.pesajes[e.id]?.length).map((e) => `${e.nombre}: ${p.pesajes[e.id].join(', ')} g`).join('<br>')}</dd>` : ''}</dl>`
       : p.tipo === 'exprimido' ? `<dl class="dl"><dt>${esc(frutaDe(p).nombre)}</dt><dd>${fG(p.limonG)}</dd><dt>${frutaDe(p).pelado ? 'Pelada' : 'Jugo'}</dt><dd>${fG(p.jugoG)}</dd><dt>Rendimiento</dt><dd><b>${fPct(p.jugoG / p.limonG)}</b></dd><dt>Costo ${frutaDe(p).pelado ? 'de la pelada' : 'del jugo'}</dt><dd>${(() => { const c = S.compras.find((x) => x.id === p.compraJugo); return c && c.precio > 0 ? fPesos(c.precio) + ' (' + fPesos(c.precio / c.cantidad * 1000) + '/kg)' : 'sin precio de la fruta'; })()}</dd></dl>`
       : `<dl class="dl"><dt>Rendimiento esperado</dt><dd>${p.rendimientoEsperado ? fG(p.rendimientoEsperado) : 'sin dato'}</dd><dt>Estado</dt><dd>${p.usadaEn ? `<button class="linkbtn" data-go="prod-ver" data-id="${p.usadaEn}">usada en helado</button>` : 'espera convertirse en helado'}</dd></dl>`}
