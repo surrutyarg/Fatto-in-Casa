@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v50';
+const APP_VERSION = '2.1 (etapa 3) · v51';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -426,7 +426,8 @@ V['compra-ver'] = (st) => {
 /* ----- Lectura de recibos con IA (pedido del usuario 4/12/2026, opción "IA de visión con tu clave") -----
    La clave de Anthropic vive SOLO en este dispositivo (localStorage aparte): no entra en S, ni en el respaldo .json, ni en Drive.
    Lo que lee la IA es una PROPUESTA: llena el formulario y el usuario revisa y corrige antes de guardar. */
-const IA_KEY = 'fatto-ia-clave', IA_MODELO = 'claude-opus-5-5';
+/* Modelo económico con buena visión (Haiku 5.5, ~0,2 centavos de USD por ticket); si se niega o la respuesta no sirve, reintenta una vez con Sonnet 5.5. */
+const IA_KEY = 'fatto-ia-clave', IA_MODELO = 'claude-haiku-5-5', IA_MODELO_2 = 'claude-sonnet-5-5';
 const iaClave = () => { try { return localStorage.getItem(IA_KEY) || ''; } catch (e) { return ''; } };
 const blobB64 = (b) => new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = () => mal(r.error); r.readAsDataURL(b); });
 const IA_ESQUEMA = { type: 'object', additionalProperties: false, required: ['proveedor', 'fecha', 'tipo', 'numero', 'total', 'items', 'otros'], properties: {
@@ -465,10 +466,16 @@ async function iaLeerRecibo(blobs) {
   const content = [];
   for (const b of blobs) { const data = await blobB64(b); content.push(b.type === 'application/pdf' ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data } } : { type: 'image', source: { type: 'base64', media_type: b.type && b.type.startsWith('image/') ? b.type : 'image/jpeg', data } }); }
   content.push({ type: 'text', text: iaPrompt() });
+  try { return await iaPedir(clave, content, IA_MODELO); }
+  catch (e) { if (!e.reintentar) throw e; return await iaPedir(clave, content, IA_MODELO_2); }
+}
+async function iaPedir(clave, content, modelo) {
+  const reint = (msg) => Object.assign(new Error(msg), { reintentar: true });
+  const conFallback = modelo !== 'claude-haiku-5-5'; /* Haiku no tiene respaldo del lado del servidor */
   let r;
   try {
-    r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': clave, 'anthropic-version': '2023-06-01', 'anthropic-beta': 'server-side-fallback-2026-07-01', 'anthropic-dangerous-direct-browser-access': 'true' },
-      body: JSON.stringify({ model: IA_MODELO, max_tokens: 8000, fallbacks: 'default', output_config: { effort: 'low', format: { type: 'json_schema', schema: IA_ESQUEMA } }, messages: [{ role: 'user', content }] }) });
+    r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': clave, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true', ...(conFallback ? { 'anthropic-beta': 'server-side-fallback-2026-07-01' } : {}) },
+      body: JSON.stringify({ model: modelo, max_tokens: 8000, ...(conFallback ? { fallbacks: 'default' } : {}), output_config: { effort: 'low', format: { type: 'json_schema', schema: IA_ESQUEMA } }, messages: [{ role: 'user', content }] }) });
   } catch (e) { throw new Error('Sin conexión a Internet o no se pudo llegar al servicio. Cargá la compra a mano o probá de nuevo con señal.'); }
   let j = null; try { j = await r.json(); } catch (e) {}
   if (!r.ok) {
@@ -477,12 +484,13 @@ async function iaLeerRecibo(blobs) {
     if (r.status === 402 || /credit|balance|billing/i.test(m)) throw new Error('La cuenta de Anthropic no tiene saldo. Cargá crédito en console.anthropic.com (Billing).');
     if (r.status === 429) throw new Error('Demasiados pedidos seguidos. Esperá un minuto y probá de nuevo.');
     if (r.status === 529 || r.status >= 500) throw new Error('El servicio está saturado o caído. Probá en unos minutos.');
+    if (r.status === 404 && /model/i.test(m)) throw reint('Modelo no disponible');
     throw new Error('El servicio rechazó el pedido (' + r.status + (m ? ': ' + m : '') + ').');
   }
-  if (j.stop_reason === 'refusal') throw new Error('La IA no quiso leer esta imagen. Cargá la compra a mano.');
+  if (j.stop_reason === 'refusal') throw reint('La IA no quiso leer esta imagen. Cargá la compra a mano.');
   if (j.stop_reason === 'max_tokens') throw new Error('El comprobante es muy largo para leerlo de una vez. Probá con menos fotos.');
   const txt = (j.content || []).filter((c) => c.type === 'text').map((c) => c.text).pop();
-  try { const res = JSON.parse(txt); res._uso = j.usage; return res; } catch (e) { throw new Error('La respuesta de la IA vino incompleta. Probá de nuevo.'); }
+  try { const res = JSON.parse(txt); res._uso = j.usage; res._modelo = j.model || modelo; return res; } catch (e) { throw reint('La respuesta de la IA vino incompleta. Probá de nuevo.'); }
 }
 /* Pasa lo leído al formulario: valida cada dato contra la app, nunca completa lo que no vino. */
 function iaALineas(res) {
@@ -505,7 +513,7 @@ V['ia-config'] = () => {
   const k = iaClave();
   return { titulo: 'Lectura de recibos con IA', html: `
     <div class="card"><p>Al cargar una compra de varios ítems, la app manda las fotos del recibo a la IA de Anthropic (Claude), que propone proveedor, fecha, materias primas, cantidades e importes. <b>Vos revisás y corregís todo antes de guardar.</b></p>
-    <p class="mut">Usa una clave tuya: queda guardada <b>solo en este equipo</b>. No va en los respaldos ni en Drive, así que en la PC y en el celular se carga por separado. Cada lectura cuesta unos centavos de dólar que se descuentan de tu saldo en Anthropic.</p></div>
+    <p class="mut">Usa una clave tuya: queda guardada <b>solo en este equipo</b>. No va en los respaldos ni en Drive, así que en la PC y en el celular se carga por separado. Cada lectura cuesta menos de 1 centavo de dólar, que se descuenta de tu saldo en Anthropic (no del abono mensual de Claude).</p></div>
     <p class="${k ? 'ok-t' : 'mut'}">${k ? 'Clave cargada: …' + esc(k.slice(-4)) : 'Todavía no hay clave en este equipo.'}</p>
     <form id="f-ia" class="form"><label for="ia-k">${k ? 'Reemplazar la clave' : 'Clave de Anthropic (empieza con sk-ant-)'}</label><input id="ia-k" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…">
     <button class="btn primary wide" type="submit">Guardar clave</button></form>
