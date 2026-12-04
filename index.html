@@ -149,7 +149,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v55';
+const APP_VERSION = '2.1 (etapa 3) · v56';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -965,17 +965,18 @@ function analizarValidadas(d) {
     if (!ings.length) err.push('Sin ingredientes');
     const suma = ings.filter((i) => i.sumaTotal && i.unidad === 'g').reduce((a, i) => a + i.cant, 0);
     const traeRend = b.rendimiento != null && b.rendimiento !== '';
-    const rend = traeRend ? Number(b.rendimiento) : act ? act.rendimiento ?? null : null;
-    if (!traeRend && act?.rendimiento) av.push(`El archivo no trae rendimiento: se mantiene el actual (${fNum(act.rendimiento)} g)`);
-    if (rend && Math.abs(rend - suma) > 0.5) av.push(`Rendimiento declarado ${fNum(rend)} g y suma de ingredientes ${fNum(suma)} g`);
     const cambios = [];
     if (act) {
       const ant = {}, nue = {};
       for (const i of act.ingredientes) ant[i.mp] = (ant[i.mp] || 0) + i.cant;
       for (const i of ings) nue[i.mp] = (nue[i.mp] || 0) + i.cant;
       for (const mp of new Set([...Object.keys(ant), ...Object.keys(nue)])) if ((ant[mp] || 0) !== (nue[mp] || 0)) cambios.push({ mp, antes: ant[mp] || 0, ahora: nue[mp] || 0 });
-      if ((act.rendimiento ?? null) !== rend) cambios.push({ rend: true, antes: act.rendimiento, ahora: rend });
     }
+    /* Sin rendimiento en el archivo: si la receta no cambió se mantiene el actual; si cambió, queda sin rendimiento (no se arrastra el de otra receta) y se usa la suma */
+    const rend = traeRend ? Number(b.rendimiento) : act && !cambios.length ? act.rendimiento ?? null : null;
+    if (!traeRend && act?.rendimiento) av.push(cambios.length ? `El archivo no trae rendimiento medido y la receta cambió: queda sin rendimiento declarado (antes ${fNum(act.rendimiento)} g). Hasta que lo midas, la app usa la suma: ${fNum(suma)} g` : `El archivo no trae rendimiento: se mantiene el actual (${fNum(act.rendimiento)} g)`);
+    if (rend && Math.abs(rend - suma) > 0.5) av.push(`Rendimiento declarado ${fNum(rend)} g y suma de ingredientes ${fNum(suma)} g`);
+    if (act && (act.rendimiento ?? null) !== rend) cambios.push({ rend: true, antes: act.rendimiento, ahora: rend });
     const igual = act && !cambios.length;
     out.push({ b, id, act, ings, suma, rend, err, av, cambios, igual, nueva: !act });
   }
