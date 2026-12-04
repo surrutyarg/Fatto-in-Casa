@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v51';
+const APP_VERSION = '2.1 (etapa 3) · v52';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -428,6 +428,11 @@ V['compra-ver'] = (st) => {
    Lo que lee la IA es una PROPUESTA: llena el formulario y el usuario revisa y corrige antes de guardar. */
 /* Modelo económico con buena visión (Haiku 5.5, ~0,2 centavos de USD por ticket); si se niega o la respuesta no sirve, reintenta una vez con Sonnet 5.5. */
 const IA_KEY = 'fatto-ia-clave', IA_MODELO = 'claude-haiku-5-5', IA_MODELO_2 = 'claude-sonnet-5-5';
+const IA_PRECIO = { 'claude-haiku-5-5': [0.10, 0.50], 'claude-sonnet-5-5': [2, 10], 'claude-opus-5-5': [4, 20] }; /* USD por millón de tokens (entrada, salida) */
+const iaCosto = (modelo, u) => { const k = Object.keys(IA_PRECIO).find((x) => (modelo || '').startsWith(x)); const p = IA_PRECIO[k] || [4, 20]; return ((u?.input_tokens || 0) + (u?.cache_creation_input_tokens || 0) + (u?.cache_read_input_tokens || 0)) * p[0] / 1e6 + (u?.output_tokens || 0) * p[1] / 1e6; };
+const iaLog = () => { try { return JSON.parse(localStorage.getItem('fatto-ia-uso') || '[]'); } catch (e) { return []; } };
+function iaAnotar(modelo, u, ok) { try { const L = iaLog(); L.push({ f: new Date().toISOString(), m: modelo, usd: iaCosto(modelo, u), ok }); localStorage.setItem('fatto-ia-uso', JSON.stringify(L.slice(-50))); } catch (e) {} }
+const fUsd = (x) => 'US$ ' + x.toLocaleString('es-AR', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
 const iaClave = () => { try { return localStorage.getItem(IA_KEY) || ''; } catch (e) { return ''; } };
 const blobB64 = (b) => new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = () => mal(r.error); r.readAsDataURL(b); });
 const IA_ESQUEMA = { type: 'object', additionalProperties: false, required: ['proveedor', 'fecha', 'tipo', 'numero', 'total', 'items', 'otros'], properties: {
@@ -478,10 +483,11 @@ async function iaPedir(clave, content, modelo) {
       body: JSON.stringify({ model: modelo, max_tokens: 8000, ...(conFallback ? { fallbacks: 'default' } : {}), output_config: { effort: 'low', format: { type: 'json_schema', schema: IA_ESQUEMA } }, messages: [{ role: 'user', content }] }) });
   } catch (e) { throw new Error('Sin conexión a Internet o no se pudo llegar al servicio. Cargá la compra a mano o probá de nuevo con señal.'); }
   let j = null; try { j = await r.json(); } catch (e) {}
+  if (j?.usage) iaAnotar(j.model || modelo, j.usage, r.ok && j.stop_reason !== 'refusal');
   if (!r.ok) {
     const m = j?.error?.message || '';
     if (r.status === 401) throw new Error('La clave no es válida. Revisala en Respaldo → Lectura de recibos con IA.');
-    if (r.status === 402 || /credit|balance|billing/i.test(m)) throw new Error('La cuenta de Anthropic no tiene saldo. Cargá crédito en console.anthropic.com (Billing).');
+    if (r.status === 402 || /credit|balance|billing/i.test(m)) throw new Error('Anthropic dice que la cuenta no tiene saldo disponible (el pedido no se cobró). Revisá en console.anthropic.com → Billing que la carga de crédito esté acreditada.');
     if (r.status === 429) throw new Error('Demasiados pedidos seguidos. Esperá un minuto y probá de nuevo.');
     if (r.status === 529 || r.status >= 500) throw new Error('El servicio está saturado o caído. Probá en unos minutos.');
     if (r.status === 404 && /model/i.test(m)) throw reint('Modelo no disponible');
@@ -518,6 +524,7 @@ V['ia-config'] = () => {
     <form id="f-ia" class="form"><label for="ia-k">${k ? 'Reemplazar la clave' : 'Clave de Anthropic (empieza con sk-ant-)'}</label><input id="ia-k" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…">
     <button class="btn primary wide" type="submit">Guardar clave</button></form>
     ${k ? '<button class="btn ghost danger-t wide" id="ia-del">Borrar la clave de este equipo</button>' : ''}
+    ${(() => { const L = iaLog(); if (!L.length) return ''; const t = L.reduce((a, x) => a + x.usd, 0); return `<h2 class="sec">Lecturas en este equipo</h2><p class="hint">${L.length} ${L.length === 1 ? 'pedido' : 'pedidos'} a la IA, costo total aprox. ${fUsd(t)}. El saldo real lo ves en console.anthropic.com → Billing.</p><div class="list">${L.slice(-10).reverse().map((x) => `<div class="li"><span>${fFecha(x.f.slice(0, 10))} ${new Date(x.f).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })} · ${esc(x.m.replace('claude-', ''))}${x.ok ? '' : ' (sin resultado)'}</span><span class="mut">${fUsd(x.usd)}</span></div>`).join('')}</div>`; })()}
     <h2 class="sec">Cómo sacar la clave</h2>
     <ol class="hint"><li>Entrá a <b>console.anthropic.com</b> y creá una cuenta (es distinta de la de claude.ai).</li><li>En <b>Billing</b>, cargá crédito (con 5 dólares alcanza para muchos recibos).</li><li>En <b>API keys</b>, tocá <b>Create key</b>, ponele de nombre "Fatto celular" y copiala.</li><li>Pegala acá arriba y tocá Guardar.</li></ol>`,
     after() {
@@ -575,11 +582,11 @@ V['compra-multi'] = (st) => {
         const correr = async () => {
           const b = $('#cm-ia'); b.disabled = true; b.textContent = 'Leyendo el recibo… (puede tardar hasta un minuto)';
           try {
-            const r = iaALineas(await iaLeerRecibo(FOTOS.blobs()));
+            const raw = await iaLeerRecibo(FOTOS.blobs()); const r = iaALineas(raw); const costo = iaCosto(raw._modelo, raw._uso);
             if (!r.lineas.length) { toast('No encontró materias primas en el recibo. Cargalas a mano.', 'err'); b.disabled = false; b.textContent = '✨ Leer el recibo con IA'; return; }
             const nd = r.lineas.filter((l) => l.ia.duda).length;
             const n = { ...actual, proveedor: r.proveedor || actual.proveedor, fecha: r.fecha || actual.fecha, tipo: r.tipo || actual.tipo, nro: r.nro || actual.nro, lineas: r.lineas };
-            const resumen = `<b>Leído con IA: ${r.lineas.length} ${r.lineas.length === 1 ? 'ítem' : 'ítems'}.</b> Revisá cada dato contra el recibo antes de guardar${nd ? `: <b>${nd} ${nd === 1 ? 'ítem tiene' : 'ítems tienen'} dudas</b> marcadas` : ''}.${r.fecha ? '' : ' No leyó la fecha: quedó la que estaba.'}${r.otros.length ? `<br>No son materias primas (no se cargan): ${esc(r.otros.join(', '))}.` : ''}`;
+            const resumen = `<b>Leído con IA: ${r.lineas.length} ${r.lineas.length === 1 ? 'ítem' : 'ítems'}.</b> Revisá cada dato contra el recibo antes de guardar${nd ? `: <b>${nd} ${nd === 1 ? 'ítem tiene' : 'ítems tienen'} dudas</b> marcadas` : ''}.${r.fecha ? '' : ' No leyó la fecha: quedó la que estaba.'}<br><span class="mut">Costo de esta lectura: ${fUsd(costo)} aprox.</span>${r.otros.length ? `<br>No son materias primas (no se cargan): ${esc(r.otros.join(', '))}.` : ''}`;
             toast('Recibo leído: revisá los datos', 'ok');
             reemplazar('compra-multi', { d: n, fotos: FL, ia: { resumen, dudas: nd > 0, total: r.total } });
           } catch (er) {
