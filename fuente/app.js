@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v40';
+const APP_VERSION = '2.1 (etapa 3) · v41';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -985,7 +985,7 @@ const VD = { kcal: 2000, carb: 300, prot: 75, grasa: 55, sat: 22, fibra: 25, sod
 /* Poder edulcorante (POD) y anticongelante (PAC) por tipo de azúcar, sacarosa = 100 (valores estándar de la industria heladera) */
 const AZ = { sacarosa: { n: 'Sacarosa (azúcar común)', pod: 100, pac: 100 }, dextrosa: { n: 'Dextrosa', pod: 70, pac: 190 }, fructosa: { n: 'Fructosa', pod: 170, pac: 190 }, invertido: { n: 'Azúcar invertido', pod: 130, pac: 190 }, lactosa: { n: 'Lactosa (azúcar de la leche)', pod: 16, pac: 100 }, otro: { n: 'Mezcla u otro: cargo POD y PAC a mano' } };
 const PAC_SAL = 585, PAC_ALC = 740;
-const FUENTES_N = { rotulo: 'Rótulo del envase', argenfoods: 'ARGENFOODS (tabla argentina)', estandar: 'Valor estándar', otro: 'Otra fuente' };
+const FUENTES_N = { rotulo: 'Rótulo del envase', argenfoods: 'ARGENFOODS (tabla argentina)', estandar: 'Valor estándar', web: 'Referencia web (a reemplazar por el rótulo)', otro: 'Otra fuente' };
 /* Rangos de referencia por tipo de helado: propuesta general de heladería artesanal, ajustable en la app */
 const TIPOS_BAL = { crema: 'Crema', chocolate: 'Chocolate', 'fruta-crema': 'Fruta a la crema', agua: 'Al agua (sorbete)' };
 const RANGOS_DEF = {
@@ -1031,7 +1031,8 @@ function nutriMezcla(items) {
   }
   const por100 = Object.fromEntries(Object.entries(tot).map(([k, v]) => [k, gTot ? (v / gTot) * 100 : 0]));
   por100.otros = Math.max(0, por100.st - por100.grasa - por100.sng - (por100.azuc - por100.lact));
-  return { por100, gTot, gFalta, faltan, otraU, completo: !faltan.length && !otraU.length };
+  const menor = gTot > 0 && gFalta / gTot < 0.01;
+  return { por100, gTot, gFalta, faltan, otraU, menor: !!faltan.length && menor, web: items.filter((it) => mpPor(it.mp)?.nutri?.fuente === 'web').map((it) => mpPor(it.mp).nombre).filter((n, i, a) => a.indexOf(n) === i), completo: (!faltan.length || menor) && !otraU.length };
 }
 function itemsBase(b) { return b.ingredientes.map((i) => ({ mp: i.mp, g: i.cant, unidad: i.unidad })); }
 function itemsHelado(h) { const b = baseActiva(h.base); return [...(b ? itemsBase(b) : []), ...h.extras.map((x) => ({ mp: x.mp, g: x.cant, unidad: mpPor(x.mp)?.unidad }))]; }
@@ -1086,9 +1087,10 @@ function cardRotulo(r) {
     <p class="hint">Por pote de ½ kg: ${fNum(p.kcal * 5, 0)} kcal. Calculado sobre la mezcla sin aire (el aire no cambia el valor por gramo).</p></div>`;
 }
 function cardFaltan(r) {
-  if (r.completo) return '';
+  const web = r.web.length ? `<p class="note">Con datos de referencia web (USDA u Open Food Facts), a reemplazar por el rótulo de lo que comprás: ${esc(r.web.join(', '))}.</p>` : '';
+  if (r.completo) return web + (r.menor ? `<p class="hint">Sin datos, pero pesan menos del 1 % de la mezcla y casi no cambian el resultado: ${r.faltan.map((f) => `<button class="linkbtn" data-go="mp-edit" data-id="${f.id}" data-nut="1">${esc(f.nombre)}</button>`).join(', ')}.</p>` : '');
   const pct = r.gTot ? (r.gFalta / r.gTot) * 100 : 0;
-  return `<div class="note crit"><b>Incompleto:</b> falta la información de ${r.faltan.length} ${r.faltan.length === 1 ? 'ingrediente' : 'ingredientes'} (${fNum(pct, 0)} % del peso). Los números de abajo solo cuentan lo que tiene datos: todavía no sirven para decidir.<br>${r.faltan.map((f) => `<button class="linkbtn" data-go="mp-edit" data-id="${f.id}" data-nut="1">${esc(f.nombre)}</button> <small class="mut">(${fG(f.g)})</small>`).join(' · ')}${r.otraU.length ? `<br>Sin contar (no están en gramos): ${esc(r.otraU.join(', '))}.` : ''}</div>`;
+  return `<div class="note crit"><b>Incompleto:</b> falta la información de ${r.faltan.length} ${r.faltan.length === 1 ? 'ingrediente' : 'ingredientes'} (${fNum(pct, 0)} % del peso). Los números de abajo solo cuentan lo que tiene datos: todavía no sirven para decidir.<br>${r.faltan.map((f) => `<button class="linkbtn" data-go="mp-edit" data-id="${f.id}" data-nut="1">${esc(f.nombre)}</button> <small class="mut">(${fG(f.g)})</small>`).join(' · ')}${r.otraU.length ? `<br>Sin contar (no están en gramos): ${esc(r.otraU.join(', '))}.` : ''}</div>${web}`;
 }
 V.nutri = (st) => {
   const tab = st.tab || 'helado';
@@ -1103,9 +1105,9 @@ V.nutri = (st) => {
   } else {
     const usadas = new Set([...basesActivas().flatMap((b) => b.ingredientes.map((i) => i.mp)), ...S.helados.filter((h) => h.activa !== false).flatMap((h) => h.extras.map((x) => x.mp))]);
     const ms = S.mps.filter((m) => usadas.has(m.id) && m.unidad !== 'unidad').sort((a, b) => !!nutriMP(a) - !!nutriMP(b) || a.nombre.localeCompare(b.nombre));
-    const ok = ms.filter((m) => nutriMP(m)).length;
-    body = `<p class="hint">${ok} de ${ms.length} ingredientes de las recetas tienen datos. Cargalos desde el rótulo del envase (o ARGENFOODS si no tiene rótulo).</p>
-      <div class="list">${ms.map((m) => `<button class="li" data-go="mp-edit" data-id="${m.id}" data-nut="1"><span>${esc(m.nombre)}</span><span class="mut">${nutriMP(m) ? esc(FUENTES_N[m.nutri.fuente] || 'cargado') : '<span class="warn-t">sin datos</span>'}</span></button>`).join('')}</div>`;
+    const ok = ms.filter((m) => nutriMP(m)).length, nw = ms.filter((m) => nutriMP(m) && m.nutri.fuente === 'web').length;
+    body = `<p class="hint">${ok} de ${ms.length} ingredientes de las recetas tienen datos${nw ? ` (${nw} con referencia web, a reemplazar por el rótulo)` : ''}. Cargalos desde el rótulo del envase (o ARGENFOODS si no tiene rótulo).</p>
+      <div class="list">${ms.map((m) => `<button class="li" data-go="mp-edit" data-id="${m.id}" data-nut="1"><span>${esc(m.nombre)}</span><span class="mut">${nutriMP(m) ? (m.nutri.fuente === 'web' ? '<span class="warn-t">referencia web</span>' : esc(FUENTES_N[m.nutri.fuente] || 'cargado')) : '<span class="warn-t">sin datos</span>'}</span></button>`).join('')}</div>`;
   }
   return { titulo: 'Información nutricional', html: `${seg}<p class="hint">Calculado de las recetas y de la composición de cada materia prima. Si falta un dato, se marca incompleto: no se estima nada.</p>${body}` };
 };
@@ -1169,6 +1171,28 @@ function migrarNutri() {
   { const m = mpPor('mp-dextrosa'); if (m && !m.nutri) m.nutri = { v: {}, tipoAz: 'dextrosa' }; }
   { const m = mpPor('mp-neutro'); if (m && !m.nutri) m.nutri = { v: {}, estab: true }; }
   S.migraciones = S.migraciones || []; S.migraciones.push('nutri-1');
+}
+/* Referencias web precargadas el 4/12/2026 a pedido del usuario: USDA FoodData Central (vía getfoodfacts.com) y Open Food Facts Argentina, por 100 g.
+   Se reemplazan por el rótulo real cuando se cargue; el valor anterior queda en nutriHist. */
+const NUT_WEB = {
+  'mp-yema': [{ kcal: 322, carb: 3.59, azuc: 0.56, prot: 15.9, grasa: 26.5, sat: 9.55, fibra: 0, sodio: 48, agua: 52.3 }, 'USDA SR Legacy 172184, Egg, yolk, raw, fresh'],
+  'mp-huevo-entero': [{ kcal: 148, carb: 0.96, prot: 12.4, grasa: 9.96, sat: 3.2, fibra: 0, sodio: 129, agua: 75.8 }, 'USDA 748967, Eggs, Grade A, Large, egg whole (sin dato de azúcares)'],
+  'mp-cacao': [{ kcal: 228, carb: 57.9, azuc: 1.75, prot: 19.6, grasa: 13.7, sat: 8.07, fibra: 37, sodio: 21, agua: 3 }, 'USDA, Cocoa, dry powder, unsweetened'],
+  'mp-chocolate': [{ kcal: 480, carb: 63.9, azuc: 54.5, prot: 4.2, grasa: 30, sat: 17.8, fibra: 5.9, sodio: 11, agua: 0.7 }, 'USDA 167976, Candies, semisweet chocolate'],
+  'mp-frutilla': [{ kcal: 35, carb: 7.96, prot: 0.64, grasa: 0.22, sodio: 0, agua: 90.8 }, 'USDA Foundation 2346409, Strawberries, raw (sin dato de azúcares totales)'],
+  'mp-banana': [{ kcal: 89, carb: 22.8, azuc: 12.2, prot: 1.09, grasa: 0.33, sat: 0.11, trans: 0, fibra: 2.6, sodio: 1, agua: 74.9 }, 'USDA SR Legacy 173944, Bananas, raw'],
+  'mp-jugo-de-limon': [{ kcal: 22, carb: 6.9, azuc: 2.52, prot: 0.35, grasa: 0.24, sat: 0.04, trans: 0, fibra: 0.3, sodio: 1, agua: 92.3 }, 'USDA 167747, Lemon juice, raw'],
+  'mp-jugo-de-naranja': [{ kcal: 45, carb: 10.4, azuc: 8.4, prot: 0.7, grasa: 0.2, sat: 0.024, trans: 0, fibra: 0.2, sodio: 1, agua: 88.3 }, 'USDA 169098, Orange juice, raw'],
+  'mp-pistachos-tostados': [{ kcal: 569, carb: 27.6, azuc: 7.74, prot: 21.1, grasa: 45.8, sat: 5.64, trans: 0, fibra: 10.3, sodio: 428, agua: 1.79 }, 'USDA 169426, Pistachio nuts, dry roasted, with salt added (con sal)'],
+  'mp-durazno-en-almibar': [{ kcal: 74, carb: 19.9, azuc: 18.6, prot: 0.45, grasa: 0.1, sat: 0.01, trans: 0, fibra: 1.3, sodio: 6, agua: 79.3 }, 'USDA 169112, Peaches, canned, heavy syrup pack, solids and liquids'],
+  'mp-crema': [{ kcal: 373, carb: 0, azuc: 0, prot: 1.33, grasa: 40, sat: 26, trans: 4, fibra: 0, sodio: 0 }, 'Open Food Facts, Crema de leche La Paulina 200 cc (40 % grasa, no la de 44 %; el rótulo redondea la lactosa a 0)'],
+  'mp-dulce-de-leche-natural': [{ kcal: 310, carb: 55, azuc: 44, prot: 5.5, grasa: 7, sat: 5, fibra: 0, sodio: 155 }, 'Open Food Facts, Dulce de leche clásico La Serenísima'],
+  'mp-dulce-de-leche-repostero': [{ kcal: 310, carb: 55, azuc: 44, prot: 5.5, grasa: 7, sat: 5, fibra: 0, sodio: 155 }, 'Open Food Facts, Dulce de leche clásico La Serenísima (el heladero puede diferir)'],
+  'mp-chocolate-blanco': [{ kcal: 543, carb: 60, azuc: 60, prot: 6.8, grasa: 31, sat: 18, trans: 0, fibra: 0, sodio: 137 }, 'Open Food Facts, Chocolate blanco Arcor'],
+  'mp-almendras': [{ kcal: 607, carb: 17.7, azuc: 4.55, prot: 21.2, grasa: 55.2, sat: 4.21, fibra: 10.5, sodio: 1, agua: 2.8 }, 'USDA 170159, Almonds, oil roasted, without salt added'],
+};
+function migrarNutriWeb() {
+  for (const [id, [v, ref]] of Object.entries(NUT_WEB)) { const m = mpPor(id); if (!m || m.nutriWeb || Object.keys(m.nutri?.v || {}).length) continue; m.nutri = { ...(m.nutri || {}), v, fuente: 'web', ref, fecha: '2026-12-04' }; m.nutriWeb = 1; }
 }
 
 /* ----- Vender ----- */
@@ -2251,7 +2275,7 @@ function migrar3() {
   if (!S.migraciones?.includes('pres-1')) { const sem = { 'mp-frutilla': [{ nombre: 'bolsa', cant: 400 }], 'mp-durazno-en-almibar': [{ nombre: 'lata', cant: 435 }] }; for (const [id, ps] of Object.entries(sem)) { const m = mpPor(id); if (m && !presDe(m).length) m.presentaciones = ps; } S.migraciones = S.migraciones || []; S.migraciones.push('pres-1'); }
   asegurarMPsLimon();
   if (!mpPor(HUEVOS_ID)) { S.mps.push({ id: HUEVOS_ID, nombre: 'Huevos', alias: ['Huevo', 'Maple de huevos'], unidad: 'unidad', controlStock: true, minimo: 0, unificado: false, nota: 'Stock en unidades (pedido del usuario 3/12/2026). Las recetas siguen en gramos de huevo entero y yema; al producir se convierten a huevos con el promedio del pesaje.' }); for (const t of Object.values(HUEVOS)) { const m = mpPor(t.mp); if (m) { m.controlStock = false; m.nota = ((m.nota || '') + ' Desde 3/12/2026 el stock se lleva en Huevos (unidades).').trim(); } } }
-  migrarNutri();
+  migrarNutri(); migrarNutriWeb();
   for (const e of ENVASES) if (!mpPor(ENV_MP[e.id].id)) S.mps.push({ ...ENV_MP[e.id], alias: [], unidad: 'unidad', controlStock: true, minimo: 0, unificado: false, nota: 'Envase: se descuenta al producir helado' });
 }
 const ENV_MP = { pote: { id: 'mp-envase-pote', nombre: 'Envase: pote telgopor ½ kg' }, balde: { id: 'mp-envase-balde', nombre: 'Envase: balde plástico 3 kg' }, potecito: { id: 'mp-envase-potecito', nombre: 'Envase: potecito polipapel 180 g' } };
