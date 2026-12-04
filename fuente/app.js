@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v44';
+const APP_VERSION = '2.1 (etapa 3) · v45';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -297,8 +297,10 @@ V.compras = () => {
       : `<div class="empty"><p>Todavía no hay compras. Los precios se empiezan a cargar con cada compra desde el 1/12/2026.</p></div>`}` };
 };
 V['compra-nueva'] = (st) => {
-  const opts = [...S.mps].sort((a, b) => a.nombre.localeCompare(b.nombre)).map((m) => `<option value="${m.id}" ${st.mp === m.id ? 'selected' : ''}>${esc(m.nombre)}</option>`).join('');
-  return { titulo: 'Registrar compra', html: `
+  const ed = st.edit ? S.compras.find((x) => x.id === st.edit) : null; const mpSel = ed ? ed.mp : st.mp;
+  const opts = [...S.mps].sort((a, b) => a.nombre.localeCompare(b.nombre)).map((m) => `<option value="${m.id}" ${mpSel === m.id ? 'selected' : ''}>${esc(m.nombre)}</option>`).join('');
+  return { titulo: ed ? 'Modificar compra' : 'Registrar compra', html: `
+    ${ed ? '<p class="note">Estás modificando una compra. La versión anterior queda guardada en el historial de la compra. Stock, costos y lotes se recalculan solos.</p>' : ''}
     <form id="f-compra" class="form">
       <label for="c-mp">Materia prima</label>
       <select id="c-mp" required><option value="">Elegí…</option>${opts}<option value="__nueva">+ Nueva materia prima…</option></select>
@@ -311,10 +313,14 @@ V['compra-nueva'] = (st) => {
       <p class="hint" id="c-eq"></p><p class="hint" id="c-pk"></p>
       <label for="c-f">Fecha</label><input id="c-f" type="date" value="${hoy()}" required>
       <label for="c-n">Nota (opcional)</label><input id="c-n" autocomplete="off" placeholder="proveedor, lote del envase, vencimiento…">
-      <button class="btn primary wide" type="submit">Guardar compra</button>
+      <button class="btn primary wide" type="submit">${ed ? 'Guardar cambios' : 'Guardar compra'}</button>
     </form>`,
     after() {
       const sel = $('#c-mp');
+      if (ed) {
+        const m0 = mpPor(ed.mp); $('#c-marca').value = ed.marca || ''; $('#c-p').value = ed.precio ? String(ed.precio).replace('.', ',') : ed.precioCargado ? '0' : ''; $('#c-f').value = ed.fecha; $('#c-n').value = ed.nota || '';
+        $('#c-cant').value = String(m0?.unidad === 'unidad' ? ed.cantidad : ed.cantidad / 1000).replace('.', ',');
+      }
       const upd = () => {
         $('#c-nueva').hidden = sel.value !== '__nueva';
         const m = mpPor(sel.value);
@@ -327,6 +333,7 @@ V['compra-nueva'] = (st) => {
         $('#c-pk').textContent = c && p && u !== 'unidad' ? `Precio por ${u === 'l' || u === 'ml' ? 'litro' : 'kg'}: ${fPesos((p / base) * 1000)}` : c && p ? `Precio por unidad: ${fPesos(p / c)}` : '';
       };
       ['change', 'input'].forEach((ev) => $('#f-compra').addEventListener(ev, upd)); upd();
+      if (ed) { const m0 = mpPor(ed.mp); const k = ed.presentacion ? presDe(m0).findIndex((x) => x.nombre === ed.presentacion.nombre && x.cant === ed.presentacion.cant) : -1; const us = $('#c-u'); if (k >= 0) { us.value = 'pres:' + k; $('#c-cant').value = String(ed.presentacion.n).replace('.', ','); } else us.value = m0?.unidad === 'g' ? 'kg' : m0?.unidad === 'ml' ? 'l' : 'unidad'; upd(); }
       $('#f-compra').onsubmit = (e) => {
         e.preventDefault();
         let mpId = sel.value;
@@ -343,7 +350,25 @@ V['compra-nueva'] = (st) => {
         const cantidad = prSel ? c * prSel.cant : u === 'kg' || u === 'l' ? c * 1000 : c;
         const m = mpPor(mpId);
         if (m.unidad !== unidadBase) { toast(`Ojo: ${m.nombre} se maneja en ${m.unidad}. Guardé igual.`, 'warn'); }
-        S.compras.push({ id: uid('co'), mp: mpId, marca: $('#c-marca').value.trim(), cantidad, precio: numIn($('#c-p').value), fecha: $('#c-f').value, nota: $('#c-n').value.trim(), ...(prSel ? { presentacion: { nombre: prSel.nombre, cant: prSel.cant, n: c } } : {}), creado: new Date().toISOString() });
+        const datos = { mp: mpId, marca: $('#c-marca').value.trim(), cantidad, precio: numIn($('#c-p').value), fecha: $('#c-f').value, nota: $('#c-n').value.trim(), ...(prSel ? { presentacion: { nombre: prSel.nombre, cant: prSel.cant, n: c } } : {}) };
+        if (ed) {
+          const usado = prodsValidas().reduce((a, p) => a + (p.consumos || []).reduce((b, k) => b + (k.lotes || []).filter((l) => l.compra === ed.id).reduce((x, l) => x + l.g, 0), 0), 0);
+          if (datos.mp !== ed.mp && usado > 0) { toast('Este lote ya se usó en producciones: no se puede cambiar la materia prima. Anulala y cargala de nuevo.', 'err'); return; }
+          const campos = ['mp', 'marca', 'cantidad', 'precio', 'fecha', 'nota'];
+          const cambios = campos.filter((k) => String(ed[k] ?? '') !== String(datos[k] ?? '')).concat(JSON.stringify(ed.presentacion || null) !== JSON.stringify(datos.presentacion || null) ? ['presentacion'] : []);
+          if (!cambios.length) { toast('No cambiaste nada'); atras(); return; }
+          const aplicar = () => {
+            const ant = JSON.parse(JSON.stringify(ed)); delete ant.historial;
+            ed.historial = [...(ed.historial || []), { ...ant, hasta: new Date().toISOString(), cambios }];
+            if (!datos.presentacion) delete ed.presentacion;
+            Object.assign(ed, datos, { editado: new Date().toISOString() }); if (ed.inicial) ed.precioCargado = $('#c-p').value.trim() !== '';
+            guardar(); toast('Compra modificada. Stock y costos recalculados.', 'ok'); atras();
+          };
+          if (datos.cantidad < usado) confirmar('Ojo con la cantidad', `De este lote ya se usaron ${fCant(usado, mpPor(ed.mp).unidad)} en producciones y ahora queda en ${fCant(datos.cantidad, mpPor(ed.mp).unidad)}. El stock de ${esc(mpPor(ed.mp).nombre)} puede quedar en negativo. ¿Guardar igual?`, 'Guardar', aplicar);
+          else aplicar();
+          return;
+        }
+        S.compras.push({ id: uid('co'), ...datos, creado: new Date().toISOString() });
         guardar(); toast('Compra guardada. Stock y precio actualizados.', 'ok'); atras();
       };
     } };
@@ -358,8 +383,12 @@ V['compra-ver'] = (st) => {
       <dt>Precio</dt><dd>${c.precio ? fPesos(c.precio) + (m?.unidad !== 'unidad' ? ` (${fPesos((c.precio / c.cantidad) * 1000)} por ${m?.unidad === 'ml' ? 'litro' : 'kg'})` : '') : 'sin precio'}</dd>${c.nota ? `<dt>Nota</dt><dd>${esc(c.nota)}</dd>` : ''}</dl></div>
     <h2 class="sec">Dónde se usó este lote</h2>
     ${usos.length ? `<div class="list">${usos.map((u) => `<button class="li" data-go="prod-ver" data-id="${u.p.id}"><span>${fFecha(u.p.fecha)} · ${esc(prodTitulo(u.p))}</span><span class="mut">${fCant(u.g, m?.unidad)}</span></button>`).join('')}</div>` : '<p class="hint">Todavía no se usó en ninguna producción.</p>'}
-    <button class="btn ghost danger-t wide" id="anular">Anular esta compra</button>`,
+    ${(c.historial || []).length ? `<h2 class="sec">Cambios</h2><div class="list">${c.historial.slice().reverse().map((h) => `<div class="li"><span>${fFecha(h.hasta.slice(0, 10))} · cambió ${esc(h.cambios.map((k) => ({ mp: 'materia prima', cantidad: 'cantidad', precio: 'precio', fecha: 'fecha', nota: 'nota', marca: 'marca', presentacion: 'presentación' }[k] || k)).join(', '))}</span><span class="mut">antes: ${esc([h.cambios.includes('marca') ? h.marca || 'sin marca' : '', h.cambios.includes('cantidad') ? fCant(h.cantidad, m?.unidad) : '', h.cambios.includes('precio') ? (h.precio ? fPesos(h.precio) : 'sin precio') : '', h.cambios.includes('fecha') ? fFecha(h.fecha) : '', h.cambios.includes('mp') ? mpNombre(h.mp) : ''].filter(Boolean).join(' · '))}</span></div>`).join('')}</div>` : ''}
+    ${c.anulada ? '<p class="note warn">Compra anulada.</p>' : `<button class="btn primary wide" id="modif">Modificar</button>
+    <button class="btn ghost danger-t wide" id="anular">Anular esta compra</button>`}`,
     after() {
+      if (c.anulada) return;
+      $('#modif').onclick = () => verificarIdentidad('Modificar compra', () => ir('compra-nueva', { edit: c.id }));
       $('#anular').onclick = () => confirmar('Anular compra', usos.length ? 'Este lote ya se usó en producciones. Si lo anulás, esas producciones quedan sin este lote asignado y el stock baja. ¿Seguro?' : 'La compra deja de contar para el stock y el precio. Queda en el respaldo como anulada.', 'Anular', () => { c.anulada = true; guardar(); toast('Compra anulada'); atras(); }, true);
     } };
 };
@@ -2306,6 +2335,17 @@ async function registrarHuella() {
     pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
     authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'discouraged' }, timeout: 60000 } });
   return b64(cred.rawId);
+}
+/* Pide huella (o PIN) antes de una acción delicada. Sin bloqueo configurado, pide confirmar y sugiere activarlo. */
+async function verificarIdentidad(titulo, ok) {
+  const bl = bloqueo();
+  if (!bl) { confirmar(titulo, 'Para que pida la huella antes de modificar, activá el bloqueo en Respaldo → Bloqueo de la app. ¿Seguir sin huella esta vez?', 'Seguir', ok); return; }
+  if (bl.credId && hayHuella() && (await pedirHuella())) { ok(); return; }
+  confirmar(titulo, `${bl.credId ? 'No se pudo leer la huella. ' : ''}Escribí tu PIN:<br><input id="vi-pin" type="password" inputmode="numeric" maxlength="8" autocomplete="off" style="margin-top:8px;width:100%">`, 'Confirmar', async () => {
+    const v = (document.getElementById('vi-pin')?.value || '').trim();
+    if ((await hashPin(v, bl.salt)) === bl.pinHash) ok(); else toast('PIN incorrecto', 'err');
+  });
+  setTimeout(() => document.getElementById('vi-pin')?.focus(), 50);
 }
 function pantallaBloqueo() {
   const bl = bloqueo();
