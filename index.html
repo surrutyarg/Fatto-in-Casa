@@ -65,6 +65,8 @@ small{font-size:.82em}
 .wide{width:100%}
 .row-btns{display:flex;gap:10px;flex-wrap:wrap}
 .row-btns .btn{flex:1 1 140px}
+.tbl tr.sub td{font-size:.85em;color:var(--mut)} [hidden]{display:none!important}
+.ok-t{color:var(--ok)}
 .linkbtn{background:none;border:0;color:var(--accent);text-decoration:underline;padding:0;cursor:pointer;font:inherit}
 .form{display:flex;flex-direction:column;gap:6px}
 .form label,.lbl{font-size:.86rem;font-weight:600;margin-top:8px}
@@ -147,7 +149,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v39';
+const APP_VERSION = '2.1 (etapa 3) · v40';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -326,6 +328,7 @@ V.inicio = () => {
       <button class="li" data-go="helados"><span>Helados terminados</span><span class="mut">${(() => { const n = S.helados.filter((h) => h.activa !== false).length; return n === 1 ? '1 cargado' : n + ' cargados'; })()}</span></button>
       <button class="li" data-go="mps"><span>Materias primas</span><span class="mut">${S.mps.length}</span></button>
       <button class="li" data-go="costos"><span>Costos y márgenes</span><span class="mut">por sabor y envase</span></button>
+      <button class="li" data-go="nutri"><span>Información nutricional</span><span class="mut">rótulo y balance técnico</span></button>
       <button class="li" data-go="precios"><span>Precios de venta</span><span class="mut">${(() => { const p = precioVigente('pote', hoy()); return p ? 'Pote ' + fPesos(p.precio) : 'sin cargar'; })()}</span></button>
       <button class="li" data-go="hist-ventas"><span>Historial de ventas 2021-2026</span><span class="mut">${HIST ? fNum(HIST.filas.length) + ' registros' : 'sin importar'}</span></button>
       <button class="li" data-go="plan"><span>Plan de producción</span><span class="mut">${planDe(lunesDe(hoy()))?.confirmado ? 'semana confirmada' : 'provisorio'}</span></button>
@@ -526,6 +529,7 @@ V['mp-edit'] = (st) => {
       <p class="hint">${m.precioRef?.porKg ? 'Cargado el ' + fFecha(m.precioRef.fecha) + '. ' : ''}Se usa para costear hasta que registres una compra con precio más nueva.</p>
       <label class="check"><input type="checkbox" id="mp-cs" ${m.controlStock ? 'checked' : ''}> Controlar stock (desmarcá para el agua de la canilla)</label>
       <label for="mp-nota">Nota</label><input id="mp-nota" value="${esc(m.nota || '')}" autocomplete="off">
+      ${m.unidad === 'unidad' ? '' : htmlNutriMP(m)}
       <button class="btn primary wide" type="submit">Guardar</button>
     </form>
     ${usos.length ? `<p class="hint">Se usa en: ${esc(usos.join(', '))}.</p>` : ''}
@@ -533,13 +537,16 @@ V['mp-edit'] = (st) => {
     <div class="form"><label for="mp-u2">Es lo mismo que…</label><select id="mp-u2"><option value="">Elegí…</option>${otros.map((o) => `<option value="${o.id}">${esc(o.nombre)}</option>`).join('')}</select>
     <button class="btn ghost wide" id="unir">Unificar</button></div>` : ''}`,
     after() {
+      if ($('#nu-az')) $('#nu-az').onchange = (e) => { $('#nu-pp').hidden = e.target.value !== 'otro'; };
+      if (st.nut && $('#nut')) setTimeout(() => $('#nut')?.scrollIntoView(), 50);
       $('#f-mp').onsubmit = (e) => {
         e.preventDefault();
         const u = $('#mp-u').value;
         const datos = { nombre: $('#mp-n').value.trim(), alias: $('#mp-a').value.split(',').map((s) => s.trim()).filter(Boolean), unidad: u, controlStock: $('#mp-cs').checked, minimo: numIn($('#mp-min').value) * (m.unidad === 'g' ? 1000 : 1), nota: $('#mp-nota').value.trim() };
         if (!datos.nombre) return;
         datos.presentaciones = leerPres($('#mp-pres').value, u); const pr = numIn($('#mp-pr').value); const ant = m.precioRef; datos.precioRef = pr > 0 ? { porKg: u === 'unidad' ? pr * 1000 : pr, fecha: ant && Math.abs(ant.porKg - (u === 'unidad' ? pr * 1000 : pr)) < 1e-6 ? ant.fecha : hoy() } : null;
-        if (st.id) Object.assign(m, datos); else S.mps.push({ id: uid('mp'), unificado: false, ...datos });
+        let obj = m; if (st.id) Object.assign(m, datos); else { obj = { id: uid('mp'), unificado: false, ...datos }; S.mps.push(obj); }
+        leerNutriMP(obj);
         guardar(); toast('Guardado', 'ok'); atras();
       };
       if (st.id) $('#unir').onclick = () => {
@@ -1105,6 +1112,205 @@ function costoProduccion(p) {
   return { total: cb.total + ce.total, faltan: [...new Set([...cb.faltan, ...ce.faltan])], baseTeorica: teorica };
 }
 const fPct = (x) => fNum(x * 100, 0) + ' %';
+
+/* ----- Información nutricional y balance técnico (v40, 4/12/2026) -----
+   Cada materia prima guarda su composición por 100 g con la fuente (rótulo, ARGENFOODS, valor estándar).
+   Nada se estima: si falta un ingrediente, el resultado se marca incompleto y dice cuál falta. */
+const NUT = [
+  ['kcal', 'Valor energético', 'kcal'], ['carb', 'Carbohidratos', 'g'], ['azuc', 'Azúcares', 'g'], ['prot', 'Proteínas', 'g'],
+  ['grasa', 'Grasas totales', 'g'], ['sat', 'Grasas saturadas', 'g'], ['trans', 'Grasas trans', 'g'], ['fibra', 'Fibra alimentaria', 'g'],
+  ['sodio', 'Sodio', 'mg'], ['agua', 'Agua (si el dato existe)', 'g'], ['alc', 'Alcohol (licores, vino)', 'g'],
+];
+/* Valores diarios de referencia del rotulado Mercosur/Argentina (dieta de 2000 kcal) */
+const VD = { kcal: 2000, carb: 300, prot: 75, grasa: 55, sat: 22, fibra: 25, sodio: 2400 };
+/* Poder edulcorante (POD) y anticongelante (PAC) por tipo de azúcar, sacarosa = 100 (valores estándar de la industria heladera) */
+const AZ = { sacarosa: { n: 'Sacarosa (azúcar común)', pod: 100, pac: 100 }, dextrosa: { n: 'Dextrosa', pod: 70, pac: 190 }, fructosa: { n: 'Fructosa', pod: 170, pac: 190 }, invertido: { n: 'Azúcar invertido', pod: 130, pac: 190 }, lactosa: { n: 'Lactosa (azúcar de la leche)', pod: 16, pac: 100 }, otro: { n: 'Mezcla u otro: cargo POD y PAC a mano' } };
+const PAC_SAL = 585, PAC_ALC = 740;
+const FUENTES_N = { rotulo: 'Rótulo del envase', argenfoods: 'ARGENFOODS (tabla argentina)', estandar: 'Valor estándar', otro: 'Otra fuente' };
+/* Rangos de referencia por tipo de helado: propuesta general de heladería artesanal, ajustable en la app */
+const TIPOS_BAL = { crema: 'Crema', chocolate: 'Chocolate', 'fruta-crema': 'Fruta a la crema', agua: 'Al agua (sorbete)' };
+const RANGOS_DEF = {
+  crema: { grasa: [6, 10], azuc: [16, 22], sng: [8, 11], st: [34, 40], pod: [16, 20], pac: [24, 30], estab: [0.2, 0.5] },
+  chocolate: { grasa: [6, 12], azuc: [18, 24], sng: [6, 10], st: [36, 42], pod: [16, 22], pac: [26, 32], estab: [0.2, 0.5] },
+  'fruta-crema': { grasa: [3, 8], azuc: [20, 26], sng: [5, 9], st: [32, 38], pod: [18, 24], pac: [26, 32], estab: [0.2, 0.5] },
+  agua: { grasa: [0, 2], azuc: [24, 30], sng: [0, 2], st: [26, 34], pod: [22, 28], pac: [28, 34], estab: [0.2, 0.6] },
+};
+const BAL = [
+  ['grasa', 'Grasa', '%'], ['azuc', 'Azúcares totales', '%'], ['lact', 'de los cuales lactosa', '%'], ['sng', 'Sólidos no grasos de leche (SNG)', '%'],
+  ['prot', 'Proteínas', '%'], ['otros', 'Otros sólidos (cacao, fruta, yema, fibra…)', '%'], ['st', 'Sólidos totales', '%'], ['agua', 'Agua', '%'],
+  ['pod', 'POD (dulzor, sacarosa = 100)', ''], ['pac', 'PAC (anticongelante)', ''], ['estab', 'Estabilizante', '%'],
+];
+const rangos = (t) => ({ ...RANGOS_DEF[t], ...(S.config.rangos?.[t] || {}) });
+
+function nutriMP(m) {
+  const n = m?.nutri; if (!n) return null;
+  if (m.id === 'mp-agua') return { kcal: 0, carb: 0, azuc: 0, prot: 0, grasa: 0, sat: 0, trans: 0, fibra: 0, sodio: 0, alc: 0, st: 0, agua: 100, sng: 0, lact: 0, pod: 0, pac: 0, ok: true };
+  const v = n.v || {}; const has = (k) => v[k] != null && v[k] !== '';
+  if (!['kcal', 'carb', 'prot', 'grasa'].every(has)) return null;
+  const g = (k) => (has(k) ? +v[k] : 0);
+  const sal = (g('sodio') * 2.54) / 1000;
+  const st = has('agua') ? Math.max(0, 100 - g('agua') - g('alc')) : g('carb') + g('prot') + g('grasa') + g('fibra') + sal;
+  const agua = has('agua') ? g('agua') : Math.max(0, 100 - st - g('alc'));
+  const az = AZ[n.tipoAz || (n.lacteo ? 'lactosa' : 'sacarosa')];
+  const azuc = has('azuc') ? g('azuc') : 0;
+  const pod = n.tipoAz === 'otro' ? +n.pod || 0 : (azuc * az.pod) / 100;
+  const pac = (n.tipoAz === 'otro' ? +n.pac || 0 : (azuc * az.pac) / 100) + (sal * PAC_SAL) / 100 + (g('alc') * PAC_ALC) / 100;
+  return { kcal: g('kcal'), carb: g('carb'), azuc, prot: g('prot'), grasa: g('grasa'), sat: g('sat'), trans: g('trans'), fibra: g('fibra'), sodio: g('sodio'), alc: g('alc'), st, agua, sng: n.lacteo ? Math.max(0, st - g('grasa')) : 0, lact: n.lacteo && (n.tipoAz || 'lactosa') === 'lactosa' ? azuc : 0, pod, pac, aguaCalc: !has('agua'), faltaAz: !has('azuc') };
+}
+/* Composición de una mezcla: lista de {mp, g} en gramos */
+function nutriMezcla(items) {
+  const tot = { kcal: 0, carb: 0, azuc: 0, prot: 0, grasa: 0, sat: 0, trans: 0, fibra: 0, sodio: 0, alc: 0, st: 0, agua: 0, sng: 0, lact: 0, pod: 0, pac: 0, estab: 0 };
+  let gTot = 0, gFalta = 0; const faltan = [], otraU = [];
+  for (const it of items) {
+    const m = mpPor(it.mp); if (!m) continue;
+    if (it.unidad && it.unidad !== 'g' && it.unidad !== 'ml') { otraU.push(m.nombre); continue; }
+    gTot += it.g;
+    const c = nutriMP(m);
+    if (!c) { gFalta += it.g; if (!faltan.some((f) => f.id === m.id)) faltan.push({ id: m.id, nombre: m.nombre, g: it.g }); else faltan.find((f) => f.id === m.id).g += it.g; continue; }
+    for (const k of Object.keys(tot)) if (k !== 'estab') tot[k] += (c[k] * it.g) / 100;
+    if (m.nutri?.estab) tot.estab += it.g;
+  }
+  const por100 = Object.fromEntries(Object.entries(tot).map(([k, v]) => [k, gTot ? (v / gTot) * 100 : 0]));
+  por100.otros = Math.max(0, por100.st - por100.grasa - por100.sng - (por100.azuc - por100.lact));
+  return { por100, gTot, gFalta, faltan, otraU, completo: !faltan.length && !otraU.length };
+}
+function itemsBase(b) { return b.ingredientes.map((i) => ({ mp: i.mp, g: i.cant, unidad: i.unidad })); }
+function itemsHelado(h) { const b = baseActiva(h.base); return [...(b ? itemsBase(b) : []), ...h.extras.map((x) => ({ mp: x.mp, g: x.cant, unidad: mpPor(x.mp)?.unidad }))]; }
+function tipoBal(clave, b, nombre) {
+  const t = S.config.tipoBal?.[clave]; if (t) return { t, auto: false };
+  const ings = b ? b.ingredientes.map((i) => i.mp) : [];
+  const lacteo = ings.some((id) => id === 'mp-crema' || id === 'mp-leche-en-polvo' || mpPor(id)?.nutri?.lacteo);
+  const txt = norm((nombre || '') + ' ' + (b?.nombre || ''));
+  const fruta = /frutilla|banana|durazno|limon|mandarina|naranja|frutos/.test(txt);
+  return { t: !lacteo ? 'agua' : /chocolate/.test(txt) ? 'chocolate' : fruta ? 'fruta-crema' : 'crema', auto: true };
+}
+function avisosBal(p, t) {
+  const R = rangos(t), out = [];
+  const fuera = (k) => (p[k] < R[k][0] ? -1 : p[k] > R[k][1] ? 1 : 0);
+  if (fuera('pac') > 0) out.push('PAC alto: va a salir blando y derretirse rápido en la vitrina. Probá bajar dextrosa o azúcar total.');
+  if (fuera('pac') < 0) out.push('PAC bajo: va a quedar duro a la temperatura de vitrina. Probá cambiar parte del azúcar por dextrosa.');
+  if (fuera('pod') > 0) out.push('POD alto: muy dulce. Si querés mantener la blandura, cambiá azúcar por dextrosa (endulza menos y anticongela más).');
+  if (fuera('pod') < 0) out.push('POD bajo: puede sentirse poco dulce.');
+  if (fuera('st') < 0) out.push('Pocos sólidos: tiende a formar cristales de hielo y a tener poco cuerpo.');
+  if (fuera('st') > 0) out.push('Muchos sólidos: puede quedar pesado, pastoso o arenoso.');
+  if (fuera('sng') > 0) out.push('SNG alto: riesgo de arenosidad (la lactosa cristaliza). Bajá leche en polvo.');
+  if (fuera('sng') < 0 && t !== 'agua') out.push('SNG bajo: poco cuerpo lácteo. Podés subir leche en polvo.');
+  if (fuera('grasa') > 0) out.push('Grasa alta: empalagoso, sabor que tapa la fruta o el chocolate.');
+  if (fuera('grasa') < 0 && t !== 'agua') out.push('Grasa baja: textura menos cremosa.');
+  if (p.estab > R.estab[1]) out.push('Estabilizante alto: textura gomosa.');
+  if (p.estab < R.estab[0]) out.push('Estabilizante bajo o sin cargar: más riesgo de cristales al guardarlo.');
+  return out;
+}
+const tempServicio = (pac) => -pac / 2;
+function cardBalance(r, t, auto, clave) {
+  const p = r.por100, R = rangos(t);
+  const fila = ([k, n, u]) => { const rg = R[k]; const est = rg ? (p[k] < rg[0] ? 'bajo' : p[k] > rg[1] ? 'alto' : 'ok') : ''; return `<tr${k === 'lact' ? ' class="sub"' : ''}><td>${k === 'lact' ? '&nbsp;&nbsp;' : ''}${n}</td><td class="n"><b class="${est && est !== 'ok' ? 'warn-t' : ''}">${fNum(p[k], 1)}</b>${u ? ' ' + u : ''}${est && est !== 'ok' ? `<br><small class="warn-t">${est}</small>` : est === 'ok' ? '<br><small class="ok-t">✓</small>' : ''}</td><td class="n mut">${rg ? fNum(rg[0], rg[0] % 1 ? 1 : 0) + '–' + fNum(rg[1], rg[1] % 1 ? 1 : 0) : ''}</td></tr>`; };
+  const av = avisosBal(p, t);
+  return `<div class="card"><div class="row-between"><b>Balance técnico</b><label class="mut" style="font-size:.85em">Comparar como <select id="nb-tipo" data-k="${esc(clave)}">${Object.entries(TIPOS_BAL).map(([k, v]) => `<option value="${k}" ${k === t ? 'selected' : ''}>${v}${k === t && auto ? ' (automático)' : ''}</option>`).join('')}</select></label></div>
+    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Por 100 g de mezcla</th><th class="n">Valor</th><th class="n">Rango</th></tr></thead><tbody>${BAL.map(fila).join('')}</tbody></table></div>
+    <p>Temperatura de servicio sugerida: <b>${fNum(tempServicio(p.pac), 0)} °C</b> <small class="mut">(aprox. PAC ÷ 2 bajo cero)</small></p>
+    ${!r.completo ? '<p class="hint">Los avisos aparecen cuando estén todos los datos.</p>' : av.length ? `<div class="note warn">${av.map(esc).join('<br>')}</div>` : r.completo ? '<p class="note ok">Todo dentro de los rangos de referencia.</p>' : ''}
+    <p class="foot">Los rangos son una referencia general de heladería artesanal (propuesta). Ajustalos a tu experiencia en <button class="linkbtn" data-go="nutri-rangos">Rangos de referencia</button>. Solo avisan, no bloquean nada.</p></div>`;
+}
+function cardRotulo(r) {
+  const p = r.por100, por = +S.config.porcion || 0;
+  const v = (k, f) => fNum(p[k] * f, k === 'kcal' || k === 'sodio' ? 0 : 1);
+  const vd = (k, f) => (VD[k] ? fNum((p[k] * f * 100) / VD[k], 0) + ' %' : '');
+  const filas = [['kcal', 'Valor energético'], ['carb', 'Carbohidratos'], ['azuc', '&nbsp;&nbsp;de los cuales azúcares'], ['prot', 'Proteínas'], ['grasa', 'Grasas totales'], ['sat', 'Grasas saturadas'], ['trans', 'Grasas trans'], ['fibra', 'Fibra alimentaria'], ['sodio', 'Sodio']];
+  const u = (k) => (k === 'kcal' ? ' kcal' : k === 'sodio' ? ' mg' : ' g');
+  return `<div class="card"><b>Información nutricional</b>
+    <div class="tbl-wrap"><table class="tbl" style="font-size:.88em"><thead><tr><th></th><th class="n">100 g</th>${por ? `<th class="n">${fNum(por)} g</th><th class="n">%VD*</th>` : ''}</tr></thead><tbody>
+    ${filas.map(([k, n]) => `<tr><td>${n}</td><td class="n">${v(k, 1)}${u(k)}${k === 'kcal' ? `<br><small class="mut">${fNum(p.kcal * 4.184, 0)} kJ</small>` : ''}</td>${por ? `<td class="n">${v(k, por / 100)}${u(k)}</td><td class="n">${vd(k, por / 100)}</td>` : ''}</tr>`).join('')}
+    </tbody></table></div>
+    ${por ? '<p class="foot">*% Valores Diarios con base en una dieta de 2.000 kcal u 8.400 kJ.</p>' : ''}
+    <div class="form"><label for="nb-por">Porción (g)</label><input id="nb-por" inputmode="numeric" value="${por || ''}" placeholder="definí la porción para ver %VD"></div>
+    <p class="hint">Por pote de ½ kg: ${fNum(p.kcal * 5, 0)} kcal. Calculado sobre la mezcla sin aire (el aire no cambia el valor por gramo).</p></div>`;
+}
+function cardFaltan(r) {
+  if (r.completo) return '';
+  const pct = r.gTot ? (r.gFalta / r.gTot) * 100 : 0;
+  return `<div class="note crit"><b>Incompleto:</b> falta la información de ${r.faltan.length} ${r.faltan.length === 1 ? 'ingrediente' : 'ingredientes'} (${fNum(pct, 0)} % del peso). Los números de abajo solo cuentan lo que tiene datos: todavía no sirven para decidir.<br>${r.faltan.map((f) => `<button class="linkbtn" data-go="mp-edit" data-id="${f.id}" data-nut="1">${esc(f.nombre)}</button> <small class="mut">(${fG(f.g)})</small>`).join(' · ')}${r.otraU.length ? `<br>Sin contar (no están en gramos): ${esc(r.otraU.join(', '))}.` : ''}</div>`;
+}
+V.nutri = (st) => {
+  const tab = st.tab || 'helado';
+  const seg = `<div class="seg seg3" role="tablist"><button role="tab" aria-selected="${tab === 'helado'}" data-tab-set="helado">Helados</button><button role="tab" aria-selected="${tab === 'base'}" data-tab-set="base">Bases</button><button role="tab" aria-selected="${tab === 'mp'}" data-tab-set="mp">Materias primas</button></div>`;
+  let body = '';
+  const fila = (go, id, nombre, r, t) => `<button class="li" data-go="${go}" data-id="${id}"><span>${esc(nombre)}<small class="mut"> · ${TIPOS_BAL[t]}</small></span><span class="mut">${r.completo ? `${fNum(r.por100.kcal, 0)} kcal · PAC ${fNum(r.por100.pac, 0)}${avisosBal(r.por100, t).length ? ' <span class="warn-t">· revisar</span>' : ''}` : `<span class="warn-t">faltan ${r.faltan.length}</span>`}</span></button>`;
+  if (tab === 'helado') {
+    const hs = S.helados.filter((h) => h.activa !== false).sort((a, b) => a.nombre.localeCompare(b.nombre));
+    body = `<div class="list">${hs.map((h) => { const b = baseActiva(h.base); return fila('nutri-ver', h.id, h.nombre, nutriMezcla(itemsHelado(h)), tipoBal(h.id, b, h.nombre).t); }).join('')}</div>`;
+  } else if (tab === 'base') {
+    body = `<div class="list">${basesActivas().map((b) => fila('nutri-ver', 'B:' + b.id, b.id + ' ' + b.nombre.replace(/^Base /, ''), nutriMezcla(itemsBase(b)), tipoBal('B:' + b.id, b, '').t)).join('')}</div>`;
+  } else {
+    const usadas = new Set([...basesActivas().flatMap((b) => b.ingredientes.map((i) => i.mp)), ...S.helados.filter((h) => h.activa !== false).flatMap((h) => h.extras.map((x) => x.mp))]);
+    const ms = S.mps.filter((m) => usadas.has(m.id) && m.unidad !== 'unidad').sort((a, b) => !!nutriMP(a) - !!nutriMP(b) || a.nombre.localeCompare(b.nombre));
+    const ok = ms.filter((m) => nutriMP(m)).length;
+    body = `<p class="hint">${ok} de ${ms.length} ingredientes de las recetas tienen datos. Cargalos desde el rótulo del envase (o ARGENFOODS si no tiene rótulo).</p>
+      <div class="list">${ms.map((m) => `<button class="li" data-go="mp-edit" data-id="${m.id}" data-nut="1"><span>${esc(m.nombre)}</span><span class="mut">${nutriMP(m) ? esc(FUENTES_N[m.nutri.fuente] || 'cargado') : '<span class="warn-t">sin datos</span>'}</span></button>`).join('')}</div>`;
+  }
+  return { titulo: 'Información nutricional', html: `${seg}<p class="hint">Calculado de las recetas y de la composición de cada materia prima. Si falta un dato, se marca incompleto: no se estima nada.</p>${body}` };
+};
+V['nutri-ver'] = (st) => {
+  const esBase = st.id.startsWith('B:');
+  const b = esBase ? baseActiva(st.id.slice(2)) : null, h = esBase ? null : heladoPor(st.id);
+  const r = nutriMezcla(esBase ? itemsBase(b) : itemsHelado(h));
+  const { t, auto } = tipoBal(st.id, esBase ? b : baseActiva(h.base), esBase ? '' : h.nombre);
+  return { titulo: esBase ? b.nombre : h.nombre, html: `
+    ${!esBase && !baseActiva(h.base) ? '<p class="note warn">Este helado no tiene base vinculada: solo cuenta sus extras.</p>' : ''}
+    <p class="hint">${esBase ? 'Base sola, una tanda' : 'Una tanda de base + extras'}: ${fG(r.gTot)} de mezcla.</p>
+    ${r.gTot ? cardFaltan(r) + cardBalance(r, t, auto, st.id) + cardRotulo(r) : '<p class="note">Sin ingredientes en gramos para calcular.</p>'}`,
+    after() {
+      if (!r.gTot) return;
+      $('#nb-tipo').onchange = (e) => { S.config.tipoBal = { ...(S.config.tipoBal || {}), [st.id]: e.target.value }; guardar(); render(); };
+      $('#nb-por').onchange = (e) => { const v = Math.round(numIn(e.target.value)); S.config.porcion = v > 0 ? v : null; guardar(); render(); };
+    } };
+};
+V['nutri-rangos'] = () => ({ titulo: 'Rangos de referencia', html: `
+  <p class="hint">Mínimo y máximo por 100 g de mezcla. Valores iniciales: referencia general de heladería artesanal. Cambialos según lo que te da buen resultado.</p>
+  <form id="f-rg" class="form">${Object.entries(TIPOS_BAL).map(([t, n]) => `<fieldset><legend>${n}</legend>${Object.keys(RANGOS_DEF[t]).map((k) => { const rg = rangos(t)[k]; const nom = (BAL.find((x) => x[0] === k) || [])[1]; return `<div class="ing-row"><span style="flex:2">${esc(nom)}</span><input aria-label="${esc(nom)} mínimo" data-t="${t}" data-k="${k}" data-i="0" inputmode="decimal" value="${String(rg[0]).replace('.', ',')}"><input aria-label="${esc(nom)} máximo" data-t="${t}" data-k="${k}" data-i="1" inputmode="decimal" value="${String(rg[1]).replace('.', ',')}"></div>`; }).join('')}</fieldset>`).join('')}
+  <button class="btn primary wide" type="submit">Guardar</button><button class="btn ghost wide" type="button" id="rg-def">Volver a los valores iniciales</button></form>`,
+  after() {
+    $('#f-rg').onsubmit = (e) => { e.preventDefault(); const o = {}; document.querySelectorAll('#f-rg input[data-t]').forEach((x) => { const { t, k, i } = x.dataset; o[t] = o[t] || {}; o[t][k] = o[t][k] || [...rangos(t)[k]]; o[t][k][+i] = numIn(x.value); }); S.config.rangos = o; guardar(); toast('Rangos guardados', 'ok'); atras(); };
+    $('#rg-def').onclick = () => { S.config.rangos = null; guardar(); toast('Valores iniciales', 'ok'); render(); };
+  } });
+/* Formulario dentro de Materia prima */
+function htmlNutriMP(m) {
+  const n = m.nutri || {}, v = n.v || {};
+  if (m.id === 'mp-agua') return '<h2 class="sec">Información nutricional</h2><p class="hint">Agua: 100 % agua, sin calorías (valor estándar).</p>';
+  return `<h2 class="sec" id="nut">Información nutricional (por 100 g)</h2>
+  <p class="hint">Copiá la tabla del rótulo. Si no tiene, usá ARGENFOODS. Mínimo: energía, carbohidratos, proteínas y grasas. Lo vacío queda sin dato (no es cero).</p>
+  <div class="form" id="f-nut">
+    <div class="two">${NUT.map(([k, nom, u]) => `<div><label for="nu-${k}">${nom} (${u})</label><input id="nu-${k}" inputmode="decimal" value="${v[k] != null && v[k] !== '' ? String(v[k]).replace('.', ',') : ''}" autocomplete="off"></div>`).join('')}</div>
+    <div class="two"><div><label for="nu-f">Fuente</label><select id="nu-f"><option value="">Elegí…</option>${Object.entries(FUENTES_N).map(([k, t]) => `<option value="${k}" ${n.fuente === k ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+    <div><label for="nu-ref">Marca o detalle de la fuente</label><input id="nu-ref" value="${esc(n.ref || '')}" autocomplete="off" placeholder="ej.: La Paulina 44 %"></div></div>
+    <label for="nu-az">Tipo de azúcar que tiene</label><select id="nu-az">${Object.entries(AZ).map(([k, a]) => `<option value="${k}" ${(n.tipoAz || (n.lacteo ? 'lactosa' : 'sacarosa')) === k ? 'selected' : ''}>${a.n}${a.pod != null ? ` · POD ${a.pod}, PAC ${a.pac}` : ''}</option>`).join('')}</select>
+    <div class="two" id="nu-pp" ${n.tipoAz === 'otro' ? '' : 'hidden'}><div><label for="nu-pod">POD por 100 g</label><input id="nu-pod" inputmode="decimal" value="${n.pod ?? ''}"></div><div><label for="nu-pac">PAC por 100 g</label><input id="nu-pac" inputmode="decimal" value="${n.pac ?? ''}"></div></div>
+    <label class="check"><input type="checkbox" id="nu-lac" ${n.lacteo ? 'checked' : ''}> Es un lácteo (leche, crema, leche en polvo): sus sólidos no grasos cuentan como SNG</label>
+    <label class="check"><input type="checkbox" id="nu-est" ${n.estab ? 'checked' : ''}> Es estabilizante o neutro</label>
+    ${n.fecha ? `<p class="hint">Cargado el ${fFecha(n.fecha)}${(m.nutriHist || []).length ? ` · ${m.nutriHist.length} ${m.nutriHist.length === 1 ? 'versión anterior guardada' : 'versiones anteriores guardadas'}` : ''}.</p>` : ''}
+  </div>`;
+}
+function leerNutriMP(m) {
+  if (m.id === 'mp-agua' || !$('#f-nut')) return;
+  const v = {}; for (const [k] of NUT) { const s = $('#nu-' + k).value.trim(); if (s !== '') v[k] = numIn(s); }
+  const flags = { lacteo: $('#nu-lac').checked, estab: $('#nu-est').checked, tipoAz: $('#nu-az').value };
+  const nuevo = { v, fuente: $('#nu-f').value, ref: $('#nu-ref').value.trim(), ...flags, pod: flags.tipoAz === 'otro' ? numIn($('#nu-pod').value) : null, pac: flags.tipoAz === 'otro' ? numIn($('#nu-pac').value) : null };
+  const vacio = !Object.keys(v).length;
+  const ant = m.nutri; const igual = ant && JSON.stringify({ ...ant, fecha: undefined }) === JSON.stringify({ ...nuevo, fecha: undefined });
+  if (igual) return;
+  if (vacio && !ant && !flags.lacteo && !flags.estab) return;
+  if (ant && Object.keys(ant.v || {}).length) m.nutriHist = [...(m.nutriHist || []), { ...ant, hasta: new Date().toISOString() }];
+  m.nutri = { ...nuevo, fecha: hoy() };
+}
+function migrarNutri() {
+  if (S.migraciones?.includes('nutri-1')) return;
+  const a = mpPor('mp-agua'); if (a && !a.nutri) a.nutri = { v: { agua: 100 }, fuente: 'estandar', ref: 'Agua pura', fecha: hoy() };
+  const z = mpPor('mp-azucar'); if (z && !z.nutri) z.nutri = { v: { kcal: 400, carb: 100, azuc: 100, prot: 0, grasa: 0, sat: 0, trans: 0, fibra: 0, sodio: 0, agua: 0 }, fuente: 'estandar', ref: 'Sacarosa pura (composición química)', tipoAz: 'sacarosa', fecha: hoy() };
+  for (const id of ['mp-crema', 'mp-leche-en-polvo']) { const m = mpPor(id); if (m && !m.nutri) m.nutri = { v: {}, lacteo: true, tipoAz: 'lactosa' }; }
+  { const m = mpPor('mp-dextrosa'); if (m && !m.nutri) m.nutri = { v: {}, tipoAz: 'dextrosa' }; }
+  { const m = mpPor('mp-neutro'); if (m && !m.nutri) m.nutri = { v: {}, estab: true }; }
+  S.migraciones = S.migraciones || []; S.migraciones.push('nutri-1');
+}
 
 /* ----- Vender ----- */
 V.vender = () => {
@@ -2186,6 +2392,7 @@ function migrar3() {
   if (!S.migraciones?.includes('pres-1')) { const sem = { 'mp-frutilla': [{ nombre: 'bolsa', cant: 400 }], 'mp-durazno-en-almibar': [{ nombre: 'lata', cant: 435 }] }; for (const [id, ps] of Object.entries(sem)) { const m = mpPor(id); if (m && !presDe(m).length) m.presentaciones = ps; } S.migraciones = S.migraciones || []; S.migraciones.push('pres-1'); }
   asegurarMPsLimon();
   if (!mpPor(HUEVOS_ID)) { S.mps.push({ id: HUEVOS_ID, nombre: 'Huevos', alias: ['Huevo', 'Maple de huevos'], unidad: 'unidad', controlStock: true, minimo: 0, unificado: false, nota: 'Stock en unidades (pedido del usuario 3/12/2026). Las recetas siguen en gramos de huevo entero y yema; al producir se convierten a huevos con el promedio del pesaje.' }); for (const t of Object.values(HUEVOS)) { const m = mpPor(t.mp); if (m) { m.controlStock = false; m.nota = ((m.nota || '') + ' Desde 3/12/2026 el stock se lleva en Huevos (unidades).').trim(); } } }
+  migrarNutri();
   for (const e of ENVASES) if (!mpPor(ENV_MP[e.id].id)) S.mps.push({ ...ENV_MP[e.id], alias: [], unidad: 'unidad', controlStock: true, minimo: 0, unificado: false, nota: 'Envase: se descuenta al producir helado' });
 }
 const ENV_MP = { pote: { id: 'mp-envase-pote', nombre: 'Envase: pote telgopor ½ kg' }, balde: { id: 'mp-envase-balde', nombre: 'Envase: balde plástico 3 kg' }, potecito: { id: 'mp-envase-potecito', nombre: 'Envase: potecito polipapel 180 g' } };
