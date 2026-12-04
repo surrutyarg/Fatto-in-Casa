@@ -149,7 +149,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v47';
+const APP_VERSION = '2.1 (etapa 3) · v49';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -193,6 +193,14 @@ async function guardarHist() {
 /* Fotos de comprobantes: aparte del estado (no inflan el respaldo .json); se suben a Drive en una carpeta propia. */
 async function fotoPut(id, blob) { const db = await idb(); await new Promise((res, rej) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(blob, 'foto:' + id); t.oncomplete = res; t.onerror = () => rej(t.error); }); }
 async function fotoGet(id) { try { const db = await idb(); return await new Promise((res) => { const t = db.transaction('kv').objectStore('kv').get('foto:' + id); t.onsuccess = () => res(t.result || null); t.onerror = () => res(null); }); } catch (e) { return null; } }
+/* Varias fotos por comprobante (ticket largo): se acumulan en orden cada vez que se elige o se saca una. */
+function fotosForm(inSel, hintSel) {
+  const L = []; const inp = $(inSel), h = $(hintSel); const h0 = h.textContent;
+  const pintar = () => { h.innerHTML = L.length ? `${L.length} ${L.length === 1 ? 'foto lista' : 'fotos listas'} (${fNum(L.reduce((a, b) => a + b.size, 0) / 1024, 0)} KB). Podés sumar otra. <button type="button" class="linkbtn" data-fq="1">Quitar las fotos</button>` : esc(h0); const q = h.querySelector('[data-fq]'); if (q) q.onclick = () => { L.length = 0; inp.value = ''; pintar(); }; };
+  inp.onchange = async () => { for (const f of [...inp.files]) { if (L.length >= 6) { toast('Máximo 6 fotos por comprobante', 'err'); break; } try { const b = await comprimirFoto(f); if (b.size > 4e6) { toast('Un archivo es muy grande (más de 4 MB)', 'err'); continue; } L.push(b); } catch (er) { toast('No se pudo leer una imagen', 'err'); } } inp.value = ''; pintar(); };
+  return { n: () => L.length, async guardar() { if (!L.length) return null; const fs = []; for (const b of L) { const id = uid('cp'); await fotoPut(id, b); fs.push({ id, tipo: b.type || 'image/jpeg', tam: b.size, driveId: null }); } return { ...fs[0], fecha: new Date().toISOString(), ...(fs.length > 1 ? { mas: fs.slice(1) } : {}) }; } };
+}
+const fotosDe = (comp) => (comp ? [comp, ...(comp.mas || [])] : []);
 async function comprimirFoto(file) {
   if (!file.type.startsWith('image/')) return file;
   const img = await new Promise((ok, mal) => { const i = new Image(); i.onload = () => ok(i); i.onerror = mal; i.src = URL.createObjectURL(file); });
@@ -443,9 +451,9 @@ V.compras = () => {
   const usado = consumosPorCompra();
   const cs = S.compras.filter((c) => !c.anulada).sort((a, b) => (b.fecha + b.creado).localeCompare(a.fecha + a.creado)).slice(0, 60);
   return { titulo: 'Compras', html: `
-    <button class="btn primary wide" data-go="compra-nueva">Registrar compra</button>
+    <div class="row-btns"><button class="btn primary" data-go="compra-nueva">Registrar compra</button><button class="btn ghost" data-go="compra-multi">Varios ítems (un recibo)</button></div>
     <p class="hint">Cada compra es un lote: guarda la marca y el precio. Las producciones usan primero el lote más viejo.</p>
-    ${cs.length ? `<div class="list">${cs.map((c) => { const m = mpPor(c.mp); const r = restanteCompra(c, usado); return `<button class="li" data-go="compra-ver" data-id="${c.id}"><span>${esc(m?.nombre)}<small class="mut"> · ${c.inicial ? 'stock inicial' + (c.precio > 0 ? '' : ', sin precio') : esc(c.marca || 'sin marca')} · ${fFecha(c.fecha)}</small></span><span class="qty">${fCant(c.cantidad, m?.unidad)}<small>${r <= 0 ? 'usado' : 'quedan ' + fCant(r, m?.unidad)}</small></span></button>`; }).join('')}</div>`
+    ${cs.length ? `<div class="list">${cs.map((c) => { const m = mpPor(c.mp); const r = restanteCompra(c, usado); return `<button class="li" data-go="compra-ver" data-id="${c.id}"><span>${esc(m?.nombre)}<small class="mut"> · ${c.inicial ? 'stock inicial' + (c.precio > 0 ? '' : ', sin precio') : esc(c.marca || 'sin marca')}${c.proveedor ? ' · ' + esc(c.proveedor) : ''} · ${fFecha(c.fecha)}${c.comprobante ? ' · 📎' : ''}</small></span><span class="qty">${fCant(c.cantidad, m?.unidad)}<small>${r <= 0 ? 'usado' : 'quedan ' + fCant(r, m?.unidad)}</small></span></button>`; }).join('')}</div>`
       : `<div class="empty"><p>Todavía no hay compras. Los precios se empiezan a cargar con cada compra desde el 1/12/2026.</p></div>`}` };
 };
 V['compra-nueva'] = (st) => {
@@ -465,8 +473,8 @@ V['compra-nueva'] = (st) => {
       <p class="hint" id="c-eq"></p><p class="hint" id="c-pk"></p>
       <label for="c-f">Fecha</label><input id="c-f" type="date" value="${hoy()}" required>
       <label for="c-n">Nota (opcional)</label><input id="c-n" autocomplete="off" placeholder="proveedor, lote del envase, vencimiento…">
-      <label for="c-foto">Foto del recibo o factura (opcional)</label><input id="c-foto" type="file" accept="image/*,application/pdf">
-      <p class="hint" id="c-foto-h">${ed?.comprobante ? 'Ya tiene comprobante. Si elegís otro, reemplaza al actual (el anterior queda guardado).' : 'Sacale una foto o elegila de la galería. Se achica para que no ocupe tanto.'}</p>
+      <label for="c-foto">Foto del recibo o factura (opcional)</label><input id="c-foto" type="file" accept="image/*,application/pdf" multiple>
+      <p class="hint" id="c-foto-h">${ed?.comprobante ? 'Ya tiene comprobante. Si elegís otro, reemplaza al actual (el anterior queda guardado).' : 'Sacale una o varias fotos (un ticket largo, en partes) o elegilas de la galería. Se achican para que no ocupen tanto.'}</p>
       <button class="btn primary wide" type="submit">${ed ? 'Guardar cambios' : 'Guardar compra'}</button>
     </form>`,
     after() {
@@ -488,9 +496,8 @@ V['compra-nueva'] = (st) => {
       };
       ['change', 'input'].forEach((ev) => $('#f-compra').addEventListener(ev, upd)); upd();
       if (ed) { const m0 = mpPor(ed.mp); const k = ed.presentacion ? presDe(m0).findIndex((x) => x.nombre === ed.presentacion.nombre && x.cant === ed.presentacion.cant) : -1; const us = $('#c-u'); if (k >= 0) { us.value = 'pres:' + k; $('#c-cant').value = String(ed.presentacion.n).replace('.', ','); } else us.value = m0?.unidad === 'g' ? 'kg' : m0?.unidad === 'ml' ? 'l' : 'unidad'; upd(); }
-      let FOTO = null;
-      $('#c-foto').onchange = async (e) => { const f = e.target.files[0]; if (!f) { FOTO = null; return; } try { FOTO = await comprimirFoto(f); if (FOTO.size > 4e6) { toast('El archivo es muy grande (más de 4 MB)', 'err'); FOTO = null; e.target.value = ''; return; } $('#c-foto-h').textContent = `Listo: ${fNum(FOTO.size / 1024, 0)} KB. Se guarda con la compra.`; } catch (er) { FOTO = null; toast('No se pudo leer la imagen', 'err'); } };
-      const conFoto = async (datos) => { if (!FOTO) return datos; const id = uid('cp'); await fotoPut(id, FOTO); return { ...datos, comprobante: { id, tipo: FOTO.type || 'image/jpeg', tam: FOTO.size, fecha: new Date().toISOString(), driveId: null } }; };
+      const FOTOS = fotosForm('#c-foto', '#c-foto-h');
+      const conFoto = async (datos) => { const comp = await FOTOS.guardar(); return comp ? { ...datos, comprobante: comp } : datos; };
       $('#f-compra').onsubmit = async (e) => {
         e.preventDefault();
         let mpId = sel.value;
@@ -540,6 +547,7 @@ V['compra-ver'] = (st) => {
     <div class="card"><p class="big-name">${esc(m?.nombre)}</p>
       <dl class="dl"><dt>Marca</dt><dd>${esc(c.marca || 'sin marca')}</dd><dt>Fecha</dt><dd>${fFecha(c.fecha)}</dd><dt>Cantidad</dt><dd>${fCant(c.cantidad, m?.unidad)}</dd>
       <dt>Precio</dt><dd>${c.precio ? fPesos(c.precio) + (m?.unidad !== 'unidad' ? ` (${fPesos((c.precio / c.cantidad) * 1000)} por ${m?.unidad === 'ml' ? 'litro' : 'kg'})` : '') : 'sin precio'}</dd>${c.nota ? `<dt>Nota</dt><dd>${esc(c.nota)}</dd>` : ''}</dl></div>
+    ${c.recibo ? (() => { const n = S.compras.filter((x) => x.recibo === c.recibo).length; return `<button class="li" data-go="recibo-ver" data-id="${c.recibo}"><span>Parte de un recibo${c.proveedor ? ' de ' + esc(c.proveedor) : ''}${c.compTipo ? ' · ' + esc(TIPO_COMP[c.compTipo]) + (c.compNro ? ' Nº ' + esc(c.compNro) : '') : ''}</span><span class="mut">${n} ${n === 1 ? 'ítem' : 'ítems'} ›</span></button>`; })() : ''}
     <h2 class="sec">Comprobante</h2>
     ${c.comprobante ? `<div class="card" id="cp-box"><p class="mut">Cargando…</p></div>` : `<p class="hint">Sin foto del recibo.${c.anulada ? '' : ' Tocá Modificar para agregarla.'}</p>`}
     <h2 class="sec">Dónde se usó este lote</h2>
@@ -552,6 +560,108 @@ V['compra-ver'] = (st) => {
       if (c.anulada) return;
       $('#modif').onclick = () => verificarIdentidad('Modificar compra', () => ir('compra-nueva', { edit: c.id }));
       $('#anular').onclick = () => confirmar('Anular compra', usos.length ? 'Este lote ya se usó en producciones. Si lo anulás, esas producciones quedan sin este lote asignado y el stock baja. ¿Seguro?' : 'La compra deja de contar para el stock y el precio. Queda en el respaldo como anulada.', 'Anular', () => { c.anulada = true; guardar(); toast('Compra anulada'); atras(); }, true);
+    } };
+};
+
+/* ----- Compra con varios ítems en un solo recibo (pedido del usuario 4/12/2026) -----
+   Cada renglón se guarda como una compra (un lote) con el mismo "recibo": así stock, costos y lotes siguen igual. */
+const TIPO_COMP = { factura: 'Factura', remito: 'Remito', ticket: 'Ticket', sin: 'Sin comprobante' };
+const unidadesDe = (m) => [...(m ? presDe(m).map((x, i) => ['pres:' + i, plural(x.nombre) + ' de ' + fCant(x.cant, m.unidad)]) : []), ...(m?.unidad === 'unidad' ? [['unidad', 'unidades']] : m?.unidad === 'ml' ? [['l', 'litros'], ['ml', 'ml']] : [['kg', 'kg'], ['g', 'g']])];
+function cantBase(m, c, u) { if (u.startsWith('pres:')) { const pr = presDe(m)[+u.slice(5)]; return { cantidad: c * pr.cant, presentacion: { nombre: pr.nombre, cant: pr.cant, n: c } }; } return { cantidad: u === 'kg' || u === 'l' ? c * 1000 : c }; }
+V['compra-multi'] = (st) => {
+  const d = st.d || { proveedor: '', fecha: hoy(), tipo: 'factura', nro: '', nota: '', lineas: [{ mp: '', marca: '', cant: '', u: '', precio: '' }] };
+  const mopts = (sel) => `<option value="">Elegí…</option>` + [...S.mps].sort((a, b) => a.nombre.localeCompare(b.nombre)).map((m) => `<option value="${m.id}" ${m.id === sel ? 'selected' : ''}>${esc(m.nombre)}</option>`).join('');
+  const provs = [...new Set(S.compras.map((c) => c.proveedor).filter(Boolean))];
+  return { titulo: 'Compra con varios ítems', html: `
+    <form id="f-cm" class="form">
+      <label for="cm-pv">Proveedor</label><input id="cm-pv" value="${esc(d.proveedor)}" list="provs" autocomplete="off" placeholder="ej.: Distribuidora X">
+      <datalist id="provs">${provs.map((x) => `<option value="${esc(x)}">`).join('')}</datalist>
+      <div class="two"><div><label for="cm-f">Fecha</label><input id="cm-f" type="date" value="${esc(d.fecha)}" required></div>
+      <div><label for="cm-t">Comprobante</label><select id="cm-t">${Object.entries(TIPO_COMP).map(([k, v]) => `<option value="${k}" ${d.tipo === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div></div>
+      <label for="cm-nro">Número de comprobante (opcional)</label><input id="cm-nro" value="${esc(d.nro)}" autocomplete="off">
+      ${d.lineas.map((l, k) => { const m = mpPor(l.mp); const us = unidadesDe(m); return `<fieldset><legend>Ítem ${k + 1}</legend>
+        <label for="cm-mp-${k}">Materia prima</label><select id="cm-mp-${k}" data-k="${k}" class="cm-mp">${mopts(l.mp)}</select>
+        <label for="cm-ma-${k}">Marca</label><input id="cm-ma-${k}" value="${esc(l.marca)}" list="marcas" autocomplete="off">
+        <div class="three"><div><label for="cm-c-${k}">Cantidad</label><input id="cm-c-${k}" inputmode="decimal" value="${esc(l.cant)}" autocomplete="off"></div>
+        <div><label for="cm-u-${k}">Unidad</label><select id="cm-u-${k}">${us.map(([v, t]) => `<option value="${v}" ${l.u === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
+        <div><label for="cm-p-${k}">Precio ($)</label><input id="cm-p-${k}" inputmode="decimal" value="${esc(l.precio)}" autocomplete="off"></div></div>
+        ${d.lineas.length > 1 ? `<button type="button" class="linkbtn cm-del" data-k="${k}">Quitar este ítem</button>` : ''}</fieldset>`; }).join('')}
+      <datalist id="marcas">${[...new Set(S.compras.map((c) => c.marca).filter(Boolean))].map((m) => `<option value="${esc(m)}">`).join('')}</datalist>
+      <button type="button" class="btn ghost" id="cm-add">Agregar otro ítem</button>
+      <p class="hint" id="cm-tot"></p>
+      <label for="cm-foto">Foto del recibo o factura (opcional)</label><input id="cm-foto" type="file" accept="image/*,application/pdf" multiple>
+      <p class="hint" id="cm-foto-h">Fotos para todo el recibo: si es un ticket largo, sacá varias, en orden.</p>
+      <label for="cm-n">Nota (opcional)</label><input id="cm-n" value="${esc(d.nota)}" autocomplete="off">
+      <button class="btn primary wide" type="submit">Guardar compra</button>
+    </form>`,
+    after() {
+      const leer = () => ({ proveedor: $('#cm-pv').value, fecha: $('#cm-f').value, tipo: $('#cm-t').value, nro: $('#cm-nro').value, nota: $('#cm-n').value, lineas: d.lineas.map((_, k) => ({ mp: $('#cm-mp-' + k).value, marca: $('#cm-ma-' + k).value, cant: $('#cm-c-' + k).value, u: $('#cm-u-' + k).value, precio: $('#cm-p-' + k).value })) });
+      const tot = () => { const n = leer(); const t = n.lineas.reduce((a, l) => a + numIn(l.precio), 0); $('#cm-tot').textContent = `Total del recibo: ${fPesos(t)} (${n.lineas.length} ${n.lineas.length === 1 ? 'ítem' : 'ítems'})`; };
+      $('#f-cm').addEventListener('input', tot); tot();
+      document.querySelectorAll('.cm-mp').forEach((s) => (s.onchange = () => { const n = leer(); const k = +s.dataset.k; n.lineas[k].u = unidadesDe(mpPor(n.lineas[k].mp))[0]?.[0] || ''; reemplazar('compra-multi', { d: n }); }));
+      $('#cm-add').onclick = () => { const n = leer(); n.lineas.push({ mp: '', marca: '', cant: '', u: '', precio: '' }); reemplazar('compra-multi', { d: n }); };
+      document.querySelectorAll('.cm-del').forEach((b) => (b.onclick = () => { const n = leer(); n.lineas.splice(+b.dataset.k, 1); reemplazar('compra-multi', { d: n }); }));
+      const FOTOS = fotosForm('#cm-foto', '#cm-foto-h');
+      $('#f-cm').onsubmit = async (e) => {
+        e.preventDefault(); const n = leer();
+        const ls = n.lineas.filter((l) => l.mp || l.cant);
+        if (!ls.length) { toast('Cargá al menos un ítem', 'err'); return; }
+        for (const [k, l] of ls.entries()) { if (!mpPor(l.mp)) { toast(`Ítem ${k + 1}: elegí la materia prima`, 'err'); return; } if (!(numIn(l.cant) > 0)) { toast(`Ítem ${k + 1}: la cantidad tiene que ser mayor que cero`, 'err'); return; } }
+        let comp = null;
+        try { comp = await FOTOS.guardar(); } catch (er) { toast('No se pudo guardar la foto en este dispositivo', 'err'); return; }
+        const rid = uid('rc'); const ahora = new Date().toISOString();
+        for (const l of ls) { const m = mpPor(l.mp); S.compras.push({ id: uid('co'), mp: m.id, marca: l.marca.trim(), ...cantBase(m, numIn(l.cant), l.u || unidadesDe(m)[0][0]), precio: numIn(l.precio), fecha: n.fecha, nota: n.nota.trim(), recibo: rid, proveedor: n.proveedor.trim(), compTipo: n.tipo, compNro: n.nro.trim(), ...(comp ? { comprobante: comp } : {}), creado: ahora }); }
+        guardar(); toast(`Compra guardada: ${ls.length} ${ls.length === 1 ? 'ítem' : 'ítems'}. Stock y precios actualizados.`, 'ok'); pila.pop(); reemplazar('recibo-ver', { id: rid });
+      };
+    } };
+};
+V['recibo-ver'] = (st) => {
+  const ls = S.compras.filter((c) => c.recibo === st.id); if (!ls.length) return V.compras();
+  const c0 = ls[0]; const act = ls.filter((c) => !c.anulada);
+  return { titulo: 'Recibo de compra', html: `
+    <div class="card"><p class="big-name">${esc(c0.proveedor || 'Sin proveedor')}</p>
+      <dl class="dl"><dt>Fecha</dt><dd>${fFecha(c0.fecha)}</dd><dt>Comprobante</dt><dd>${esc(TIPO_COMP[c0.compTipo] || '—')}${c0.compNro ? ' Nº ' + esc(c0.compNro) : ''}</dd><dt>Total</dt><dd>${fPesos(act.reduce((a, c) => a + (c.precio || 0), 0))}</dd>${c0.nota ? `<dt>Nota</dt><dd>${esc(c0.nota)}</dd>` : ''}</dl></div>
+    <h2 class="sec">Ítems</h2>
+    <div class="list">${ls.map((c) => { const m = mpPor(c.mp); return `<button class="li" data-go="compra-ver" data-id="${c.id}"><span>${esc(m?.nombre)}<small class="mut"> · ${esc(c.marca || 'sin marca')}${c.anulada ? ' · anulada' : ''}</small></span><span class="qty">${fCant(c.cantidad, m?.unidad)}<small>${c.precio ? fPesos(c.precio) : 'sin precio'}</small></span></button>`; }).join('')}</div>
+    <p class="hint">Tocá un ítem para verlo o modificarlo (con huella).</p>
+    <h2 class="sec">Comprobante</h2>
+    ${c0.comprobante ? '<div class="card" id="cp-box"><p class="mut">Cargando…</p></div>' : '<p class="hint">Sin foto del recibo.</p>'}
+    <button class="btn ghost wide" id="rc-mod">Modificar proveedor, fecha, comprobante o foto</button>`,
+    after() {
+      if (c0.comprobante) mostrarComprobante(c0);
+      $('#rc-mod').onclick = () => verificarIdentidad('Modificar recibo', () => ir('recibo-edit', { id: st.id }));
+    } };
+};
+V['recibo-edit'] = (st) => {
+  const ls = S.compras.filter((c) => c.recibo === st.id); const c0 = ls[0];
+  return { titulo: 'Modificar recibo', html: `
+    <p class="note">Se aplica a los ${ls.length} ítems del recibo. La versión anterior de cada uno queda en su historial.</p>
+    <form id="f-re" class="form">
+      <label for="re-pv">Proveedor</label><input id="re-pv" value="${esc(c0.proveedor || '')}" autocomplete="off">
+      <div class="two"><div><label for="re-f">Fecha</label><input id="re-f" type="date" value="${esc(c0.fecha)}" required></div>
+      <div><label for="re-t">Comprobante</label><select id="re-t">${Object.entries(TIPO_COMP).map(([k, v]) => `<option value="${k}" ${c0.compTipo === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div></div>
+      <label for="re-nro">Número de comprobante</label><input id="re-nro" value="${esc(c0.compNro || '')}" autocomplete="off">
+      <label for="re-foto">Foto del recibo${c0.comprobante ? ' (reemplaza la actual; la anterior queda guardada)' : ''}</label><input id="re-foto" type="file" accept="image/*,application/pdf" multiple>
+      <p class="hint" id="re-foto-h"></p>
+      <button class="btn primary wide" type="submit">Guardar cambios</button>
+    </form>`,
+    after() {
+      const FOTOS = fotosForm('#re-foto', '#re-foto-h');
+      $('#f-re').onsubmit = async (e) => {
+        e.preventDefault();
+        const comp = await FOTOS.guardar();
+        const nv = { proveedor: $('#re-pv').value.trim(), fecha: $('#re-f').value, compTipo: $('#re-t').value, compNro: $('#re-nro').value.trim() };
+        const ahora = new Date().toISOString(); let n = 0;
+        for (const c of ls) {
+          const cambios = Object.keys(nv).filter((k) => String(c[k] ?? '') !== String(nv[k] ?? '')).concat(comp ? ['comprobante'] : []);
+          if (!cambios.length) continue;
+          const ant = JSON.parse(JSON.stringify(c)); delete ant.historial;
+          c.historial = [...(c.historial || []), { ...ant, hasta: ahora, cambios }];
+          Object.assign(c, nv, comp ? { comprobante: comp } : {}, { editado: ahora }); n++;
+        }
+        if (!n) { toast('No cambiaste nada'); atras(); return; }
+        guardar(); toast('Recibo modificado', 'ok'); atras();
+      };
     } };
 };
 
@@ -2135,28 +2245,38 @@ async function carpetaComprobantes() {
 }
 /* Sube a Drive las fotos de comprobantes que todavía no están allá. Devuelve cuántas subió. */
 async function subirComprobantes() {
-  const pend = S.compras.filter((c) => c.comprobante && !c.comprobante.driveId); if (!pend.length) return 0;
+  const pend = S.compras.filter((c) => fotosDe(c.comprobante).some((f) => !f.driveId)); if (!pend.length) return 0;
   const carpeta = await carpetaComprobantes(); let n = 0;
+  const limpio = (t) => String(t || '').replace(/[^\wáéíóúñÁÉÍÓÚÑ ]+/g, '');
   for (const c of pend) {
-    const blob = await fotoGet(c.comprobante.id); if (!blob) continue;
-    const ext = (c.comprobante.tipo || '').includes('pdf') ? 'pdf' : 'jpg';
-    const nombre = `${c.fecha}_${(mpNombre(c.mp) || '').replace(/[^\wáéíóúñÁÉÍÓÚÑ ]+/g, '')}_${(c.marca || 'sin marca').replace(/[^\wáéíóúñÁÉÍÓÚÑ ]+/g, '')}_${c.comprobante.id}.${ext}`;
-    const b = 'fattoimg' + Date.now(); const meta = { name: nombre, parents: [carpeta], description: `Comprobante de compra ${c.id}` };
-    const cuerpo = new Blob([`--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${b}\r\nContent-Type: ${c.comprobante.tipo || 'image/jpeg'}\r\n\r\n`, blob, `\r\n--${b}--`]);
-    const r = await (await dFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + b }, body: cuerpo })).json();
-    if (r.id) { c.comprobante.driveId = r.id; n++; }
+    const fs = fotosDe(c.comprobante);
+    for (const [k, f] of fs.entries()) {
+      if (f.driveId) continue;
+      const blob = await fotoGet(f.id); if (!blob) continue;
+      const ext = (f.tipo || '').includes('pdf') ? 'pdf' : 'jpg';
+      const nombre = `${c.fecha}_${limpio(c.proveedor || mpNombre(c.mp))}_${limpio(c.proveedor ? '' : c.marca || 'sin marca')}${fs.length > 1 ? '_' + (k + 1) + 'de' + fs.length : ''}_${f.id}.${ext}`.replace(/__+/g, '_');
+      const b = 'fattoimg' + Date.now(); const meta = { name: nombre, parents: [carpeta], description: `Comprobante de compra ${c.recibo || c.id}` };
+      const cuerpo = new Blob([`--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${b}\r\nContent-Type: ${f.tipo || 'image/jpeg'}\r\n\r\n`, blob, `\r\n--${b}--`]);
+      const r = await (await dFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + b }, body: cuerpo })).json();
+      if (r.id) { for (const x of S.compras) for (const y of fotosDe(x.comprobante)) if (y.id === f.id) y.driveId = r.id; n++; }
+    }
   }
   return n;
 }
 async function mostrarComprobante(c) {
   const box = $('#cp-box'); if (!box) return;
-  let blob = await fotoGet(c.comprobante.id);
-  if (!blob && c.comprobante.driveId && driveOk()) { try { blob = await (await dFetch(`https://www.googleapis.com/drive/v3/files/${c.comprobante.driveId}?alt=media`)).blob(); await fotoPut(c.comprobante.id, blob); } catch (e) { blob = null; } }
+  const fs = fotosDe(c.comprobante); const partes = [];
+  for (const [k, f] of fs.entries()) {
+    let blob = await fotoGet(f.id);
+    if (!blob && f.driveId && driveOk()) { try { blob = await (await dFetch(`https://www.googleapis.com/drive/v3/files/${f.driveId}?alt=media`)).blob(); await fotoPut(f.id, blob); } catch (e) { blob = null; } }
+    const tit = fs.length > 1 ? `Foto ${k + 1} de ${fs.length}` : 'Foto del recibo';
+    if (!blob) { partes.push(`<p class="hint">${tit}: ${f.driveId ? 'está en tu Drive. Conectá Drive (Respaldo) para verla en este equipo.' : 'quedó en el equipo donde se cargó la compra.'}</p>`); continue; }
+    const url = URL.createObjectURL(blob);
+    partes.push((blob.type || '').includes('pdf') ? `<a class="btn ghost wide" href="${url}" target="_blank" rel="noopener">Abrir PDF${fs.length > 1 ? ' (' + (k + 1) + ')' : ''}</a>` : `${fs.length > 1 ? `<p class="mut" style="margin:8px 0 4px">${tit}</p>` : ''}<a href="${url}" target="_blank" rel="noopener"><img src="${url}" alt="${tit}" style="width:100%;border-radius:12px;display:block"></a>`);
+  }
   if (!$('#cp-box')) return;
-  const dr = c.comprobante.driveId ? 'Guardado también en tu Drive (carpeta "Fatto in Casa - comprobantes").' : 'Solo en este dispositivo: se sube a Drive la próxima vez que se guarde la copia automática.';
-  if (!blob) { box.innerHTML = `<p class="hint">${c.comprobante.driveId ? 'La foto está en tu Drive. Conectá Drive (Respaldo) para verla en este equipo.' : 'La foto quedó en el equipo donde se cargó la compra.'}</p>`; return; }
-  const url = URL.createObjectURL(blob);
-  box.innerHTML = (blob.type || '').includes('pdf') ? `<a class="btn ghost wide" href="${url}" target="_blank" rel="noopener">Abrir PDF del comprobante</a><p class="hint">${dr}</p>` : `<a href="${url}" target="_blank" rel="noopener"><img src="${url}" alt="Foto del recibo" style="width:100%;border-radius:12px;display:block"></a><p class="hint">Tocá la foto para verla grande. ${dr}</p>`;
+  const enDrive = fs.every((f) => f.driveId);
+  box.innerHTML = partes.join('') + `<p class="hint">Tocá una foto para verla grande. ${enDrive ? 'Guardado también en tu Drive (carpeta "Fatto in Casa - comprobantes").' : 'Solo en este dispositivo: se sube a Drive la próxima vez que se guarde la copia automática.'}</p>`;
 }
 /* Después de cada cambio, si hay permiso vigente, sube la copia (espera 15 s para juntar varios cambios). */
 function programarDrive() {
