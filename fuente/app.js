@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v56';
+const APP_VERSION = '2.1 (etapa 3) · v57';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -1087,6 +1087,18 @@ function vincularBases(p, ids) {
   p.prodBases = c.ids; p.reglaBase = 2; if (g) p.grupo = g;
   for (const m of c.miembros) { m.prodBases = [...c.ids]; if (g) m.grupo = g; }
 }
+/* Corregir con qué versión de la receta se hizo una tanda (pedido del usuario 4/12/2026). No borra: lo anterior queda en p.correcciones. */
+function corregirVersionBase(p, ver) {
+  const b = S.bases.find((x) => x.id === p.base && x.version === ver); if (!b) return false;
+  const antes = { baseVersion: p.baseVersion, consumos: p.consumos, rendimientoEsperado: p.rendimientoEsperado, sinDescontar: p.sinDescontar || [] };
+  const an = p.anulada; p.anulada = true; /* que sus propios lotes no cuenten al reasignar */
+  let ls; try { ls = lineasConLotes(lineasBase(b, p.mult || 1), {}); } finally { p.anulada = an; }
+  p.baseVersion = b.version; p.rendimientoEsperado = b.rendimiento ? ((p.mult || 1) === 1 ? b.rendimiento : r5(b.rendimiento * p.mult)) : null;
+  p.consumos = ls.filter((l) => !l.otraUnidad).map((l) => ({ mp: l.mp, g: l.g, unidad: l.unidad, lotes: l.lotes, sinLote: l.sinLote, chico: l.chico, ...(l.huevos ? { huevos: l.huevos } : {}) }));
+  p.sinDescontar = ls.filter((l) => l.otraUnidad).map((l) => ({ mp: l.mp, cant: l.g, unidad: l.unidad }));
+  p.correcciones = [...(p.correcciones || []), { fecha: new Date().toISOString(), motivo: `se hizo con la versión ${ver} de la receta`, antes }];
+  return true;
+}
 function cerrarBases(ids, fecha) { for (const id of ids) { const pb = S.producciones.find((x) => x.id === id); if (pb && !pb.usadaEn && !pb.cerrada) pb.cerrada = { fecha: fecha || hoy(), creado: new Date().toISOString() }; } }
 function confirmarCierre(ids, luego) {
   const c = conjuntoBases(ids); const sab = [...new Set(c.miembros.map((m) => heladoPor(m.helado)?.nombre).filter(Boolean))];
@@ -1376,6 +1388,8 @@ V['prod-ver'] = (st) => {
       ${ENVASES.some((e) => p.pesajes?.[e.id]?.length) ? `<dt>Pesajes</dt><dd>${ENVASES.filter((e) => p.pesajes[e.id]?.length).map((e) => `${e.nombre}: ${p.pesajes[e.id].join(', ')} g`).join('<br>')}</dd>` : ''}</dl>`
       : p.tipo === 'exprimido' ? `<dl class="dl"><dt>${esc(frutaDe(p).nombre)}</dt><dd>${fG(p.limonG)}</dd><dt>${frutaDe(p).pelado ? 'Pelada' : 'Jugo'}</dt><dd>${fG(p.jugoG)}</dd><dt>Rendimiento</dt><dd><b>${fPct(p.jugoG / p.limonG)}</b></dd><dt>Costo ${frutaDe(p).pelado ? 'de la pelada' : 'del jugo'}</dt><dd>${(() => { const c = S.compras.find((x) => x.id === p.compraJugo); return c && c.precio > 0 ? fPesos(c.precio) + ' (' + fPesos(c.precio / c.cantidad * 1000) + '/kg)' : 'sin precio de la fruta'; })()}</dd></dl>`
       : `<dl class="dl"><dt>Rendimiento esperado</dt><dd>${p.rendimientoEsperado ? fG(p.rendimientoEsperado) : 'sin dato'}</dd><dt>Estado</dt><dd>${p.usadaEn ? `<button class="linkbtn" data-go="prod-ver" data-id="${p.usadaEn}">usada en helado</button> <small class="mut">(regla anterior: entera)</small>` : (() => { const c = conjuntoBases([p.id]); const sab = c.miembros.map((m) => `<button class="linkbtn" data-go="prod-ver" data-id="${m.id}">${esc(prodTitulo(m))}</button>`).join(', '); return p.cerrada ? `cerrada el ${fFecha(p.cerrada.fecha)}${p.cerrada.retro ? ' (recálculo)' : ''}${sab ? '<br>usada en ' + sab : ''}` : c.miembros.length ? `abierta: quedan ${fG(Math.max(0, c.queda))} de ${fG(c.gBase)}${c.bases.length > 1 ? ' (' + c.bases.length + ' tandas juntas)' : ''}<br>usada en ${sab}${p.anulada ? '' : '<br><button class="btn ghost" id="cerrar-b">Cerrar la base</button>'}` : 'espera convertirse en helado'; })()}</dd></dl>`}
+    ${p.tipo === 'base' && !p.anulada ? (() => { const vs = S.bases.filter((x) => x.id === p.base && x.version !== p.baseVersion).sort((a, c) => c.version - a.version); return vs.length ? `<details class="card"><summary>¿Se hizo con otra versión de la receta?</summary><p class="hint">Cambia los ingredientes descontados y el peso de esta tanda a la versión elegida. Los helados que la usan siguen vinculados. Lo anterior queda guardado.</p><label for="cv-v">Versión</label><select id="cv-v">${vs.map((x) => `<option value="${x.version}">v${x.version}${x.activa ? ' (activa)' : ''} · ${fG(x.ingredientes.filter((i) => i.unidad === 'g' && i.sumaTotal !== false).reduce((a, i) => a + i.cant, 0) * (p.mult || 1))}${x.validada || x.estado === 'validada' ? ' · validada' : ''}</option>`).join('')}</select><button class="btn ghost" id="cv-ok">Corregir la versión</button></details>` : ''; })() : ''}
+    ${(p.correcciones || []).length ? `<p class="lbl">Correcciones</p><div class="list">${p.correcciones.map((c) => `<div class="li static"><span>${fFecha(c.fecha.slice(0, 10))} · ${esc(c.motivo)}</span><span class="mut">antes v${c.antes.baseVersion} · ${fG(c.antes.rendimientoEsperado || c.antes.consumos.filter((x) => x.unidad === 'g').reduce((a, x) => a + x.g, 0))}</span></div>`).join('')}</div>` : ''}
     ${p.consumos?.length ? `<p class="lbl">Materias primas y lotes</p><div class="tbl-wrap"><table class="tbl"><tbody>${p.consumos.map((c) => `<tr><td>${esc(mpNombre(c.mp))}${c.chico ? '<small class="warn-t"> · &lt;5 g</small>' : ''}<br><small class="mut">${c.lotes?.length ? esc(c.lotes.map((l) => marcaDe(l.compra)).join(' + ')) : mpPor(c.mp)?.controlStock === false ? 'sin control de stock' : 'sin lote'}${c.sinLote > 0 ? ' · ' + fCant(c.sinLote, c.unidad) + ' sin compra' : ''}</small></td><td class="n">${fCant(c.g, c.unidad)}</td></tr>`).join('')}</tbody></table></div>` : ''}
     ${p.nota ? `<p>${esc(p.nota)}</p>` : ''}</div>
     ${p.tipo === 'helado' && !p.anulada ? (() => { const pend = prodsValidas().filter(baseAbierta); return pend.length ? `<div class="card"><p class="lbl">${basesDe(p).length ? 'Agregar otra base usada' : 'Vincular la base que se usó'}</p>${pend.map((x) => `<label class="check"><input type="checkbox" class="vb" value="${x.id}"> Lote ${loteDe(x)} · ${esc(prodTitulo(x))} <small class="mut">(${fG(kgBaseProd(x))})</small></label>`).join('')}<button class="btn primary" id="vb-ok">Vincular</button></div>` : ''; })() : ''}
@@ -1383,6 +1397,7 @@ V['prod-ver'] = (st) => {
     after() {
       const a = $('#anular'); if (a) a.onclick = () => confirmar('Anular producción', 'Deja de contar: las materias primas vuelven al stock' + (p.tipo === 'helado' ? ' y los envases se restan' : '') + '. Queda en el historial como anulada y se puede volver a activar.', 'Anular', () => { p.anulada = true; if (p.tipo === 'exprimido') { const c = S.compras.find((x) => x.id === p.compraJugo); if (c) c.anulada = true; } if (p.tipo === 'helado' && p.reglaBase !== 2) { const prev = basesDe(p); vincularBases(p, []); const otro = p.grupo && S.producciones.find((x) => x.grupo === p.grupo && x.id !== p.id && !x.anulada); if (otro) prev.forEach((id) => { const pb = S.producciones.find((x) => x.id === id); if (pb && !pb.usadaEn) pb.usadaEn = otro.id; }); } if (p.tipo === 'base' && p.usadaEn) { const ph = S.producciones.find((x) => x.id === p.usadaEn); if (ph) vincularBases(ph, basesDe(ph).filter((id) => id !== p.id)); p.usadaEn = null; } guardar(); render(); }, true);
       const vb = $('#vb-ok'); if (vb) vb.onclick = () => { const ids = [...document.querySelectorAll('.vb')].filter((c) => c.checked).map((c) => c.value); if (!ids.length) { toast('Marcá la base', 'err'); return; } vincularBases(p, [...basesDe(p), ...ids]); const h = heladoPor(p.helado); if (h && !h.base) h.base = S.producciones.find((x) => x.id === ids[0]).base; guardar(); toast('Base vinculada', 'ok'); render(); };
+      const cv = $('#cv-ok'); if (cv) cv.onclick = () => { const ver = +$('#cv-v').value; confirmar('Corregir la versión', `Esta tanda pasa a la versión ${ver}: se devuelven al stock los ingredientes de la v${p.baseVersion} y se descuentan los de la v${ver}. Cambian el peso de la base, lo que queda para los sabores y la merma. Lo anterior queda guardado en "Correcciones".`, 'Corregir', () => { corregirVersionBase(p, ver); guardar(); toast('Tanda corregida', 'ok'); render(); }); };
       const cb = $('#cerrar-b'); if (cb) cb.onclick = () => confirmarCierre(p.tipo === 'base' ? [p.id] : basesDe(p));
       const r = $('#rean'); if (r) r.onclick = () => { p.anulada = false; if (p.tipo === 'exprimido') { const c = S.compras.find((x) => x.id === p.compraJugo); if (c) c.anulada = false; } guardar(); toast('Producción activa de nuevo'); render(); };
     } };
