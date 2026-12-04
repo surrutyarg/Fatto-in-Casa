@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v45';
+const APP_VERSION = '2.1 (etapa 3) · v46';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -470,6 +470,7 @@ V['base-ver'] = (st) => {
     <div class="card">
       <div class="row-between"><span class="mono mut">${b.id} · versión ${b.version}${b.activa ? '' : ' (histórica)'}</span><span class="pill ${e.cls}">${e.txt}</span></div>
       <p class="mut">${esc(b.uso || '')}</p>
+      ${b.validada ? `<p class="note ok">Validada el ${esc(fFecha(b.validada.fecha))} en ${esc(b.validada.origen || 'Desarrollo de helados')}${b.validada.sinCambios ? ', sin cambios' : ''}.${b.validada.notas ? ' ' + esc(b.validada.notas) : ''}</p>` : ''}
       <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Ingrediente</th><th class="n">Cantidad</th></tr></thead><tbody>
       ${b.ingredientes.map((i) => `<tr><td>${esc(mpNombre(i.mp))}${i.nombreOriginal && i.nombreOriginal !== mpNombre(i.mp) ? `<small class="mut"> (en receta: ${esc(i.nombreOriginal)})</small>` : ''}${!i.sumaTotal ? '<small class="mut"> · no suma al total</small>' : ''}${i.nota ? `<small class="mut"> · ${esc(i.nota)}</small>` : ''}</td><td class="n">${fNum(i.cant, i.cant % 1 ? 1 : 0)} ${esc(i.unidad)}${i.unidad === 'g' ? equivHuevo(i.mp, i.cant) : ''}</td></tr>`).join('')}
       </tbody><tfoot><tr><td>Suma</td><td class="n">${fNum(tot)} g</td></tr><tr><td>Rendimiento declarado</td><td class="n">${b.rendimiento ? fNum(b.rendimiento) + ' g' : '<span class="warn-t">sin dato</span>'}</td></tr></tfoot></table></div>
@@ -514,7 +515,8 @@ V['base-edit'] = (st) => {
    Archivo fatto-bases-validadas-AAAA-MM-DD.json. Se elige con el selector del celular/PC (incluye Google Drive),
    se muestra qué cambia y cada base elegida entra como versión nueva; la anterior queda histórica. */
 let VAL = null;
-const mpPorNombre = (n) => S.mps.find((m) => [m.nombre, ...(m.alias || [])].some((x) => norm(x) === norm(n)));
+const sinPar = (t) => norm(String(t).replace(/\s*\([^)]*\)\s*/g, ' ').trim());
+const mpPorNombre = (n) => S.mps.find((m) => [m.nombre, ...(m.alias || [])].some((x) => norm(x) === norm(n))) || S.mps.find((m) => [m.nombre, ...(m.alias || [])].some((x) => sinPar(x) === sinPar(n)));
 function analizarValidadas(d) {
   const out = [];
   for (const b of d.bases || []) {
@@ -535,7 +537,9 @@ function analizarValidadas(d) {
     }).filter(Boolean);
     if (!ings.length) err.push('Sin ingredientes');
     const suma = ings.filter((i) => i.sumaTotal && i.unidad === 'g').reduce((a, i) => a + i.cant, 0);
-    const rend = b.rendimiento != null && b.rendimiento !== '' ? Number(b.rendimiento) : null;
+    const traeRend = b.rendimiento != null && b.rendimiento !== '';
+    const rend = traeRend ? Number(b.rendimiento) : act ? act.rendimiento ?? null : null;
+    if (!traeRend && act?.rendimiento) av.push(`El archivo no trae rendimiento: se mantiene el actual (${fNum(act.rendimiento)} g)`);
     if (rend && Math.abs(rend - suma) > 0.5) av.push(`Rendimiento declarado ${fNum(rend)} g y suma de ingredientes ${fNum(suma)} g`);
     const cambios = [];
     if (act) {
@@ -554,32 +558,34 @@ V['bases-validadas'] = () => {
   const lista = VAL ? analizarValidadas(VAL.d) : null;
   const fila = (x, k) => {
     const nom = x.act ? x.act.nombre : x.b.nombre || x.id;
-    const ok = !x.err.length && !x.igual;
-    return `<div class="card"><label class="check" style="margin:0"><input type="checkbox" class="bv-c" data-k="${k}" ${ok ? 'checked' : 'disabled'}> <b>${esc(x.id)} ${esc(nom)}</b>${x.act ? ` <small class="mut">v${x.act.version} → v${x.act.version + 1}</small>` : ' <span class="pill ok">nueva</span>'}</label>
+    const ok = !x.err.length;
+    return `<div class="card"><label class="check" style="margin:0"><input type="checkbox" class="bv-c" data-k="${k}" ${ok ? 'checked' : 'disabled'}> <b>${esc(x.id)} ${esc(nom)}</b>${x.act ? (x.igual ? ` <small class="mut">v${x.act.version}</small> <span class="pill ok">sin cambios</span>` : ` <small class="mut">v${x.act.version} → v${x.act.version + 1}</small>`) : ' <span class="pill ok">nueva</span>'}</label>
       ${x.err.length ? `<p class="note crit">${x.err.map(esc).join('<br>')}<br>No se puede cargar: corregilo en el archivo.</p>` : ''}
-      ${x.igual ? '<p class="hint">Igual a la versión activa: no hay nada que cargar.</p>' : ''}
+      ${x.igual ? `<p class="hint">Igual a la versión activa: no se crea versión nueva, solo se marca la v${x.act.version} como validada${x.act.validada ? ` (ya estaba validada el ${esc(fFecha(x.act.validada.fecha))})` : ''}.</p>` : ''}
       ${x.cambios?.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Cambia</th><th class="n">Antes</th><th class="n">Ahora</th></tr></thead><tbody>${x.cambios.map((c) => c.rend ? `<tr><td>Rendimiento</td><td class="n">${c.antes ? fNum(c.antes) + ' g' : 'sin dato'}</td><td class="n"><b>${c.ahora ? fNum(c.ahora) + ' g' : 'sin dato'}</b></td></tr>` : `<tr><td>${esc(mpNombre(c.mp))}</td><td class="n">${c.antes ? fNum(c.antes, c.antes % 1 ? 1 : 0) : '—'}</td><td class="n"><b>${c.ahora ? fNum(c.ahora, c.ahora % 1 ? 1 : 0) : 'se quita'}</b></td></tr>`).join('')}</tbody></table></div>` : ''}
       ${x.nueva && !x.err.length ? `<p class="hint">${x.ings.map((i) => esc(mpNombre(i.mp)) + ' ' + fNum(i.cant, i.cant % 1 ? 1 : 0) + ' ' + i.unidad).join(' · ')}</p>` : ''}
       ${!x.err.length && !x.igual ? `<p class="hint">Suma ${fNum(x.suma)} g${x.rend ? ' · rendimiento ' + fNum(x.rend) + ' g' : ''}${x.b.motivo ? ' · ' + esc(x.b.motivo) : ''}</p>` : ''}
-      ${x.av.length ? `<p class="note warn">${x.av.map(esc).join('<br>')}</p>` : ''}</div>`;
+      ${(() => { const av = x.igual ? x.av.filter((t) => !t.startsWith('El archivo no trae rendimiento')) : x.av; return av.length ? `<p class="note warn">${av.map(esc).join('<br>')}</p>` : ''; })()}</div>`;
   };
   return { titulo: 'Bases validadas', html: `
     <p class="hint">Cargá el archivo <b>fatto-bases-validadas-….json</b> que prepara el proyecto "Desarrollo de helados". En el celular, el selector te deja elegirlo directo de Google Drive. Ves qué cambia y cada base que marques entra como <b>versión nueva</b>; la anterior queda como histórica.</p>
     <div class="form"><label for="bv-f">Archivo de bases validadas</label><input type="file" id="bv-f" accept=".json,application/json"></div>
     ${VAL ? `<p class="mut">${esc(VAL.nombre)}${VAL.d.fecha ? ' · del ' + esc(fFecha(VAL.d.fecha)) : ''}${VAL.d.origen ? ' · ' + esc(VAL.d.origen) : ''}</p>${lista.length ? lista.map(fila).join('') : '<p class="note warn">El archivo no trae bases.</p>'}
-      ${lista.some((x) => !x.err.length && !x.igual) ? '<button class="btn primary wide" id="bv-ok">Cargar las marcadas como versión nueva</button>' : ''}` : ''}`,
+      ${lista.some((x) => !x.err.length) ? '<button class="btn primary wide" id="bv-ok">Cargar las marcadas</button>' : ''}` : ''}`,
     after() {
       $('#bv-f').onchange = (e) => { const f = e.target.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => { let d; try { d = JSON.parse(r.result); } catch (er) { toast('El archivo no es válido', 'err'); return; } if (!Array.isArray(d?.bases)) { toast('El archivo no trae "bases"', 'err'); return; } VAL = { d, nombre: f.name }; render(); }; r.readAsText(f); };
       const ok = $('#bv-ok'); if (ok) ok.onclick = () => {
         const marc = [...document.querySelectorAll('.bv-c:checked')].map((c) => lista[+c.dataset.k]); if (!marc.length) { toast('No marcaste ninguna', 'err'); return; }
-        confirmar('Cargar bases validadas', `Se crean versiones nuevas de: ${marc.map((x) => esc(x.id)).join(', ')}. Las versiones actuales quedan como históricas. No toca stock, compras ni ventas; los costos y la información nutricional se recalculan con la receta nueva.`, 'Cargar', () => {
+        const nuevas = marc.filter((x) => !x.igual), iguales = marc.filter((x) => x.igual);
+        confirmar('Cargar bases validadas', `${nuevas.length ? `Versión nueva de: ${nuevas.map((x) => esc(x.id)).join(', ')} (las actuales quedan como históricas). ` : ''}${iguales.length ? `Se marcan como validadas, sin cambiar la receta: ${iguales.map((x) => esc(x.id)).join(', ')}. ` : ''}No toca stock, compras ni ventas.`, 'Cargar', () => {
           const ahora = new Date().toISOString();
-          for (const x of marc) {
+          for (const x of iguales) { const a = x.act; a.historialEstado = [...(a.historialEstado || []), { estado: a.estado, validada: a.validada || null, hasta: ahora }]; a.estado = 'validada'; a.validada = { fecha: VAL.d.fecha || hoy(), archivo: VAL.nombre, origen: VAL.d.origen || 'Desarrollo de helados', sinCambios: true, ...(x.b.notas ? { notas: x.b.notas } : {}) }; }
+          for (const x of nuevas) {
             const base = x.act ? JSON.parse(JSON.stringify(x.act)) : { id: x.id, nombre: x.b.nombre, categoria: x.b.categoria || '', extrasSugeridos: [], pendientes: [] };
             if (x.act) x.act.activa = false;
             S.bases.push({ ...base, nombre: x.b.nombre || base.nombre, version: x.act ? x.act.version + 1 : 1, ingredientes: x.ings, suma: x.suma, rendimiento: x.rend, estado: x.err.length ? 'incompleta' : x.av.length ? 'con aviso' : 'validada', uso: '', obs: x.b.notas || '', notas: '', motivo: x.b.motivo || 'Validada en Desarrollo de helados', origen: `Desarrollo de helados · ${VAL.nombre}${VAL.d.fecha ? ' (' + VAL.d.fecha + ')' : ''}`, validada: { fecha: VAL.d.fecha || hoy(), archivo: VAL.nombre }, activa: true, creadaEn: ahora });
           }
-          guardar(); VAL = null; toast(`Cargadas ${marc.length} ${marc.length === 1 ? 'base' : 'bases'}`, 'ok'); pila.pop(); reemplazar('bases');
+          guardar(); VAL = null; toast(`Listo: ${nuevas.length} ${nuevas.length === 1 ? 'versión nueva' : 'versiones nuevas'}, ${iguales.length} ${iguales.length === 1 ? 'validada' : 'validadas'} sin cambios`, 'ok'); pila.pop(); reemplazar('bases');
         });
       };
     } };
