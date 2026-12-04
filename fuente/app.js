@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v49';
+const APP_VERSION = '2.1 (etapa 3) · v50';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -53,11 +53,12 @@ async function guardarHist() {
 async function fotoPut(id, blob) { const db = await idb(); await new Promise((res, rej) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(blob, 'foto:' + id); t.oncomplete = res; t.onerror = () => rej(t.error); }); }
 async function fotoGet(id) { try { const db = await idb(); return await new Promise((res) => { const t = db.transaction('kv').objectStore('kv').get('foto:' + id); t.onsuccess = () => res(t.result || null); t.onerror = () => res(null); }); } catch (e) { return null; } }
 /* Varias fotos por comprobante (ticket largo): se acumulan en orden cada vez que se elige o se saca una. */
-function fotosForm(inSel, hintSel) {
-  const L = []; const inp = $(inSel), h = $(hintSel); const h0 = h.textContent;
+function fotosForm(inSel, hintSel, L = []) {
+   const inp = $(inSel), h = $(hintSel); const h0 = h.textContent;
   const pintar = () => { h.innerHTML = L.length ? `${L.length} ${L.length === 1 ? 'foto lista' : 'fotos listas'} (${fNum(L.reduce((a, b) => a + b.size, 0) / 1024, 0)} KB). Podés sumar otra. <button type="button" class="linkbtn" data-fq="1">Quitar las fotos</button>` : esc(h0); const q = h.querySelector('[data-fq]'); if (q) q.onclick = () => { L.length = 0; inp.value = ''; pintar(); }; };
   inp.onchange = async () => { for (const f of [...inp.files]) { if (L.length >= 6) { toast('Máximo 6 fotos por comprobante', 'err'); break; } try { const b = await comprimirFoto(f); if (b.size > 4e6) { toast('Un archivo es muy grande (más de 4 MB)', 'err'); continue; } L.push(b); } catch (er) { toast('No se pudo leer una imagen', 'err'); } } inp.value = ''; pintar(); };
-  return { n: () => L.length, async guardar() { if (!L.length) return null; const fs = []; for (const b of L) { const id = uid('cp'); await fotoPut(id, b); fs.push({ id, tipo: b.type || 'image/jpeg', tam: b.size, driveId: null }); } return { ...fs[0], fecha: new Date().toISOString(), ...(fs.length > 1 ? { mas: fs.slice(1) } : {}) }; } };
+  if (L.length) pintar();
+  return { n: () => L.length, blobs: () => L.slice(), async guardar() { if (!L.length) return null; const fs = []; for (const b of L) { const id = uid('cp'); await fotoPut(id, b); fs.push({ id, tipo: b.type || 'image/jpeg', tam: b.size, driveId: null }); } return { ...fs[0], fecha: new Date().toISOString(), ...(fs.length > 1 ? { mas: fs.slice(1) } : {}) }; } };
 }
 const fotosDe = (comp) => (comp ? [comp, ...(comp.mas || [])] : []);
 async function comprimirFoto(file) {
@@ -422,23 +423,123 @@ V['compra-ver'] = (st) => {
     } };
 };
 
+/* ----- Lectura de recibos con IA (pedido del usuario 4/12/2026, opción "IA de visión con tu clave") -----
+   La clave de Anthropic vive SOLO en este dispositivo (localStorage aparte): no entra en S, ni en el respaldo .json, ni en Drive.
+   Lo que lee la IA es una PROPUESTA: llena el formulario y el usuario revisa y corrige antes de guardar. */
+const IA_KEY = 'fatto-ia-clave', IA_MODELO = 'claude-opus-5-5';
+const iaClave = () => { try { return localStorage.getItem(IA_KEY) || ''; } catch (e) { return ''; } };
+const blobB64 = (b) => new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = () => mal(r.error); r.readAsDataURL(b); });
+const IA_ESQUEMA = { type: 'object', additionalProperties: false, required: ['proveedor', 'fecha', 'tipo', 'numero', 'total', 'items', 'otros'], properties: {
+  proveedor: { type: 'string', description: 'Nombre del comercio o proveedor; "" si no se lee' },
+  fecha: { type: 'string', description: 'Fecha del comprobante AAAA-MM-DD; "" si no se lee' },
+  tipo: { type: 'string', enum: ['factura', 'remito', 'ticket', 'sin'] },
+  numero: { type: 'string', description: 'Número del comprobante; "" si no hay' },
+  total: { type: 'number', description: 'Total final del comprobante en pesos; 0 si no se lee' },
+  items: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['mp', 'texto', 'marca', 'cantidad', 'unidad', 'precio', 'duda'], properties: {
+    mp: { type: 'string', description: 'id de la materia prima de la lista, o "" si no corresponde a ninguna con seguridad' },
+    texto: { type: 'string', description: 'El renglón tal como figura en el comprobante' },
+    marca: { type: 'string' },
+    cantidad: { type: 'number' },
+    unidad: { type: 'string', description: 'Uno de los códigos de unidad válidos para esa materia prima' },
+    precio: { type: 'number', description: 'Importe total del renglón en pesos, con descuentos e impuestos del renglón; 0 si no se lee' },
+    duda: { type: 'string', description: 'Qué no está claro y conviene revisar; "" si todo es legible' } } } },
+  otros: { type: 'array', description: 'Renglones que no son materias primas (limpieza, bolsas, etc.)', items: { type: 'string' } } } };
+function iaPrompt() {
+  const lista = [...S.mps].filter((m) => !m.inactiva).sort((a, b) => a.nombre.localeCompare(b.nombre)).map((m) => `- ${m.id}: ${m.nombre} (se mide en ${m.unidad}) · unidades: ${unidadesDe(m).map(([v, t]) => `${v} = ${t}`).join('; ')}`).join('\n');
+  const marcas = [...new Set(S.compras.map((c) => c.marca).filter(Boolean))].slice(0, 80).join(', ');
+  return `Sos asistente de compras de una heladería artesanal argentina. Las imágenes son fotos de UN comprobante de compra (factura, remito o ticket de supermercado; si son varias fotos, son partes del mismo ticket en orden: no dupliques renglones que se repiten entre fotos).
+
+Leé el comprobante y armá los ítems de compra usando SOLO estas materias primas:
+${lista}
+
+Reglas:
+- "mp": el id de la lista. Si el renglón es claramente una materia prima de la lista pero no estás seguro de cuál, poné tu mejor opción y explicá en "duda". Si no es ninguna, va en "otros".
+- "cantidad" y "unidad": elegí la unidad entre los códigos válidos de esa materia prima. Si compró bolsas, cajas o envases y hay una unidad "pres:N" con ese tamaño, usala con la cantidad de bultos. Si no, pasá a kg, g, l, ml o unidades (por ejemplo 2 × 1 kg = 2 kg; 30 huevos = 30 unidades).
+- "precio": importe total del renglón en pesos argentinos (cantidad × precio unitario, con su descuento si lo hay). Los números argentinos usan punto de miles y coma decimal: "12.345,50" = 12345.5.
+- "marca": la marca si figura; marcas ya usadas: ${marcas || 'ninguna'}.
+- No inventes nada: si un dato no se lee, dejalo en "" o 0 y decilo en "duda".
+- "fecha" en formato AAAA-MM-DD. "tipo": factura (dice FACTURA A/B/C), remito, ticket (ticket o ticket factura de supermercado), sin.`;
+}
+async function iaLeerRecibo(blobs) {
+  const clave = iaClave(); if (!clave) throw new Error('SIN_CLAVE');
+  const content = [];
+  for (const b of blobs) { const data = await blobB64(b); content.push(b.type === 'application/pdf' ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data } } : { type: 'image', source: { type: 'base64', media_type: b.type && b.type.startsWith('image/') ? b.type : 'image/jpeg', data } }); }
+  content.push({ type: 'text', text: iaPrompt() });
+  let r;
+  try {
+    r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': clave, 'anthropic-version': '2023-06-01', 'anthropic-beta': 'server-side-fallback-2026-07-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+      body: JSON.stringify({ model: IA_MODELO, max_tokens: 8000, fallbacks: 'default', output_config: { effort: 'low', format: { type: 'json_schema', schema: IA_ESQUEMA } }, messages: [{ role: 'user', content }] }) });
+  } catch (e) { throw new Error('Sin conexión a Internet o no se pudo llegar al servicio. Cargá la compra a mano o probá de nuevo con señal.'); }
+  let j = null; try { j = await r.json(); } catch (e) {}
+  if (!r.ok) {
+    const m = j?.error?.message || '';
+    if (r.status === 401) throw new Error('La clave no es válida. Revisala en Respaldo → Lectura de recibos con IA.');
+    if (r.status === 402 || /credit|balance|billing/i.test(m)) throw new Error('La cuenta de Anthropic no tiene saldo. Cargá crédito en console.anthropic.com (Billing).');
+    if (r.status === 429) throw new Error('Demasiados pedidos seguidos. Esperá un minuto y probá de nuevo.');
+    if (r.status === 529 || r.status >= 500) throw new Error('El servicio está saturado o caído. Probá en unos minutos.');
+    throw new Error('El servicio rechazó el pedido (' + r.status + (m ? ': ' + m : '') + ').');
+  }
+  if (j.stop_reason === 'refusal') throw new Error('La IA no quiso leer esta imagen. Cargá la compra a mano.');
+  if (j.stop_reason === 'max_tokens') throw new Error('El comprobante es muy largo para leerlo de una vez. Probá con menos fotos.');
+  const txt = (j.content || []).filter((c) => c.type === 'text').map((c) => c.text).pop();
+  try { const res = JSON.parse(txt); res._uso = j.usage; return res; } catch (e) { throw new Error('La respuesta de la IA vino incompleta. Probá de nuevo.'); }
+}
+/* Pasa lo leído al formulario: valida cada dato contra la app, nunca completa lo que no vino. */
+function iaALineas(res) {
+  const ok = (v) => S.mps.some((m) => m.id === v);
+  const lineas = (res.items || []).map((it) => {
+    const m = ok(it.mp) ? mpPor(it.mp) : null; const us = unidadesDe(m).map((x) => x[0]); const dudas = [];
+    if (it.mp && !m) dudas.push('la materia prima que propuso no existe en la app');
+    if (!m) dudas.push('elegí la materia prima');
+    const uOk = us.includes(it.unidad); const u = uOk ? it.unidad : us[0] || '';
+    if (m && !uOk) dudas.push(`leyó ${it.cantidad || '?'} ${/^pres:/.test(it.unidad || '') ? 'bultos' : it.unidad || '?'} y esa unidad no está cargada para esta materia prima: poné la cantidad y la unidad`);
+    if (!(it.cantidad > 0)) dudas.push('no leyó la cantidad');
+    if (!(it.precio > 0)) dudas.push('no leyó el importe');
+    if (it.duda) dudas.unshift(it.duda);
+    return { mp: m ? m.id : '', marca: it.marca || '', cant: it.cantidad > 0 && (uOk || !m) ? String(+it.cantidad.toFixed(3)).replace('.', ',') : '', u, precio: it.precio > 0 ? String(Math.round(it.precio * 100) / 100).replace('.', ',') : '', ia: { texto: it.texto || '', duda: dudas.join('; ') } };
+  });
+  const fecha = /^\d{4}-\d{2}-\d{2}$/.test(res.fecha || '') && !isNaN(new Date(res.fecha)) ? res.fecha : '';
+  return { lineas, fecha, proveedor: (res.proveedor || '').trim(), tipo: TIPO_COMP[res.tipo] ? res.tipo : '', nro: (res.numero || '').trim(), total: res.total > 0 ? res.total : 0, otros: res.otros || [] };
+}
+V['ia-config'] = () => {
+  const k = iaClave();
+  return { titulo: 'Lectura de recibos con IA', html: `
+    <div class="card"><p>Al cargar una compra de varios ítems, la app manda las fotos del recibo a la IA de Anthropic (Claude), que propone proveedor, fecha, materias primas, cantidades e importes. <b>Vos revisás y corregís todo antes de guardar.</b></p>
+    <p class="mut">Usa una clave tuya: queda guardada <b>solo en este equipo</b>. No va en los respaldos ni en Drive, así que en la PC y en el celular se carga por separado. Cada lectura cuesta unos centavos de dólar que se descuentan de tu saldo en Anthropic.</p></div>
+    <p class="${k ? 'ok-t' : 'mut'}">${k ? 'Clave cargada: …' + esc(k.slice(-4)) : 'Todavía no hay clave en este equipo.'}</p>
+    <form id="f-ia" class="form"><label for="ia-k">${k ? 'Reemplazar la clave' : 'Clave de Anthropic (empieza con sk-ant-)'}</label><input id="ia-k" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…">
+    <button class="btn primary wide" type="submit">Guardar clave</button></form>
+    ${k ? '<button class="btn ghost danger-t wide" id="ia-del">Borrar la clave de este equipo</button>' : ''}
+    <h2 class="sec">Cómo sacar la clave</h2>
+    <ol class="hint"><li>Entrá a <b>console.anthropic.com</b> y creá una cuenta (es distinta de la de claude.ai).</li><li>En <b>Billing</b>, cargá crédito (con 5 dólares alcanza para muchos recibos).</li><li>En <b>API keys</b>, tocá <b>Create key</b>, ponele de nombre "Fatto celular" y copiala.</li><li>Pegala acá arriba y tocá Guardar.</li></ol>`,
+    after() {
+      $('#f-ia').onsubmit = (e) => { e.preventDefault(); const v = $('#ia-k').value.trim(); if (!/^sk-ant-[\w-]{20,}$/.test(v)) { toast('Eso no parece una clave de Anthropic (empieza con sk-ant-)', 'err'); return; } try { localStorage.setItem(IA_KEY, v); toast('Clave guardada en este equipo', 'ok'); atras(); } catch (er) { toast('No se pudo guardar la clave', 'err'); } };
+      if (k) $('#ia-del').onclick = () => confirmar('Borrar clave', 'La lectura con IA deja de funcionar en este equipo hasta que cargues otra clave.', 'Borrar', () => { try { localStorage.removeItem(IA_KEY); } catch (e) {} toast('Clave borrada'); render(); }, true);
+    } };
+};
 /* ----- Compra con varios ítems en un solo recibo (pedido del usuario 4/12/2026) -----
    Cada renglón se guarda como una compra (un lote) con el mismo "recibo": así stock, costos y lotes siguen igual. */
 const TIPO_COMP = { factura: 'Factura', remito: 'Remito', ticket: 'Ticket', sin: 'Sin comprobante' };
 const unidadesDe = (m) => [...(m ? presDe(m).map((x, i) => ['pres:' + i, plural(x.nombre) + ' de ' + fCant(x.cant, m.unidad)]) : []), ...(m?.unidad === 'unidad' ? [['unidad', 'unidades']] : m?.unidad === 'ml' ? [['l', 'litros'], ['ml', 'ml']] : [['kg', 'kg'], ['g', 'g']])];
 function cantBase(m, c, u) { if (u.startsWith('pres:')) { const pr = presDe(m)[+u.slice(5)]; return { cantidad: c * pr.cant, presentacion: { nombre: pr.nombre, cant: pr.cant, n: c } }; } return { cantidad: u === 'kg' || u === 'l' ? c * 1000 : c }; }
 V['compra-multi'] = (st) => {
+  const FL = st.fotos || []; const IA = st.ia || null;
   const d = st.d || { proveedor: '', fecha: hoy(), tipo: 'factura', nro: '', nota: '', lineas: [{ mp: '', marca: '', cant: '', u: '', precio: '' }] };
   const mopts = (sel) => `<option value="">Elegí…</option>` + [...S.mps].sort((a, b) => a.nombre.localeCompare(b.nombre)).map((m) => `<option value="${m.id}" ${m.id === sel ? 'selected' : ''}>${esc(m.nombre)}</option>`).join('');
   const provs = [...new Set(S.compras.map((c) => c.proveedor).filter(Boolean))];
   return { titulo: 'Compra con varios ítems', html: `
     <form id="f-cm" class="form">
+      <label for="cm-foto">Foto del recibo o factura (opcional)</label><input id="cm-foto" type="file" accept="image/*,application/pdf" multiple>
+      <p class="hint" id="cm-foto-h">Fotos para todo el recibo: si es un ticket largo, sacá varias, en orden.</p>
+      <button type="button" class="btn ghost wide" id="cm-ia">✨ Leer el recibo con IA</button>
+      ${IA ? `<div class="note${IA.dudas ? ' warn' : ''}">${IA.resumen}</div>` : ''}
       <label for="cm-pv">Proveedor</label><input id="cm-pv" value="${esc(d.proveedor)}" list="provs" autocomplete="off" placeholder="ej.: Distribuidora X">
       <datalist id="provs">${provs.map((x) => `<option value="${esc(x)}">`).join('')}</datalist>
       <div class="two"><div><label for="cm-f">Fecha</label><input id="cm-f" type="date" value="${esc(d.fecha)}" required></div>
       <div><label for="cm-t">Comprobante</label><select id="cm-t">${Object.entries(TIPO_COMP).map(([k, v]) => `<option value="${k}" ${d.tipo === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div></div>
       <label for="cm-nro">Número de comprobante (opcional)</label><input id="cm-nro" value="${esc(d.nro)}" autocomplete="off">
       ${d.lineas.map((l, k) => { const m = mpPor(l.mp); const us = unidadesDe(m); return `<fieldset><legend>Ítem ${k + 1}</legend>
+        ${l.ia ? `<p class="hint">Leído: «${esc(l.ia.texto || '…')}»</p>${l.ia.duda ? `<p class="note warn">Revisar: ${esc(l.ia.duda)}</p>` : ''}` : ''}
         <label for="cm-mp-${k}">Materia prima</label><select id="cm-mp-${k}" data-k="${k}" class="cm-mp">${mopts(l.mp)}</select>
         <label for="cm-ma-${k}">Marca</label><input id="cm-ma-${k}" value="${esc(l.marca)}" list="marcas" autocomplete="off">
         <div class="three"><div><label for="cm-c-${k}">Cantidad</label><input id="cm-c-${k}" inputmode="decimal" value="${esc(l.cant)}" autocomplete="off"></div>
@@ -448,19 +549,39 @@ V['compra-multi'] = (st) => {
       <datalist id="marcas">${[...new Set(S.compras.map((c) => c.marca).filter(Boolean))].map((m) => `<option value="${esc(m)}">`).join('')}</datalist>
       <button type="button" class="btn ghost" id="cm-add">Agregar otro ítem</button>
       <p class="hint" id="cm-tot"></p>
-      <label for="cm-foto">Foto del recibo o factura (opcional)</label><input id="cm-foto" type="file" accept="image/*,application/pdf" multiple>
-      <p class="hint" id="cm-foto-h">Fotos para todo el recibo: si es un ticket largo, sacá varias, en orden.</p>
       <label for="cm-n">Nota (opcional)</label><input id="cm-n" value="${esc(d.nota)}" autocomplete="off">
       <button class="btn primary wide" type="submit">Guardar compra</button>
     </form>`,
     after() {
-      const leer = () => ({ proveedor: $('#cm-pv').value, fecha: $('#cm-f').value, tipo: $('#cm-t').value, nro: $('#cm-nro').value, nota: $('#cm-n').value, lineas: d.lineas.map((_, k) => ({ mp: $('#cm-mp-' + k).value, marca: $('#cm-ma-' + k).value, cant: $('#cm-c-' + k).value, u: $('#cm-u-' + k).value, precio: $('#cm-p-' + k).value })) });
-      const tot = () => { const n = leer(); const t = n.lineas.reduce((a, l) => a + numIn(l.precio), 0); $('#cm-tot').textContent = `Total del recibo: ${fPesos(t)} (${n.lineas.length} ${n.lineas.length === 1 ? 'ítem' : 'ítems'})`; };
+      const leer = () => ({ proveedor: $('#cm-pv').value, fecha: $('#cm-f').value, tipo: $('#cm-t').value, nro: $('#cm-nro').value, nota: $('#cm-n').value, lineas: d.lineas.map((l0, k) => ({ mp: $('#cm-mp-' + k).value, marca: $('#cm-ma-' + k).value, cant: $('#cm-c-' + k).value, u: $('#cm-u-' + k).value, precio: $('#cm-p-' + k).value, ...(l0.ia ? { ia: l0.ia } : {}) })) });
+      const tot = () => { const n = leer(); const t = n.lineas.reduce((a, l) => a + numIn(l.precio), 0); $('#cm-tot').innerHTML = `Total del recibo: ${fPesos(t)} (${n.lineas.length} ${n.lineas.length === 1 ? 'ítem' : 'ítems'})` + (IA?.total ? (Math.abs(IA.total - t) < 1 ? ' <span class="ok-t">· coincide con el total leído</span>' : ` <span class="warn-t">· el comprobante dice ${fPesos(IA.total)}: revisá</span>`) : ''); };
       $('#f-cm').addEventListener('input', tot); tot();
-      document.querySelectorAll('.cm-mp').forEach((s) => (s.onchange = () => { const n = leer(); const k = +s.dataset.k; n.lineas[k].u = unidadesDe(mpPor(n.lineas[k].mp))[0]?.[0] || ''; reemplazar('compra-multi', { d: n }); }));
-      $('#cm-add').onclick = () => { const n = leer(); n.lineas.push({ mp: '', marca: '', cant: '', u: '', precio: '' }); reemplazar('compra-multi', { d: n }); };
-      document.querySelectorAll('.cm-del').forEach((b) => (b.onclick = () => { const n = leer(); n.lineas.splice(+b.dataset.k, 1); reemplazar('compra-multi', { d: n }); }));
-      const FOTOS = fotosForm('#cm-foto', '#cm-foto-h');
+      document.querySelectorAll('.cm-mp').forEach((s) => (s.onchange = () => { const n = leer(); const k = +s.dataset.k; n.lineas[k].u = unidadesDe(mpPor(n.lineas[k].mp))[0]?.[0] || ''; reemplazar('compra-multi', { d: n, fotos: FL, ia: IA }); }));
+      $('#cm-add').onclick = () => { const n = leer(); n.lineas.push({ mp: '', marca: '', cant: '', u: '', precio: '' }); reemplazar('compra-multi', { d: n, fotos: FL, ia: IA }); };
+      document.querySelectorAll('.cm-del').forEach((b) => (b.onclick = () => { const n = leer(); n.lineas.splice(+b.dataset.k, 1); reemplazar('compra-multi', { d: n, fotos: FL, ia: IA }); }));
+      const FOTOS = fotosForm('#cm-foto', '#cm-foto-h', FL);
+      $('#cm-ia').onclick = async () => {
+        if (!iaClave()) { toast('Primero cargá tu clave de Anthropic'); ir('ia-config'); return; }
+        if (!FOTOS.n()) { toast('Sacá o elegí primero la foto del recibo', 'err'); $('#cm-foto').click(); return; }
+        const actual = leer(); const habia = actual.lineas.some((l) => l.mp || l.cant || l.precio);
+        const correr = async () => {
+          const b = $('#cm-ia'); b.disabled = true; b.textContent = 'Leyendo el recibo… (puede tardar hasta un minuto)';
+          try {
+            const r = iaALineas(await iaLeerRecibo(FOTOS.blobs()));
+            if (!r.lineas.length) { toast('No encontró materias primas en el recibo. Cargalas a mano.', 'err'); b.disabled = false; b.textContent = '✨ Leer el recibo con IA'; return; }
+            const nd = r.lineas.filter((l) => l.ia.duda).length;
+            const n = { ...actual, proveedor: r.proveedor || actual.proveedor, fecha: r.fecha || actual.fecha, tipo: r.tipo || actual.tipo, nro: r.nro || actual.nro, lineas: r.lineas };
+            const resumen = `<b>Leído con IA: ${r.lineas.length} ${r.lineas.length === 1 ? 'ítem' : 'ítems'}.</b> Revisá cada dato contra el recibo antes de guardar${nd ? `: <b>${nd} ${nd === 1 ? 'ítem tiene' : 'ítems tienen'} dudas</b> marcadas` : ''}.${r.fecha ? '' : ' No leyó la fecha: quedó la que estaba.'}${r.otros.length ? `<br>No son materias primas (no se cargan): ${esc(r.otros.join(', '))}.` : ''}`;
+            toast('Recibo leído: revisá los datos', 'ok');
+            reemplazar('compra-multi', { d: n, fotos: FL, ia: { resumen, dudas: nd > 0, total: r.total } });
+          } catch (er) {
+            b.disabled = false; b.textContent = '✨ Leer el recibo con IA';
+            if (er.message === 'SIN_CLAVE') { ir('ia-config'); return; }
+            toast(er.message, 'err');
+          }
+        };
+        if (habia) confirmar('Leer con IA', 'Los ítems que ya cargaste se reemplazan por lo que lea la IA. ¿Seguir?', 'Leer', correr); else correr();
+      };
       $('#f-cm').onsubmit = async (e) => {
         e.preventDefault(); const n = leer();
         const ls = n.lineas.filter((l) => l.mp || l.cant);
@@ -2181,6 +2302,8 @@ V.respaldo = () => {
     <button class="btn ghost wide" id="r-copy">Copiar copia completa al portapapeles</button>
     <h2 class="sec">Bloqueo con huella o PIN</h2>
     <button class="btn ghost wide" data-go="bloqueo">${bloqueo() ? 'Bloqueo activado: cambiar o desactivar' : 'Activar bloqueo de la app'}</button>
+    <h2 class="sec">Lectura de recibos con IA</h2>
+    <button class="btn ghost wide" data-go="ia-config">${iaClave() ? 'Clave cargada en este equipo: cambiar o borrar' : 'Configurar la clave (solo en este equipo)'}</button>
     <h2 class="sec">Actualizar recetas</h2>
     <p class="hint">Para un archivo <b>recetas-….json</b> con versiones nuevas de bases o fórmulas de helado. Suma lo nuevo y deja lo anterior como histórico. No toca stock, compras ni ventas.</p>
     <div class="form"><label for="r-rec">Archivo de recetas</label><input type="file" id="r-rec" accept=".json,application/json"></div>
