@@ -149,7 +149,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v41';
+const APP_VERSION = '2.1 (etapa 3) · v42';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -1330,6 +1330,14 @@ const NUT_WEB = {
   'mp-dulce-de-leche-natural': [{ kcal: 310, carb: 55, azuc: 44, prot: 5.5, grasa: 7, sat: 5, fibra: 0, sodio: 155 }, 'Open Food Facts, Dulce de leche clásico La Serenísima'],
   'mp-dulce-de-leche-repostero': [{ kcal: 310, carb: 55, azuc: 44, prot: 5.5, grasa: 7, sat: 5, fibra: 0, sodio: 155 }, 'Open Food Facts, Dulce de leche clásico La Serenísima (el heladero puede diferir)'],
   'mp-chocolate-blanco': [{ kcal: 543, carb: 60, azuc: 60, prot: 6.8, grasa: 31, sat: 18, trans: 0, fibra: 0, sodio: 137 }, 'Open Food Facts, Chocolate blanco Arcor'],
+  'mp-leche-en-polvo': [{ kcal: 500, carb: 40, azuc: 40, prot: 27, grasa: 27, sat: 17, trans: 0, fibra: 0, sodio: 370 }, 'USDA 2674631 (rótulo), Instant Dry Whole Milk Ninho'],
+  'mp-dextrosa': [{ kcal: 362, carb: 90, azuc: 90, prot: 0, grasa: 0, sat: 0, trans: 0, fibra: 0, sodio: 0 }, 'ReciPal / Ingredion, Dextrose Monohydrate'],
+  'mp-jugo-de-mandarina': [{ kcal: 43, carb: 10.1, azuc: 9.9, prot: 0.5, grasa: 0.2, sat: 0.024, trans: 0, fibra: 0.2, sodio: 1, agua: 88.9 }, 'USDA 169925, Tangerine juice, raw'],
+  'mp-pulpa-de-frutos-del-bosque': [{ kcal: 56, carb: 12.6, azuc: 6.54, prot: 1.15, grasa: 0.81, sat: 0.064, trans: 0, fibra: 4.3, sodio: 4, agua: 85 }, 'USDA 168209, Raspberries, frozen, unsweetened (frambuesa sin azúcar; la pulpa puede tener azúcar)'],
+  'mp-vino-marsala': [{ kcal: 203, carb: 28, azuc: 28, prot: 0, grasa: 0, sat: 0, fibra: 0, agua: 57.8, alc: 14 }, 'Tabla INRAN (my-personaltrainer.it), Marsala tipico (proteínas: trazas)'],
+  'mp-menta-fresca': [{ kcal: 44, carb: 8.41, prot: 3.29, grasa: 0.73, sat: 0.191, trans: 0, fibra: 6.8, sodio: 30, agua: 85.55 }, 'USDA, Spearmint, fresh (sin dato de azúcares)'],
+  'mp-pasta-100-pistacho': [{ kcal: 607, carb: 6.6, azuc: 3.7, prot: 23, grasa: 53, sat: 12, sodio: 0 }, 'Ficha técnica Fructital, Pistacchio puro 100 %'],
+  'mp-chocolate-para-granizado': [{ kcal: 480, carb: 63.9, azuc: 54.5, prot: 4.2, grasa: 30, sat: 17.8, fibra: 5.9, sodio: 11, agua: 0.7 }, 'USDA 167976, Candies, semisweet chocolate (genérico, igual que Chocolate)'],
   'mp-almendras': [{ kcal: 607, carb: 17.7, azuc: 4.55, prot: 21.2, grasa: 55.2, sat: 4.21, fibra: 10.5, sodio: 1, agua: 2.8 }, 'USDA 170159, Almonds, oil roasted, without salt added'],
 };
 function migrarNutriWeb() {
