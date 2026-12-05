@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v57';
+const APP_VERSION = '2.1 (etapa 3) · v58';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -2881,12 +2881,14 @@ V.bloqueo = () => {
 function render() {
   if (bloqueo() && !DESBLOQUEADA) { pantallaBloqueo(); return; }
   const st = vista();
-  const out = (V[st.v] || V.inicio)(st);
+  let out;
+  try { out = (V[st.v] || V.inicio)(st); }
+  catch (er) { console.error(er); out = { titulo: 'Algo falló', html: `<div class="note crit"><b>Esta pantalla no se pudo mostrar.</b> Sacale una captura a este mensaje y mandámela: con eso lo arreglo.<br><small>${esc(APP_VERSION)} · ${esc(st.v)}${st.base ? ' · ' + esc(st.base) : ''}${st.tab ? ' · ' + esc(st.tab) : ''}<br>${esc(String(er && er.message || er))}<br>${esc(String(er && er.stack || '').split('\n').slice(1, 3).join(' | '))}</small></div><button class="btn primary wide" id="err-back">Volver</button>`, after() { $('#err-back').onclick = () => { if (pila.length > 1) atras(); else { pila = [{ v: 'inicio' }]; render(); } }; } }; }
   $('#title').textContent = out.titulo;
   $('#back').hidden = !!out.inicio || pila.length <= 1;
   $('#brand').hidden = !out.inicio;
   $('#main').innerHTML = out.html;
-  out.after && out.after();
+  try { out.after && out.after(); } catch (er) { console.error(er); toast('Error en la pantalla: ' + (er && er.message || er), 'err'); }
 }
 document.addEventListener('click', (e) => {
   const t = e.target.closest('[data-go],[data-tab-set]');
