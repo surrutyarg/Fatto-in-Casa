@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v58';
+const APP_VERSION = '2.1 (etapa 3) · v59';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -982,9 +982,9 @@ function prodBase(st, seg) {
     const tot = ls.filter((l) => l.unidad === 'g').reduce((a, l) => a + l.g, 0);
     detalle = `
       ${b.estado === 'incompleta' ? `<div class="note crit"><b>Base incompleta.</b> Faltan ingredientes en la receta (${esc((b.pendientes || []).join(' '))}). <label class="check"><input type="checkbox" id="pb-ok" ${st.okInc ? 'checked' : ''}> Entiendo, registrar igual</label></div>` : b.estado === 'con aviso' ? `<p class="note warn">${esc(b.uso)}</p>` : ''}
-      <label for="pb-m">Cantidad de tandas</label>
-      <div class="chips" role="group" aria-label="Tandas">${MULTS.map(([x, t]) => `<button type="button" class="chip" aria-pressed="${Math.abs(mult - x) < 1e-9}" data-mult="${x}">${t}</button>`).join('')}<input id="pb-m" class="chip-in" inputmode="decimal" aria-label="Otra cantidad de tandas" value="${MULTS.some(([x]) => Math.abs(mult - x) < 1e-9) ? '' : fNum(mult, 2)}" placeholder="otra"></div>
-      <p class="hint">1 tanda = 3 vueltas de máquina. "1 vuelta" y "2 vueltas" hacen ⅓ y ⅔ de la receta.</p>
+      <div class="two"><div><label for="pb-m">Cantidad</label><input id="pb-m" inputmode="decimal" autocomplete="off" value="${fNum(st.uM === 'vueltas' ? mult * 3 : mult, (st.uM === 'vueltas' ? mult * 3 : mult) % 1 ? 2 : 0)}"></div>
+      <div><label for="pb-u">En</label><select id="pb-u"><option value="tandas" ${st.uM !== 'vueltas' ? 'selected' : ''}>tandas</option><option value="vueltas" ${st.uM === 'vueltas' ? 'selected' : ''}>vueltas</option></select></div></div>
+      <p class="hint">1 tanda = 3 vueltas de máquina.</p>
       ${(() => {
         const cands = b.ingredientes.filter((i) => i.unidad === 'g' && i.cant > 0 && i.mp !== 'mp-agua');
         if (!cands.length) return '';
@@ -1020,7 +1020,7 @@ function prodBase(st, seg) {
       $('#pb-b').onchange = (e) => reemplazar('producir', { tab: 'base', base: e.target.value, mult: 1, ov: {} });
       document.querySelectorAll('[data-mult]').forEach((x) => (x.onclick = () => reemplazar('producir', { ...keep(), mult: +x.dataset.mult, ov: {} })));
       const ajm = $('#aj-mp'); if (ajm) { ajm.onchange = () => reemplazar('producir', { ...keep(), ajMp: ajm.value }); $('#aj-ok').onclick = () => { const i = b.ingredientes.find((x) => x.mp === ajm.value); const g = numIn($('#aj-g').value); if (!(g > 0)) { toast('Anotá cuántos gramos tenés', 'err'); return; } reemplazar('producir', { ...keep(), ajMp: ajm.value, mult: g / i.cant, ov: {} }); }; }
-      const mi = $('#pb-m'); if (mi) mi.onchange = () => { const v = numIn(mi.value); if (v > 0) reemplazar('producir', { ...keep(), mult: v, ov: {} }); };
+      const mi = $('#pb-m'), mu = $('#pb-u'); if (mi) { const ap = () => { const v = numIn(mi.value); if (v > 0) reemplazar('producir', { ...keep(), mult: mu.value === 'vueltas' ? v / 3 : v, uM: mu.value, ov: {} }); else toast('Poné una cantidad mayor que cero', 'err'); }; mi.onchange = ap; mu.onchange = ap; }
       document.querySelectorAll('[data-ov]').forEach((x) => (x.onchange = () => reemplazar('producir', { ...keep(), ov: { ...ov, [x.dataset.ov]: x.value || undefined } })));
       const sv = $('#pb-save'); if (sv) sv.onclick = () => {
         if (b.estado === 'incompleta' && !$('#pb-ok').checked) { toast('Marcá "registrar igual" para usar una base incompleta', 'err'); return; }
