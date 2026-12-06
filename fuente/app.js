@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v62';
+const APP_VERSION = '2.1 (etapa 3) · v63';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -341,6 +341,7 @@ V.compras = () => {
   const cs = S.compras.filter((c) => !c.anulada).sort((a, b) => (b.fecha + b.creado).localeCompare(a.fecha + a.creado)).slice(0, 60);
   return { titulo: 'Compras', html: `
     <div class="row-btns"><button class="btn primary" data-go="compra-nueva">Registrar compra</button><button class="btn ghost" data-go="compra-multi">Varios ítems (un recibo)</button></div>
+    <button class="li" data-go="compras-resumen"><span>Resumen de compras</span><span class="mut">semana, mes, temporada · Excel ›</span></button>
     <p class="hint">Cada compra es un lote: guarda la marca y el precio. Las producciones usan primero el lote más viejo.</p>
     ${cs.length ? `<div class="list">${cs.map((c) => { const m = mpPor(c.mp); const r = restanteCompra(c, usado); return `<button class="li" data-go="compra-ver" data-id="${c.id}"><span>${esc(m?.nombre)}<small class="mut"> · ${c.inicial ? 'stock inicial' + (c.precio > 0 ? '' : ', sin precio') : esc(c.marca || 'sin marca')}${c.proveedor ? ' · ' + esc(c.proveedor) : ''} · ${fFecha(c.fecha)}${c.comprobante ? ' · 📎' : ''}</small></span><span class="qty">${fCant(c.cantidad, m?.unidad)}<small>${r <= 0 ? 'usado' : 'quedan ' + fCant(r, m?.unidad)}</small></span></button>`; }).join('')}</div>`
       : `<div class="empty"><p>Todavía no hay compras. Los precios se empiezan a cargar con cada compra desde el 1/12/2026.</p></div>`}` };
@@ -1388,10 +1389,16 @@ function historialLista() {
 /* ----- Resumen de producción por día, semana (lunes a domingo), mes y temporada (pedido del usuario 6/12/2026) -----
    Temporada: empieza el lunes de la primera semana registrada en el historial de ventas de esa temporada (dato real, no calculado por Pascua).
    La que está en curso no tiene fin confirmado: llega hasta hoy (el usuario va a confirmar la fecha de cierre de la 26-27). */
+/* Domingo de Pascua (algoritmo de Gauss/Meeus, calendario gregoriano) */
+function pascua(y) { const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451), mes = Math.floor((h + l - 7 * m + 114) / 31), dia = ((h + l - 7 * m + 114) % 31) + 1; return `${y}-${String(mes).padStart(2, '0')}-${String(dia).padStart(2, '0')}`; }
+/* Regla confirmada por el usuario 6/12/2026: la temporada va del lunes siguiente a Pascua hasta el domingo de Pascua del año siguiente
+   (26-27 cierra el 28/3/2027; 27-28 arranca el 29/3/2027). Las temporadas pasadas usan el inicio real del historial de ventas. */
 function temporadasDef() {
   const ini = {}; for (const f of HIST?.filas || []) if (!ini[f[0]] || f[3] < ini[f[0]]) ini[f[0]] = f[3];
+  const yUlt = Math.max(2026, ...Object.keys(ini).map((k) => 2000 + +k.slice(0, 2)));
+  for (let y = yUlt + 1; y <= +hoy().slice(0, 4) + 1; y++) { const k = `${String(y % 100).padStart(2, '0')}-${String((y + 1) % 100).padStart(2, '0')}`; if (!ini[k]) ini[k] = sumarDias(pascua(y), 1); }
   for (const [k, v] of Object.entries(S.config.temporadas || {})) ini[k] = v.desde;
-  return Object.entries(ini).sort((a, b) => a[1].localeCompare(b[1])).map(([k, d], n, arr) => ({ id: k, desde: d, hasta: S.config.temporadas?.[k]?.hasta || (arr[n + 1] ? sumarDias(arr[n + 1][1], -1) : null) }));
+  return Object.entries(ini).sort((a, b) => a[1].localeCompare(b[1])).map(([k, d], n, arr) => ({ id: k, desde: d, hasta: S.config.temporadas?.[k]?.hasta || (arr[n + 1] ? sumarDias(arr[n + 1][1], -1) : pascua(+d.slice(0, 4) + 1)) }));
 }
 const sumarDias = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
 function periodoDe(modo, f) {
@@ -1400,20 +1407,21 @@ function periodoDe(modo, f) {
   if (modo === 'mes') { const d = f.slice(0, 8) + '01'; const h = new Date(+f.slice(0, 4), +f.slice(5, 7), 0); return { desde: d, hasta: `${f.slice(0, 8)}${String(h.getDate()).padStart(2, '0')}`, nom: `${['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'][+f.slice(5, 7) - 1]} ${f.slice(0, 4)}` }; }
   const ts = temporadasDef(); const t = [...ts].reverse().find((x) => x.desde <= f);
   if (!t) return { desde: '0000-01-01', hasta: sumarDias(ts[0]?.desde || f, -1), nom: 'Antes de las temporadas registradas' };
-  return { desde: t.desde, hasta: t.hasta || '9999-12-31', nom: `Temporada ${t.id}`, sub: `desde el ${fFecha(t.desde)}${t.hasta ? ' hasta el ' + fFecha(t.hasta) : ' · en curso, sin fecha de cierre confirmada'}`, t };
+  return { desde: t.desde, hasta: t.hasta || '9999-12-31', nom: `Temporada ${t.id}`, sub: `desde el ${fFecha(t.desde)}${' hasta el ' + fFecha(t.hasta)}${t.desde <= hoy() && hoy() <= t.hasta ? ' · en curso' : ''}`, t };
 }
 function resumenProd(desde, hasta) {
   const ps = prodsValidas().filter((p) => p.fecha >= desde && p.fecha <= hasta);
-  const bases = {}, hel = {}, fruta = {};
+  const bases = {}, hel = {}, fruta = {}, huevos = { u: 0, e: 0, y: 0 };
   for (const p of ps) {
     if (p.tipo === 'base') { const n = (baseVersion(p.base, p.baseVersion) || baseActiva(p.base))?.nombre || p.base; const o = (bases[n] = bases[n] || { t: 0, kg: 0, n: 0 }); o.t += p.mult || 1; o.kg += kgBaseProd(p); o.n++; }
     else if (p.tipo === 'helado') { const n = heladoPor(p.helado)?.nombre || '?'; const o = (hel[n] = hel[n] || { env: {}, kg: 0 }); for (const e of ENVASES) o.env[e.id] = (o.env[e.id] || 0) + (p.envases?.[e.id] || 0); o.kg += p.kgEstimados || 0; }
-    else if (p.tipo === 'exprimido') { const n = frutaDe(p).nombre; const o = (fruta[n] = fruta[n] || { in: 0, out: 0, pel: frutaDe(p).pelado }); o.in += p.limonG || 0; o.out += p.jugoG || 0; }
+    for (const c of p.consumos || []) if (c.mp === HUEVOS_ID) { huevos.u += c.g; if (c.huevos) { huevos.e += c.huevos.enteros || 0; huevos.y += c.huevos.yemas || 0; } }
+    if (p.tipo === 'exprimido') { const n = frutaDe(p).nombre; const o = (fruta[n] = fruta[n] || { in: 0, out: 0, pel: frutaDe(p).pelado }); o.in += p.limonG || 0; o.out += p.jugoG || 0; }
   }
   const vistos = new Set(); let mermaG = 0, baseCerr = 0, abiertas = 0;
   for (const p of ps.filter((x) => x.tipo === 'helado')) { const k = p.grupo || p.id; if (vistos.has(k)) continue; vistos.add(k); const m = mermaDe(p); if (!m) continue; if (m.abierta) { abiertas++; continue; } mermaG += m.merma; baseCerr += m.gBase; }
   const dias = new Set(ps.map((p) => p.fecha)).size;
-  return { ps, bases, hel, fruta, mermaG, baseCerr, abiertas, dias };
+  return { ps, bases, hel, fruta, huevos, mermaG, baseCerr, abiertas, dias };
 }
 function historialResumen(st) {
   const modo = st.tab; const f = st.f || hoy(); const per = periodoDe(modo, f);
@@ -1422,7 +1430,8 @@ function historialResumen(st) {
   const kgH = Object.values(r.hel).reduce((a, o) => a + o.kg, 0), tB = Object.values(r.bases).reduce((a, o) => a + o.t, 0), kgB = Object.values(r.bases).reduce((a, o) => a + o.kg, 0);
   const envTxt = (env) => ENVASES.filter((e) => env[e.id]).map((e) => `${env[e.id]} ${(env[e.id] === 1 ? e.nombre : e.corto).toLowerCase()}`).join(' · ') || '0';
   const ultimo = modo === 'temporada' ? per.hasta >= hoy() : per.hasta >= hoy();
-  return `<div class="row-btns" style="align-items:center"><button class="btn ghost" id="hr-prev" aria-label="Anterior">‹</button><div style="flex:1;text-align:center"><b>${esc(per.nom)}</b>${per.sub ? `<br><small class="mut">${esc(per.sub)}</small>` : ''}</div><button class="btn ghost" id="hr-next" aria-label="Siguiente" ${ultimo ? 'disabled' : ''}>›</button></div>
+  return `<div style="display:grid;grid-template-columns:52px 1fr 52px;gap:8px;align-items:center;margin-bottom:10px"><button class="btn ghost" id="hr-prev" aria-label="Anterior" style="padding:10px 0">‹</button><div style="text-align:center"><b>${esc(per.nom)}</b>${per.sub ? `<br><small class="mut">${esc(per.sub)}</small>` : ''}</div><button class="btn ghost" id="hr-next" aria-label="Siguiente" style="padding:10px 0" ${ultimo ? 'disabled' : ''}>›</button></div>
+    <div style="display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end;margin-bottom:12px"><div><label for="hr-f">Ir a la fecha</label><input id="hr-f" type="date" value="${esc(f)}" max="${hoy()}"></div><button class="btn ghost" id="hr-xls">Bajar a Excel</button></div>
     <div class="grid2"><div class="card"><p class="lbl">Bases</p><p class="big-name">${fNum(tB, tB % 1 ? 1 : 0)} ${tB === 1 ? 'tanda' : 'tandas'}</p><p class="mut">${fG(kgB)}</p></div>
     <div class="card"><p class="lbl">Helado</p><p class="big-name">${fG(kgH)}</p><p class="mut">${envTxt(totEnv)}</p></div></div>
     <p class="hint">${r.dias} ${r.dias === 1 ? 'día' : 'días'} con producción. Merma de bases cerradas: <b>${fG(r.mermaG)}</b>${r.baseCerr ? ` (${fPct(r.mermaG / r.baseCerr)} de ${fG(r.baseCerr)})` : ''}${r.abiertas ? ` · ${r.abiertas} ${r.abiertas === 1 ? 'base abierta' : 'bases abiertas'}, sin merma todavía` : ''}. Los kilos de helado usan el peso por envase (provisorio hasta tener pesadas).</p>
@@ -1431,8 +1440,62 @@ function historialResumen(st) {
     <h2 class="sec">Bases</h2>
     ${Object.keys(r.bases).length ? `<div class="list">${Object.entries(r.bases).sort((a, b) => b[1].kg - a[1].kg).map(([n, o]) => `<div class="li static"><span>${esc(n)}<br><small class="mut">${fNum(o.t, o.t % 1 ? 2 : 0)} ${o.t === 1 ? 'tanda' : 'tandas'}</small></span><span class="qty">${fG(o.kg)}</span></div>`).join('')}</div>` : '<p class="hint">Sin bases en este período.</p>'}
     ${Object.keys(r.fruta).length ? `<h2 class="sec">Fruta preparada</h2><div class="list">${Object.entries(r.fruta).map(([n, o]) => `<div class="li static"><span>${esc(n)}<br><small class="mut">${fG(o.in)} → ${fG(o.out)}</small></span><span class="qty">${fPct(o.in ? o.out / o.in : 0)}</span></div>`).join('')}</div>` : ''}
+    ${r.huevos.u ? `<h2 class="sec">Huevos usados</h2><div class="list"><div class="li static"><span>${fNum(r.huevos.e)} enteros + ${fNum(r.huevos.y)} para yemas</span><span class="qty">${fNum(r.huevos.u)} huevos</span></div></div>` : ''}
     ${modo === 'dia' && r.ps.length ? `<h2 class="sec">Producciones del día</h2><div class="list">${r.ps.map((p) => `<button class="li" data-go="prod-ver" data-id="${p.id}"><span>${esc(prodTitulo(p))}<br><small class="mut">Lote ${loteDe(p)}</small></span><span class="mut">›</span></button>`).join('')}</div>` : ''}`;
 }
+function excelResumen(modo, f) {
+  const per = periodoDe(modo, f); const r = resumenProd(per.desde, per.hasta);
+  const hojas = [
+    ['Resumen', ['Dato', 'Valor'], [['Período', per.nom], ['Desde', fFecha(per.desde)], ['Hasta', fFecha(per.hasta)], ['Días con producción', r.dias], ['Tandas de base', Object.values(r.bases).reduce((a, o) => a + o.t, 0)], ['Kg de base', Object.values(r.bases).reduce((a, o) => a + o.kg, 0) / 1000], ...ENVASES.map((e) => [e.corto, Object.values(r.hel).reduce((a, o) => a + (o.env[e.id] || 0), 0)]), ['Kg de helado (estimado)', Object.values(r.hel).reduce((a, o) => a + o.kg, 0) / 1000], ['Merma de bases cerradas (kg)', r.mermaG / 1000], ['Huevos usados (unidades)', r.huevos.u], ['Bases abiertas (sin merma todavía)', r.abiertas]]],
+    ['Helado por sabor', ['Sabor', ...ENVASES.map((e) => e.corto), 'Kg (estimado)'], Object.entries(r.hel).sort((a, b) => a[0].localeCompare(b[0])).map(([n, o]) => [n, ...ENVASES.map((e) => o.env[e.id] || 0), o.kg / 1000])],
+    ['Fruta preparada', ['Fruta', 'Kg fruta', 'Kg obtenidos', 'Rendimiento'], Object.entries(r.fruta).map(([n, o]) => [n, o.in / 1000, o.out / 1000, o.in ? o.out / o.in : 0])],
+    ['Bases', ['Base', 'Tandas', 'Kg'], Object.entries(r.bases).sort((a, b) => a[0].localeCompare(b[0])).map(([n, o]) => [n, o.t, o.kg / 1000])],
+    ['Producciones', ['Fecha', 'Lote', 'Tipo', 'Producto', 'Tandas', ...ENVASES.map((e) => e.corto), 'Kg', 'Nota'], [...r.ps].sort((a, b) => (a.fecha + (a.creado || '')).localeCompare(b.fecha + (b.creado || ''))).map((p) => [fFecha(p.fecha), loteDe(p), p.tipo === 'base' ? 'Base' : p.tipo === 'exprimido' ? 'Fruta' : 'Helado', prodTitulo(p), p.tipo === 'base' ? p.mult || 1 : '', ...ENVASES.map((e) => p.envases?.[e.id] || 0), (p.tipo === 'base' ? kgBaseProd(p) : p.tipo === 'helado' ? p.kgEstimados || 0 : p.jugoG || 0) / 1000, p.nota || ''])],
+  ];
+  const sufijo = modo === 'dia' ? per.desde : modo === 'semana' ? 'semana-' + per.desde : modo === 'mes' ? per.desde.slice(0, 7) : 'temporada-' + (per.t?.id || per.desde);
+  descargar(`produccion-${sufijo}.xls`, xmlLibro(hojas), 'application/vnd.ms-excel'); toast('Planilla bajada', 'ok');
+}
+/* ----- Resumen de compras (pedido del usuario 6/12/2026): día, semana, mes, temporada y general; bajable a Excel. Sin stock inicial ni jugos internos. ----- */
+function periodoCompras(modo, f) { return modo === 'general' ? { desde: '0000-01-01', hasta: '9999-12-31', nom: 'Todas las compras' } : periodoDe(modo, f); }
+function resumenCompras(desde, hasta) {
+  const cs = S.compras.filter((c) => !c.anulada && !c.inicial && !c.exprimido && c.fecha >= desde && c.fecha <= hasta);
+  const porMp = {}, porProv = {};
+  for (const c of cs) { const m = mpPor(c.mp); const n = m?.nombre || c.mp; const o = (porMp[n] = porMp[n] || { cant: 0, u: m?.unidad || '', pesos: 0, n: 0, sinP: 0 }); o.cant += c.cantidad; o.pesos += c.precio || 0; o.n++; if (!(c.precio > 0)) o.sinP++;
+    const pv = c.proveedor || 'Sin proveedor'; const q = (porProv[pv] = porProv[pv] || { pesos: 0, recibos: new Set(), n: 0 }); q.pesos += c.precio || 0; q.recibos.add(c.recibo || c.id); q.n++; }
+  return { cs, porMp, porProv, total: cs.reduce((a, c) => a + (c.precio || 0), 0), sinPrecio: cs.filter((c) => !(c.precio > 0)).length, recibos: new Set(cs.map((c) => c.recibo || c.id)).size };
+}
+function excelCompras(modo, f) {
+  const per = periodoCompras(modo, f); const r = resumenCompras(per.desde, per.hasta);
+  const hojas = [
+    ['Resumen', ['Dato', 'Valor'], [['Período', per.nom], ...(modo === 'general' ? [] : [['Desde', fFecha(per.desde)], ['Hasta', fFecha(per.hasta)]]), ['Compras (renglones)', r.cs.length], ['Recibos', r.recibos], ['Total $', r.total], ['Renglones sin precio', r.sinPrecio]]],
+    ['Por materia prima', ['Materia prima', 'Cantidad', 'Unidad', 'Total $', 'Precio promedio por kg/l/unidad', 'Compras', 'Sin precio'], Object.entries(r.porMp).sort((a, b) => b[1].pesos - a[1].pesos).map(([n, o]) => [n, o.u === 'unidad' ? o.cant : o.cant / 1000, o.u === 'unidad' ? 'unidades' : o.u === 'ml' ? 'litros' : 'kg', o.pesos, o.cant ? Math.round(o.pesos / (o.u === 'unidad' ? o.cant : o.cant / 1000)) : '', o.n, o.sinP])],
+    ['Por proveedor', ['Proveedor', 'Total $', 'Recibos', 'Renglones'], Object.entries(r.porProv).sort((a, b) => b[1].pesos - a[1].pesos).map(([n, o]) => [n, o.pesos, o.recibos.size, o.n])],
+    ['Compras', ['Fecha', 'Proveedor', 'Comprobante', 'Número', 'Materia prima', 'Marca', 'Cantidad', 'Unidad', 'Total $', 'Nota'], [...r.cs].sort((a, b) => (a.fecha + (a.creado || '')).localeCompare(b.fecha + (b.creado || ''))).map((c) => { const m = mpPor(c.mp); return [fFecha(c.fecha), c.proveedor || '', c.compTipo ? TIPO_COMP[c.compTipo] : '', c.compNro || '', m?.nombre || c.mp, c.marca || '', m?.unidad === 'unidad' ? c.cantidad : c.cantidad / 1000, m?.unidad === 'unidad' ? 'unidades' : m?.unidad === 'ml' ? 'litros' : 'kg', c.precio || 0, c.nota || '']; })],
+  ];
+  const suf = modo === 'general' ? 'todas-' + hoy() : modo === 'dia' ? per.desde : modo === 'semana' ? 'semana-' + per.desde : modo === 'mes' ? per.desde.slice(0, 7) : 'temporada-' + (per.t?.id || per.desde);
+  descargar(`compras-${suf}.xls`, xmlLibro(hojas), 'application/vnd.ms-excel'); toast('Planilla bajada', 'ok');
+}
+V['compras-resumen'] = (st) => {
+  const tab = st.tab || 'semana', f = st.f || hoy(); const per = periodoCompras(tab, f); const r = resumenCompras(per.desde, per.hasta);
+  const seg = `<div class="seg" role="tablist" style="margin-bottom:12px">${[['dia', 'Día'], ['semana', 'Semana'], ['mes', 'Mes'], ['temporada', 'Temp.'], ['general', 'Todo']].map(([k, t]) => `<button role="tab" aria-selected="${tab === k}" data-tab-set="${k}">${t}</button>`).join('')}</div>`;
+  const ultimo = per.hasta >= hoy();
+  const cantTxt = (o) => o.u === 'unidad' ? fNum(o.cant) + ' unidades' : fCant(o.cant, o.u);
+  return { titulo: 'Resumen de compras', html: seg + (tab === 'general' ? `<p class="big-name" style="text-align:center">${esc(per.nom)}</p>` : `<div style="display:grid;grid-template-columns:52px 1fr 52px;gap:8px;align-items:center;margin-bottom:10px"><button class="btn ghost" id="cr-prev" aria-label="Anterior" style="padding:10px 0">‹</button><div style="text-align:center"><b>${esc(per.nom)}</b>${per.sub ? `<br><small class="mut">${esc(per.sub)}</small>` : ''}</div><button class="btn ghost" id="cr-next" aria-label="Siguiente" style="padding:10px 0" ${ultimo ? 'disabled' : ''}>›</button></div>`) + `
+    <div style="display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end;margin-bottom:12px"><div>${tab === 'general' ? '' : `<label for="cr-f">Ir a la fecha</label><input id="cr-f" type="date" value="${esc(f)}" max="${hoy()}">`}</div><button class="btn ghost" id="cr-xls">Bajar a Excel</button></div>
+    <div class="grid2"><div class="card"><p class="lbl">Total</p><p class="big-name">${fPesos(r.total)}</p><p class="mut">${r.recibos} ${r.recibos === 1 ? 'recibo' : 'recibos'} · ${r.cs.length} ${r.cs.length === 1 ? 'renglón' : 'renglones'}</p></div>
+    <div class="card"><p class="lbl">Sin precio</p><p class="big-name">${r.sinPrecio}</p><p class="mut">renglones sin importe</p></div></div>
+    <p class="hint">No incluye el stock inicial ni los jugos y fruta preparada (salen de la fruta comprada). Las compras anuladas no cuentan.</p>
+    <h2 class="sec">Por materia prima</h2>
+    ${Object.keys(r.porMp).length ? `<div class="list">${Object.entries(r.porMp).sort((a, b) => b[1].pesos - a[1].pesos).map(([n, o]) => `<div class="li static"><span>${esc(n)}<br><small class="mut">${cantTxt(o)}${o.sinP ? ` · <span class="warn-t">${o.sinP} sin precio</span>` : ''}</small></span><span class="qty">${fPesos(o.pesos)}</span></div>`).join('')}</div>` : '<p class="hint">Sin compras en este período.</p>'}
+    ${Object.keys(r.porProv).length ? `<h2 class="sec">Por proveedor</h2><div class="list">${Object.entries(r.porProv).sort((a, b) => b[1].pesos - a[1].pesos).map(([n, o]) => `<div class="li static"><span>${esc(n)}<br><small class="mut">${o.recibos.size} ${o.recibos.size === 1 ? 'recibo' : 'recibos'}</small></span><span class="qty">${fPesos(o.pesos)}</span></div>`).join('')}</div>` : ''}`,
+    after() {
+      $('#cr-xls').onclick = () => excelCompras(tab, f);
+      if (tab === 'general') return;
+      $('#cr-f').onchange = (e) => { if (e.target.value) reemplazar('compras-resumen', { tab, f: e.target.value }); };
+      $('#cr-prev').onclick = () => reemplazar('compras-resumen', { tab, f: moverPeriodo(tab, f, -1) });
+      const nx = $('#cr-next'); if (nx) nx.onclick = () => { const n = moverPeriodo(tab, f, 1); reemplazar('compras-resumen', { tab, f: n > hoy() ? hoy() : n }); };
+    } };
+};
 function moverPeriodo(modo, f, dir) {
   if (modo === 'dia') return sumarDias(f, dir);
   if (modo === 'semana') return sumarDias(lunesDe(f), 7 * dir);
@@ -1445,6 +1508,8 @@ V.historial = (st) => {
   return { titulo: 'Historial', html: seg + (tab === 'lista' ? historialLista() : historialResumen(st)),
     after() { if (tab === 'lista') return; const f = st.f || hoy();
       $('#hr-prev').onclick = () => reemplazar('historial', { tab, f: moverPeriodo(tab, f, -1) });
+      $('#hr-f').onchange = (e) => { if (e.target.value) reemplazar('historial', { tab, f: e.target.value }); };
+      $('#hr-xls').onclick = () => excelResumen(tab, f);
       const nx = $('#hr-next'); if (nx) nx.onclick = () => { const n = moverPeriodo(tab, f, 1); reemplazar('historial', { tab, f: n > hoy() ? hoy() : n }); }; } };
 };
 
@@ -2398,6 +2463,12 @@ function descargar(nombre, contenido, tipo) {
   const blob = new Blob([contenido], { type: tipo });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nombre; document.body.appendChild(a); a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+}
+function xmlLibro(hojas) {
+  const x = (v) => esc(v).replace(/\n/g, '&#10;');
+  const hoja = (nombre, cab, filas) => `<Worksheet ss:Name="${x(nombre)}"><Table><Row>${cab.map((c) => `<Cell ss:StyleID="h"><Data ss:Type="String">${x(c)}</Data></Cell>`).join('')}</Row>${filas.map((f) => `<Row>${f.map((c) => typeof c === 'number' ? `<Cell><Data ss:Type="Number">${c}</Data></Cell>` : `<Cell><Data ss:Type="String">${x(c ?? '')}</Data></Cell>`).join('')}</Row>`).join('')}</Table></Worksheet>`;
+  const sheets = hojas.map((h) => hoja(...h));
+  return `<?xml version="1.0" encoding="UTF-8"?><?mso-application progid="Excel.Sheet"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Styles><Style ss:ID="h"><Font ss:Bold="1"/></Style></Styles>${sheets.join('')}</Workbook>`;
 }
 function xmlExcel() {
   const x = (v) => esc(v).replace(/\n/g, '&#10;');
