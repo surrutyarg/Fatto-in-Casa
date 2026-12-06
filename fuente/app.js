@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v66';
+const APP_VERSION = '2.1 (etapa 3) · v67';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -223,7 +223,7 @@ V.inicio = () => {
   return {
     titulo: 'Fatto in Casa', inicio: true, html: `
     <div class="grid-main">
-      <button class="tile t-prod" data-go="producir"><span class="tile-k">Producir</span><span class="tile-s">Base del día 1 o helado del día 2</span></button>
+      <button class="tile t-prod" data-go="producir"><span class="tile-k">Producir</span><span class="tile-s">Base, helado o fruta preparada</span></button>
       <button class="tile" data-go="stock"><span class="tile-k">Stock</span><span class="tile-s">${negativos ? `<b class="crit-t">${negativos} materias primas en negativo</b>` : bajos ? `<b class="warn-t">${bajos} bajo el mínimo</b>` : 'Materias primas, bases y helado'}</span></button>
       <button class="tile" data-go="compras"><span class="tile-k">Compras</span><span class="tile-s">Registrar lo que entra, con marca</span></button>
       <button class="tile" data-go="vender"><span class="tile-k">Vender</span><span class="tile-s">${cierrePendiente() ? '<b class="warn-t">Falta el cierre del lunes</b>' : 'Gastronomía y cierre del lunes'}</span></button>
@@ -283,7 +283,7 @@ V.stock = (st) => {
       <p class="lbl">¿Terminaste con una base? Cerrala acá</p><div>${pend.map((p) => `<button class="btn ghost wide cb-semi" style="margin-bottom:.5rem" data-id="${p.id}">Cerrar ${esc(baseActiva(p.base)?.nombre || prodTitulo(p))} · lote ${loteDe(p)}</button>`).join('')}</div>
       <p class="foot">Hecho: ${fG(pend.reduce((a, p) => a + kgBaseProd(p), 0))} en ${pend.length} ${pend.length === 1 ? 'tanda' : 'tandas'}</p>
       <button class="btn primary wide" data-go="producir" data-tab="helado">Convertir en helado</button>`
-    : '<div class="empty"><p>No hay bases esperando. Todo lo del día 1 ya se convirtió en helado.</p></div>'}
+    : '<div class="empty"><p>No hay bases esperando. Todas las bases ya se convirtieron en helado.</p></div>'}
     <h2 class="sec">Restos de helado</h2>${(() => { const rs = restosDisponibles(); return rs.length ? `<p class="hint">Helado que sobró al envasar y está en el freezer. Se ofrece en la próxima producción del mismo sabor.</p><div class="list">${rs.map((r) => `<button class="li" data-go="prod-ver" data-id="${r.id}" data-resto="1"><span>${esc(heladoPor(r.helado)?.nombre || '?')}<small class="mut"> · lote ${loteDe(r)}</small></span><span class="qty">${fG(restoG(r))}</span></button>`).join('')}</div>` : '<p class="hint">No hay restos guardados. Si al envasar sobra helado, anotalo en la producción ("¿Sobró helado sin envasar?").</p>'; })()}
     <h2 class="sec">Fruta preparada</h2><p class="hint">Jugos y banana pelada: salen de la fruta entera en Producir → Fruta. Su costo es el promedio: lo que costó la fruta ÷ lo que rindió.</p>
     <div class="list">${FRUTAS.map((f) => { const m = mpPor(f.jugo.id); if (!m) return ''; const s = stockMP(m.id); const pr = ultimoPrecio(m.id); return `<button class="li" data-go="producir" data-tab="exprimido" data-fruta="${f.id}"><span>${esc(m.nombre)}<small class="mut"> · ${pr ? fPesos(pr.porKg) + '/kg' : 'sin costo todavía'}</small></span><span class="qty ${s < 0 ? 'crit' : ''}">${fCant(s, m.unidad)}</span></button>`; }).join('')}</div>`;
@@ -982,8 +982,10 @@ const marcaDe = (compraId) => { const c = S.compras.find((x) => x.id === compraI
 
 V.producir = (st) => {
   const tab = st.tab || 'base';
-  const seg = `<div class="seg seg3" role="tablist"><button role="tab" aria-selected="${tab === 'base'}" data-tab-set="base">Día 1 · Base</button><button role="tab" aria-selected="${tab === 'helado'}" data-tab-set="helado">Día 2 · Helado</button><button role="tab" aria-selected="${tab === 'exprimido'}" data-tab-set="exprimido">Fruta</button></div>`;
-  return tab === 'base' ? prodBase(st, seg) : tab === 'exprimido' ? prodExprimido(st, seg) : prodHelado(st, seg);
+  const seg = `<div class="form"><label for="pr-tipo">¿Qué producís?</label><select id="pr-tipo" class="pr-tipo">${[['base', 'Base'], ['helado', 'Helado'], ['exprimido', 'Fruta preparada (jugo o banana)']].map(([k, t]) => `<option value="${k}" ${tab === k ? 'selected' : ''}>${t}</option>`).join('')}</select></div>`;
+  const v = tab === 'base' ? prodBase(st, seg) : tab === 'exprimido' ? prodExprimido(st, seg) : prodHelado(st, seg);
+  const a0 = v.after; v.after = function () { const t = $('#pr-tipo'); if (t) t.onchange = () => reemplazar('producir', { tab: t.value }); if (a0) return a0.apply(this, arguments); };
+  return v;
 };
 function prodBase(st, seg) {
   const bs = basesActivas();
@@ -1399,7 +1401,7 @@ function prodTitulo(p) {
 function historialLista() {
   const ps = [...S.producciones].sort((a, b) => (b.fecha + b.creado).localeCompare(a.fecha + a.creado));
   const nRc = planRecalculo().length;
-  return (nRc ? `<div class="note warn">Hay ${nRc} ${nRc === 1 ? 'grupo' : 'grupos'} de producciones con la regla anterior de base (entera por sabor). <button class="linkbtn" data-go="recalc-base">Recalcular con la regla nueva</button></div>` : '') + (ps.length ? `<div class="list">${ps.map((p) => `<button class="li ${p.anulada ? 'anul' : ''}" data-go="prod-ver" data-id="${p.id}"><span><small class="mut">Lote ${loteDe(p)} · ${p.tipo === 'base' ? 'Día 1' : p.tipo === 'exprimido' ? 'Fruta' : 'Día 2'}</small><br>${esc(prodTitulo(p))}</span><span class="mut">${p.anulada ? 'anulada' : p.tipo === 'helado' ? ENVASES.filter((e) => p.envases[e.id]).map((e) => p.envases[e.id] + ' ' + e.corto.toLowerCase()).join(', ') : p.tipo === 'exprimido' ? fPct(p.jugoG / p.limonG) + (frutaDe(p).pelado ? ' aprovechable' : ' de jugo') : p.usadaEn || p.cerrada ? 'cerrada' : conjuntoBases([p.id]).miembros.length ? 'abierta' : 'espera helado'}</span></button>`).join('')}</div>` : '<div class="empty"><p>Todavía no hay producciones registradas.</p><button class="btn primary" data-go="producir">Producir</button></div>');
+  return (nRc ? `<div class="note warn">Hay ${nRc} ${nRc === 1 ? 'grupo' : 'grupos'} de producciones con la regla anterior de base (entera por sabor). <button class="linkbtn" data-go="recalc-base">Recalcular con la regla nueva</button></div>` : '') + (ps.length ? `<div class="list">${ps.map((p) => `<button class="li ${p.anulada ? 'anul' : ''}" data-go="prod-ver" data-id="${p.id}"><span><small class="mut">Lote ${loteDe(p)} · ${p.tipo === 'base' ? 'Base' : p.tipo === 'exprimido' ? 'Fruta preparada' : 'Helado'}</small><br>${esc(prodTitulo(p))}</span><span class="mut">${p.anulada ? 'anulada' : p.tipo === 'helado' ? ENVASES.filter((e) => p.envases[e.id]).map((e) => p.envases[e.id] + ' ' + e.corto.toLowerCase()).join(', ') : p.tipo === 'exprimido' ? fPct(p.jugoG / p.limonG) + (frutaDe(p).pelado ? ' aprovechable' : ' de jugo') : p.usadaEn || p.cerrada ? 'cerrada' : conjuntoBases([p.id]).miembros.length ? 'abierta' : 'espera helado'}</span></button>`).join('')}</div>` : '<div class="empty"><p>Todavía no hay producciones registradas.</p><button class="btn primary" data-go="producir">Producir</button></div>');
 }
 /* ----- Resumen de producción por día, semana (lunes a domingo), mes y temporada (pedido del usuario 6/12/2026) -----
    Temporada: empieza el lunes de la primera semana registrada en el historial de ventas de esa temporada (dato real, no calculado por Pascua).
@@ -2537,7 +2539,7 @@ function xmlExcel() {
     hoja('Stock materias primas', ['Materia prima', 'Unidad', 'Stock', 'Mínimo', 'Último precio por kg/l', 'Fecha precio'], S.mps.filter((m) => m.controlStock).map((m) => { const p = ultimoPrecio(m.id); return [m.nombre, m.unidad, stockMP(m.id), m.minimo || 0, p ? Math.round(p.porKg) : '', p ? fFecha(p.fecha) : '']; })),
     hoja('Stock helado', ['Sabor', ...ENVASES.map((e) => e.nombre)], S.helados.filter((h) => h.activa !== false).map((h) => [h.nombre, ...ENVASES.map((e) => stockHelado(h.id, e.id))])),
     hoja('Compras', ['Fecha', 'Materia prima', 'Marca', 'Cantidad', 'Unidad', 'Precio total', 'Nota', 'Anulada'], S.compras.map((c) => [fFecha(c.fecha), mpNombre(c.mp), c.marca, c.cantidad, mpPor(c.mp)?.unidad || '', c.precio || 0, c.nota, c.anulada ? 'sí' : ''])),
-    hoja('Producciones', ['Fecha', 'Tipo', 'Producto', 'Tandas', ...ENVASES.map((e) => e.corto), 'Nota', 'Anulada'], S.producciones.map((p) => [fFecha(p.fecha), p.tipo === 'base' ? 'Base (día 1)' : p.tipo === 'exprimido' ? 'Exprimido' : 'Helado (día 2)', prodTitulo(p), p.mult || '', ...ENVASES.map((e) => p.envases?.[e.id] || 0), p.nota, p.anulada ? 'sí' : ''])),
+    hoja('Producciones', ['Fecha', 'Tipo', 'Producto', 'Tandas', ...ENVASES.map((e) => e.corto), 'Nota', 'Anulada'], S.producciones.map((p) => [fFecha(p.fecha), p.tipo === 'base' ? 'Base' : p.tipo === 'exprimido' ? 'Fruta preparada' : 'Helado', prodTitulo(p), p.mult || '', ...ENVASES.map((e) => p.envases?.[e.id] || 0), p.nota, p.anulada ? 'sí' : ''])),
     hoja('Consumos por lote', ['Fecha', 'Producción', 'Materia prima', 'Gramos', 'Marca del lote', 'Fecha compra'], S.producciones.filter((p) => !p.anulada).flatMap((p) => (p.consumos || []).flatMap((c) => (c.lotes?.length ? c.lotes : [{ compra: null, g: c.g }]).map((l) => { const co = S.compras.find((y) => y.id === l.compra); return [fFecha(p.fecha), prodTitulo(p), mpNombre(c.mp), l.g, co ? co.marca : 'sin lote', co ? fFecha(co.fecha) : '']; })))),
     hoja('Ajustes', ['Fecha', 'Qué', 'Envase', 'Calculado', 'Contado', 'Diferencia', 'Motivo', 'Nota'], S.ajustes.map((a) => [fFecha(a.fecha), a.tipo === 'mp' ? mpNombre(a.ref) : heladoPor(a.ref)?.nombre, a.envase || '', a.calculado, a.contado, a.delta, a.motivo, a.nota])),
     hoja('Bases', ['ID', 'Versión', 'Activa', 'Nombre', 'Estado', 'Ingrediente', 'Nombre en receta', 'Cantidad', 'Unidad', 'Rendimiento declarado'], S.bases.flatMap((b) => b.ingredientes.map((i) => [b.id, b.version, b.activa ? 'sí' : 'histórica', b.nombre, ESTADO_BASE[b.estado]?.txt, mpNombre(i.mp), i.nombreOriginal || '', i.cant, i.unidad, b.rendimiento ?? 'sin dato']))),
@@ -2750,7 +2752,7 @@ function datosReporte(tipo, r, F = {}) {
     const totEnv = Object.fromEntries(ENVASES.map((e) => [e.id, Object.values(hs).reduce((a, o) => a + o.env[e.id], 0)]));
     T.resumen = [['Tandas de base', fNum(Object.values(bases).reduce((a, o) => a + o.t, 0), 1)], ...ENVASES.map((e) => [e.corto, fNum(totEnv[e.id])]), ['Helado envasado (estimado)', fG(Object.values(hs).reduce((a, o) => a + o.kg, 0))]];
     T.tablas.push({ nombre: 'Helado por sabor', cab: ['Sabor', ...ENVASES.map((e) => e.col), 'Kg'], filas: Object.entries(hs).sort((a, b) => b[1].kg - a[1].kg).map(([n, o]) => [n, ...ENVASES.map((e) => o.env[e.id]), Math.round(o.kg) / 1000]) });
-    T.tablas.push({ nombre: 'Bases (día 1)', cab: ['Base', 'Tandas', 'Kg'], filas: Object.entries(bases).sort((a, b) => b[1].t - a[1].t).map(([n, o]) => [n, Math.round(o.t * 100) / 100, Math.round(o.g) / 1000]) });
+    T.tablas.push({ nombre: 'Bases', cab: ['Base', 'Tandas', 'Kg'], filas: Object.entries(bases).sort((a, b) => b[1].t - a[1].t).map(([n, o]) => [n, Math.round(o.t * 100) / 100, Math.round(o.g) / 1000]) });
     if (Object.keys(ex).length) T.tablas.push({ nombre: 'Exprimidos', cab: ['Fruta', 'Kg fruta', 'Kg jugo', '% jugo'], filas: Object.entries(ex).map(([n, o]) => [n, o.f / 1000, o.j / 1000, Math.round((o.j / o.f) * 100)]) });
   } else if (tipo === 'ventas') {
     const vs = ventasValidas().filter((v) => enRango(fechaVenta(v), r) && okSabor(v.helado) && (!F.envase || v.envase === F.envase) && (!F.canal || (F.canal === 'local' ? v.tipo === 'local' : v.tipo !== 'local')) && (!F.cliente || v.cliente === F.cliente));
