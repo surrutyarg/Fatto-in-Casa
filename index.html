@@ -149,7 +149,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v63';
+const APP_VERSION = '2.1 (etapa 3) · v64';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -410,7 +410,7 @@ V.stock = (st) => {
     }).join('')}</div>`;
   } else {
     const hs = S.helados.filter((h) => h.activa !== false || ENVASES.some((e) => stockHelado(h.id, e.id) !== 0)).sort((a, b) => a.nombre.localeCompare(b.nombre));
-    body = hs.length || S.helados.length ? `<p class="hint">Unidades por sabor y envase. Tocá un número para corregir con el conteo.</p>
+    body = hs.length || S.helados.length ? `<p class="hint">Unidades por sabor y envase. Tocá un número para corregir con el conteo. Para un pote que sale sin venderse: <button class="linkbtn" data-go="baja">Baja de stock</button>.</p>
       <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Sabor</th>${ENVASES.map((e) => `<th class="n">${e.col}</th>`).join('')}</tr></thead><tbody>
       ${hs.map((h) => `<tr><td>${esc(h.nombre)}</td>${ENVASES.map((e) => { const s = stockHelado(h.id, e.id); return `<td class="n"><button class="cell ${s < 0 ? 'crit-t' : ''}" data-go="ajuste" data-tipo="helado" data-ref="${h.id}" data-env="${e.id}" aria-label="${esc(h.nombre)}, ${e.nombre}: ${s}">${s}</button></td>`; }).join('')}</tr>`).join('')}
       </tbody><tfoot><tr><td>Total</td>${ENVASES.map((e) => `<td class="n">${hs.reduce((a, h) => a + stockHelado(h.id, e.id), 0)}</td>`).join('')}</tr></tfoot></table></div>
@@ -1581,6 +1581,7 @@ function historialResumen(st) {
     <h2 class="sec">Bases</h2>
     ${Object.keys(r.bases).length ? `<div class="list">${Object.entries(r.bases).sort((a, b) => b[1].kg - a[1].kg).map(([n, o]) => `<div class="li static"><span>${esc(n)}<br><small class="mut">${fNum(o.t, o.t % 1 ? 2 : 0)} ${o.t === 1 ? 'tanda' : 'tandas'}</small></span><span class="qty">${fG(o.kg)}</span></div>`).join('')}</div>` : '<p class="hint">Sin bases en este período.</p>'}
     ${Object.keys(r.fruta).length ? `<h2 class="sec">Fruta preparada</h2><div class="list">${Object.entries(r.fruta).map(([n, o]) => `<div class="li static"><span>${esc(n)}<br><small class="mut">${fG(o.in)} → ${fG(o.out)}</small></span><span class="qty">${fPct(o.in ? o.out / o.in : 0)}</span></div>`).join('')}</div>` : ''}
+    ${(() => { const bj = bajasDe(per.desde, per.hasta); if (!bj.length) return ''; const g = {}; for (const a of bj) { const k = a.motivo; const o = (g[k] = g[k] || {}); o[a.envase] = (o[a.envase] || 0) - a.delta; } return `<h2 class="sec">Bajas de stock (sin venta)</h2><div class="list">${Object.entries(g).map(([m, o]) => `<div class="li static"><span>${esc(m)}</span><span class="qty">${envTxt(o)}</span></div>`).join('')}</div>`; })()}
     ${r.huevos.u ? `<h2 class="sec">Huevos usados</h2><div class="list"><div class="li static"><span>${fNum(r.huevos.e)} enteros + ${fNum(r.huevos.y)} para yemas</span><span class="qty">${fNum(r.huevos.u)} huevos</span></div></div>` : ''}
     ${modo === 'dia' && r.ps.length ? `<h2 class="sec">Producciones del día</h2><div class="list">${r.ps.map((p) => `<button class="li" data-go="prod-ver" data-id="${p.id}"><span>${esc(prodTitulo(p))}<br><small class="mut">Lote ${loteDe(p)}</small></span><span class="mut">›</span></button>`).join('')}</div>` : ''}`;
 }
@@ -1589,6 +1590,7 @@ function excelResumen(modo, f) {
   const hojas = [
     ['Resumen', ['Dato', 'Valor'], [['Período', per.nom], ['Desde', fFecha(per.desde)], ['Hasta', fFecha(per.hasta)], ['Días con producción', r.dias], ['Tandas de base', Object.values(r.bases).reduce((a, o) => a + o.t, 0)], ['Kg de base', Object.values(r.bases).reduce((a, o) => a + o.kg, 0) / 1000], ...ENVASES.map((e) => [e.corto, Object.values(r.hel).reduce((a, o) => a + (o.env[e.id] || 0), 0)]), ['Kg de helado (estimado)', Object.values(r.hel).reduce((a, o) => a + o.kg, 0) / 1000], ['Merma de bases cerradas (kg)', r.mermaG / 1000], ['Huevos usados (unidades)', r.huevos.u], ['Bases abiertas (sin merma todavía)', r.abiertas]]],
     ['Helado por sabor', ['Sabor', ...ENVASES.map((e) => e.corto), 'Kg (estimado)'], Object.entries(r.hel).sort((a, b) => a[0].localeCompare(b[0])).map(([n, o]) => [n, ...ENVASES.map((e) => o.env[e.id] || 0), o.kg / 1000])],
+    ['Bajas de stock', ['Fecha', 'Sabor', 'Envase', 'Cantidad', 'Motivo', 'Nota'], bajasDe(per.desde, per.hasta).map((a) => [fFecha(a.fecha), heladoPor(a.ref)?.nombre || '', ENVASES.find((e) => e.id === a.envase)?.nombre || '', -a.delta, a.motivo, a.nota || ''])],
     ['Fruta preparada', ['Fruta', 'Kg fruta', 'Kg obtenidos', 'Rendimiento'], Object.entries(r.fruta).map(([n, o]) => [n, o.in / 1000, o.out / 1000, o.in ? o.out / o.in : 0])],
     ['Bases', ['Base', 'Tandas', 'Kg'], Object.entries(r.bases).sort((a, b) => a[0].localeCompare(b[0])).map(([n, o]) => [n, o.t, o.kg / 1000])],
     ['Producciones', ['Fecha', 'Lote', 'Tipo', 'Producto', 'Tandas', ...ENVASES.map((e) => e.corto), 'Kg', 'Nota'], [...r.ps].sort((a, b) => (a.fecha + (a.creado || '')).localeCompare(b.fecha + (b.creado || ''))).map((p) => [fFecha(p.fecha), loteDe(p), p.tipo === 'base' ? 'Base' : p.tipo === 'exprimido' ? 'Fruta' : 'Helado', prodTitulo(p), p.tipo === 'base' ? p.mult || 1 : '', ...ENVASES.map((e) => p.envases?.[e.id] || 0), (p.tipo === 'base' ? kgBaseProd(p) : p.tipo === 'helado' ? p.kgEstimados || 0 : p.jugoG || 0) / 1000, p.nota || ''])],
@@ -1974,8 +1976,42 @@ V.vender = () => {
       <button class="tile t-prod" data-go="venta-gastro"><span class="tile-k">Gastronomía</span><span class="tile-s">Venta facturada: cliente y factura</span></button>
       <button class="tile" data-go="cierre"><span class="tile-k">Cierre del lunes</span><span class="tile-s">${ultCierre ? 'Último: ' + fFecha(ultCierre.fecha) : 'Contar stock y calcular la venta del local'}</span></button>
     </div>
+    <button class="li" data-go="baja"><span>Baja de stock</span><span class="mut">consumo propio, regalo, rotura ›</span></button>
     <h2 class="sec">Últimas ventas</h2>
     ${vs.length ? `<div class="list">${vs.map((v) => { const e = ENVASES.find((x) => x.id === v.envase); return `<button class="li" data-go="venta-ver" data-id="${v.id}"><span><small class="mut">${fFecha(v.fecha)} · ${v.tipo === 'gastro' ? esc(v.cliente || 'Gastronomía') + (v.factura ? ' · F ' + esc(v.factura) : '') : 'Local (cierre)'}</small><br>${esc(heladoPor(v.helado)?.nombre || '')}</span><span class="qty">${v.cantidad} ${esc(e?.col || '')}<small>${v.precioUnit ? fPesos(v.precioUnit * v.cantidad) : 'sin precio'}</small></span></button>`; }).join('')}</div>` : '<div class="empty"><p>Todavía no hay ventas registradas.</p></div>'}` };
+};
+/* ----- Baja de stock de helado terminado sin venta (pedido del usuario 6/12/2026). Es un ajuste con motivo: descuenta stock, no es venta y el cierre del lunes no la cuenta. ----- */
+const MOTIVOS_BAJA = ['Consumo propio', 'Regalo o degustación', 'Rotura o vencido', 'Otro'];
+const bajasDe = (desde, hasta) => S.ajustes.filter((a) => a.baja && !a.anulada && a.fecha >= desde && a.fecha <= hasta);
+V.baja = (st) => {
+  const hs = S.helados.filter((h) => h.activa !== false).sort((a, b) => a.nombre.localeCompare(b.nombre));
+  const xs = S.ajustes.filter((a) => a.baja).sort((a, b) => (b.fecha + b.creado).localeCompare(a.fecha + a.creado)).slice(0, 30);
+  return { titulo: 'Baja de stock', html: `
+    <p class="hint">Helado que sale del freezer sin venderse. Descuenta el stock y no cuenta como venta: el cierre del lunes ya no lo toma como vendido.</p>
+    <form id="f-bj" class="form">
+      <label for="bj-h">Sabor</label><select id="bj-h" required><option value="">Elegí…</option>${hs.map((h) => `<option value="${h.id}" ${st.helado === h.id ? 'selected' : ''}>${esc(h.nombre)}</option>`).join('')}</select>
+      <div class="two"><div><label for="bj-e">Envase</label><select id="bj-e">${ENVASES.map((e) => `<option value="${e.id}">${e.nombre}</option>`).join('')}</select></div>
+      <div><label for="bj-c">Cantidad</label><input id="bj-c" inputmode="numeric" value="1" autocomplete="off"></div></div>
+      <label for="bj-m">Motivo</label><select id="bj-m">${MOTIVOS_BAJA.map((m) => `<option>${m}</option>`).join('')}</select>
+      <label for="bj-f">Fecha</label><input id="bj-f" type="date" value="${hoy()}">
+      <label for="bj-n">Nota (opcional)</label><input id="bj-n" autocomplete="off" placeholder="ej.: degustación en la feria">
+      <p class="hint" id="bj-s"></p>
+      <button class="btn primary wide" type="submit">Dar de baja</button>
+    </form>
+    ${xs.length ? `<h2 class="sec">Últimas bajas</h2><div class="list">${xs.map((a) => { const e = ENVASES.find((x) => x.id === a.envase); return `<div class="li static ${a.anulada ? 'anul' : ''}"><span><small class="mut">${fFecha(a.fecha)} · ${esc(a.motivo)}${a.nota ? ' · ' + esc(a.nota) : ''}</small><br>${esc(heladoPor(a.ref)?.nombre || '?')}: ${-a.delta} ${(-a.delta === 1 ? e.nombre : e.corto).toLowerCase()}</span><span class="qty">${a.anulada ? 'anulada' : `<button type="button" class="linkbtn danger-t bj-del" data-id="${a.id}">anular</button>`}</span></div>`; }).join('')}</div>` : ''}`,
+    after() {
+      const ver = () => { const h = $('#bj-h').value; $('#bj-s').textContent = h ? `En stock: ${stockHelado(h, $('#bj-e').value)}` : ''; };
+      $('#bj-h').onchange = ver; $('#bj-e').onchange = ver; ver();
+      $('#f-bj').onsubmit = (e) => {
+        e.preventDefault(); const h = $('#bj-h').value, en = $('#bj-e').value, c = Math.round(numIn($('#bj-c').value));
+        if (!h) { toast('Elegí el sabor', 'err'); return; }
+        if (!(c > 0)) { toast('La cantidad tiene que ser mayor que cero', 'err'); return; }
+        const actual = stockHelado(h, en);
+        const hacer = () => { S.ajustes.push({ id: uid('aj'), tipo: 'helado', ref: h, envase: en, fecha: $('#bj-f').value || hoy(), contado: actual - c, calculado: actual, delta: -c, motivo: $('#bj-m').value, baja: true, nota: $('#bj-n').value.trim(), creado: new Date().toISOString() }); guardar(); toast('Baja registrada', 'ok'); reemplazar('baja', {}); };
+        if (c > actual) confirmar('Stock insuficiente', `Según la app hay ${actual} y das de baja ${c}: el stock queda en negativo. ¿Registrar igual?`, 'Registrar', hacer); else hacer();
+      };
+      document.querySelectorAll('.bj-del').forEach((b) => (b.onclick = () => confirmar('Anular baja', 'El helado vuelve al stock. La baja queda en el historial como anulada.', 'Anular', () => { const a = S.ajustes.find((x) => x.id === b.dataset.id); if (a) a.anulada = true; guardar(); render(); }, true)));
+    } };
 };
 V['venta-gastro'] = (st) => {
   const hs = S.helados.filter((h) => h.activa !== false);
