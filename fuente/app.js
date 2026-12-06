@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v59';
+const APP_VERSION = '2.1 (etapa 3) · v60';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);

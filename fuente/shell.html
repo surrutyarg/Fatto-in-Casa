@@ -98,9 +98,9 @@ legend{font-size:.86rem;font-weight:650;padding:0 6px}
 .tbl .n{text-align:right;white-space:nowrap}
 .tbl tfoot td{font-weight:650;border-bottom:0}
 .tbl .strong{font-weight:700;font-size:1.05rem}
-.tbl.prod td:first-child{min-width:120px}
+.tbl.prod{table-layout:fixed} .tbl.prod th:last-child,.tbl.prod td:last-child{width:34%} .tbl.prod td:first-child{overflow-wrap:anywhere} .tbl.prod td.n{white-space:normal} .tbl.prod td.n small{display:block;font-weight:400;font-size:.8rem}
 .lote-w{display:flex;flex-direction:column;gap:2px;margin-top:4px}
-.lote{min-height:38px;padding:6px 8px;font-size:.85rem}
+.lote{min-height:38px;padding:6px 8px;font-size:.85rem;width:100%;max-width:100%;min-width:0;text-overflow:ellipsis}
 .ing-n{font-weight:600}
 .cell{background:none;border:0;font:inherit;font-weight:650;padding:6px 10px;border-radius:8px;cursor:pointer;min-width:44px}
 .cell:hover{background:var(--accent-2)}
