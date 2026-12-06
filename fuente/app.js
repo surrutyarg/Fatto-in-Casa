@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v61';
+const APP_VERSION = '2.1 (etapa 3) · v62';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -1380,11 +1380,74 @@ function prodTitulo(p) {
   if (p.tipo === 'base') { const b = baseVersion(p.base, p.baseVersion) || baseActiva(p.base); return `${b?.nombre || p.base}${p.mult !== 1 ? ' × ' + fMult(p.mult) : ''}`; }
   return `Helado ${heladoPor(p.helado)?.nombre || ''}`;
 }
-V.historial = () => {
+function historialLista() {
   const ps = [...S.producciones].sort((a, b) => (b.fecha + b.creado).localeCompare(a.fecha + a.creado));
   const nRc = planRecalculo().length;
-  return { titulo: 'Historial', html: (nRc ? `<div class="note warn">Hay ${nRc} ${nRc === 1 ? 'grupo' : 'grupos'} de producciones con la regla anterior de base (entera por sabor). <button class="linkbtn" data-go="recalc-base">Recalcular con la regla nueva</button></div>` : '') + (ps.length ? `<div class="list">${ps.map((p) => `<button class="li ${p.anulada ? 'anul' : ''}" data-go="prod-ver" data-id="${p.id}"><span><small class="mut">Lote ${loteDe(p)} · ${p.tipo === 'base' ? 'Día 1' : p.tipo === 'exprimido' ? 'Fruta' : 'Día 2'}</small><br>${esc(prodTitulo(p))}</span><span class="mut">${p.anulada ? 'anulada' : p.tipo === 'helado' ? ENVASES.filter((e) => p.envases[e.id]).map((e) => p.envases[e.id] + ' ' + e.corto.toLowerCase()).join(', ') : p.tipo === 'exprimido' ? fPct(p.jugoG / p.limonG) + (frutaDe(p).pelado ? ' aprovechable' : ' de jugo') : p.usadaEn || p.cerrada ? 'cerrada' : conjuntoBases([p.id]).miembros.length ? 'abierta' : 'espera helado'}</span></button>`).join('')}</div>` : '<div class="empty"><p>Todavía no hay producciones registradas.</p><button class="btn primary" data-go="producir">Producir</button></div>') };
+  return (nRc ? `<div class="note warn">Hay ${nRc} ${nRc === 1 ? 'grupo' : 'grupos'} de producciones con la regla anterior de base (entera por sabor). <button class="linkbtn" data-go="recalc-base">Recalcular con la regla nueva</button></div>` : '') + (ps.length ? `<div class="list">${ps.map((p) => `<button class="li ${p.anulada ? 'anul' : ''}" data-go="prod-ver" data-id="${p.id}"><span><small class="mut">Lote ${loteDe(p)} · ${p.tipo === 'base' ? 'Día 1' : p.tipo === 'exprimido' ? 'Fruta' : 'Día 2'}</small><br>${esc(prodTitulo(p))}</span><span class="mut">${p.anulada ? 'anulada' : p.tipo === 'helado' ? ENVASES.filter((e) => p.envases[e.id]).map((e) => p.envases[e.id] + ' ' + e.corto.toLowerCase()).join(', ') : p.tipo === 'exprimido' ? fPct(p.jugoG / p.limonG) + (frutaDe(p).pelado ? ' aprovechable' : ' de jugo') : p.usadaEn || p.cerrada ? 'cerrada' : conjuntoBases([p.id]).miembros.length ? 'abierta' : 'espera helado'}</span></button>`).join('')}</div>` : '<div class="empty"><p>Todavía no hay producciones registradas.</p><button class="btn primary" data-go="producir">Producir</button></div>');
+}
+/* ----- Resumen de producción por día, semana (lunes a domingo), mes y temporada (pedido del usuario 6/12/2026) -----
+   Temporada: empieza el lunes de la primera semana registrada en el historial de ventas de esa temporada (dato real, no calculado por Pascua).
+   La que está en curso no tiene fin confirmado: llega hasta hoy (el usuario va a confirmar la fecha de cierre de la 26-27). */
+function temporadasDef() {
+  const ini = {}; for (const f of HIST?.filas || []) if (!ini[f[0]] || f[3] < ini[f[0]]) ini[f[0]] = f[3];
+  for (const [k, v] of Object.entries(S.config.temporadas || {})) ini[k] = v.desde;
+  return Object.entries(ini).sort((a, b) => a[1].localeCompare(b[1])).map(([k, d], n, arr) => ({ id: k, desde: d, hasta: S.config.temporadas?.[k]?.hasta || (arr[n + 1] ? sumarDias(arr[n + 1][1], -1) : null) }));
+}
+const sumarDias = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+function periodoDe(modo, f) {
+  if (modo === 'dia') return { desde: f, hasta: f, nom: new Date(f + 'T12:00:00').toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) };
+  if (modo === 'semana') { const l = lunesDe(f), d = sumarDias(l, 6); return { desde: l, hasta: d, nom: `Semana del ${fFecha(l)} al ${fFecha(d)}` }; }
+  if (modo === 'mes') { const d = f.slice(0, 8) + '01'; const h = new Date(+f.slice(0, 4), +f.slice(5, 7), 0); return { desde: d, hasta: `${f.slice(0, 8)}${String(h.getDate()).padStart(2, '0')}`, nom: `${['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'][+f.slice(5, 7) - 1]} ${f.slice(0, 4)}` }; }
+  const ts = temporadasDef(); const t = [...ts].reverse().find((x) => x.desde <= f);
+  if (!t) return { desde: '0000-01-01', hasta: sumarDias(ts[0]?.desde || f, -1), nom: 'Antes de las temporadas registradas' };
+  return { desde: t.desde, hasta: t.hasta || '9999-12-31', nom: `Temporada ${t.id}`, sub: `desde el ${fFecha(t.desde)}${t.hasta ? ' hasta el ' + fFecha(t.hasta) : ' · en curso, sin fecha de cierre confirmada'}`, t };
+}
+function resumenProd(desde, hasta) {
+  const ps = prodsValidas().filter((p) => p.fecha >= desde && p.fecha <= hasta);
+  const bases = {}, hel = {}, fruta = {};
+  for (const p of ps) {
+    if (p.tipo === 'base') { const n = (baseVersion(p.base, p.baseVersion) || baseActiva(p.base))?.nombre || p.base; const o = (bases[n] = bases[n] || { t: 0, kg: 0, n: 0 }); o.t += p.mult || 1; o.kg += kgBaseProd(p); o.n++; }
+    else if (p.tipo === 'helado') { const n = heladoPor(p.helado)?.nombre || '?'; const o = (hel[n] = hel[n] || { env: {}, kg: 0 }); for (const e of ENVASES) o.env[e.id] = (o.env[e.id] || 0) + (p.envases?.[e.id] || 0); o.kg += p.kgEstimados || 0; }
+    else if (p.tipo === 'exprimido') { const n = frutaDe(p).nombre; const o = (fruta[n] = fruta[n] || { in: 0, out: 0, pel: frutaDe(p).pelado }); o.in += p.limonG || 0; o.out += p.jugoG || 0; }
+  }
+  const vistos = new Set(); let mermaG = 0, baseCerr = 0, abiertas = 0;
+  for (const p of ps.filter((x) => x.tipo === 'helado')) { const k = p.grupo || p.id; if (vistos.has(k)) continue; vistos.add(k); const m = mermaDe(p); if (!m) continue; if (m.abierta) { abiertas++; continue; } mermaG += m.merma; baseCerr += m.gBase; }
+  const dias = new Set(ps.map((p) => p.fecha)).size;
+  return { ps, bases, hel, fruta, mermaG, baseCerr, abiertas, dias };
+}
+function historialResumen(st) {
+  const modo = st.tab; const f = st.f || hoy(); const per = periodoDe(modo, f);
+  const r = resumenProd(per.desde, per.hasta);
+  const totEnv = Object.fromEntries(ENVASES.map((e) => [e.id, Object.values(r.hel).reduce((a, o) => a + (o.env[e.id] || 0), 0)]));
+  const kgH = Object.values(r.hel).reduce((a, o) => a + o.kg, 0), tB = Object.values(r.bases).reduce((a, o) => a + o.t, 0), kgB = Object.values(r.bases).reduce((a, o) => a + o.kg, 0);
+  const envTxt = (env) => ENVASES.filter((e) => env[e.id]).map((e) => `${env[e.id]} ${(env[e.id] === 1 ? e.nombre : e.corto).toLowerCase()}`).join(' · ') || '0';
+  const ultimo = modo === 'temporada' ? per.hasta >= hoy() : per.hasta >= hoy();
+  return `<div class="row-btns" style="align-items:center"><button class="btn ghost" id="hr-prev" aria-label="Anterior">‹</button><div style="flex:1;text-align:center"><b>${esc(per.nom)}</b>${per.sub ? `<br><small class="mut">${esc(per.sub)}</small>` : ''}</div><button class="btn ghost" id="hr-next" aria-label="Siguiente" ${ultimo ? 'disabled' : ''}>›</button></div>
+    <div class="grid2"><div class="card"><p class="lbl">Bases</p><p class="big-name">${fNum(tB, tB % 1 ? 1 : 0)} ${tB === 1 ? 'tanda' : 'tandas'}</p><p class="mut">${fG(kgB)}</p></div>
+    <div class="card"><p class="lbl">Helado</p><p class="big-name">${fG(kgH)}</p><p class="mut">${envTxt(totEnv)}</p></div></div>
+    <p class="hint">${r.dias} ${r.dias === 1 ? 'día' : 'días'} con producción. Merma de bases cerradas: <b>${fG(r.mermaG)}</b>${r.baseCerr ? ` (${fPct(r.mermaG / r.baseCerr)} de ${fG(r.baseCerr)})` : ''}${r.abiertas ? ` · ${r.abiertas} ${r.abiertas === 1 ? 'base abierta' : 'bases abiertas'}, sin merma todavía` : ''}. Los kilos de helado usan el peso por envase (provisorio hasta tener pesadas).</p>
+    <h2 class="sec">Helado por sabor</h2>
+    ${Object.keys(r.hel).length ? `<div class="list">${Object.entries(r.hel).sort((a, b) => b[1].kg - a[1].kg).map(([n, o]) => `<div class="li static"><span>${esc(n)}<br><small class="mut">${envTxt(o.env)}</small></span><span class="qty">${fG(o.kg)}</span></div>`).join('')}</div>` : '<p class="hint">Sin helado en este período.</p>'}
+    <h2 class="sec">Bases</h2>
+    ${Object.keys(r.bases).length ? `<div class="list">${Object.entries(r.bases).sort((a, b) => b[1].kg - a[1].kg).map(([n, o]) => `<div class="li static"><span>${esc(n)}<br><small class="mut">${fNum(o.t, o.t % 1 ? 2 : 0)} ${o.t === 1 ? 'tanda' : 'tandas'}</small></span><span class="qty">${fG(o.kg)}</span></div>`).join('')}</div>` : '<p class="hint">Sin bases en este período.</p>'}
+    ${Object.keys(r.fruta).length ? `<h2 class="sec">Fruta preparada</h2><div class="list">${Object.entries(r.fruta).map(([n, o]) => `<div class="li static"><span>${esc(n)}<br><small class="mut">${fG(o.in)} → ${fG(o.out)}</small></span><span class="qty">${fPct(o.in ? o.out / o.in : 0)}</span></div>`).join('')}</div>` : ''}
+    ${modo === 'dia' && r.ps.length ? `<h2 class="sec">Producciones del día</h2><div class="list">${r.ps.map((p) => `<button class="li" data-go="prod-ver" data-id="${p.id}"><span>${esc(prodTitulo(p))}<br><small class="mut">Lote ${loteDe(p)}</small></span><span class="mut">›</span></button>`).join('')}</div>` : ''}`;
+}
+function moverPeriodo(modo, f, dir) {
+  if (modo === 'dia') return sumarDias(f, dir);
+  if (modo === 'semana') return sumarDias(lunesDe(f), 7 * dir);
+  if (modo === 'mes') { const d = new Date(+f.slice(0, 4), +f.slice(5, 7) - 1 + dir, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`; }
+  const per = periodoDe('temporada', f); return dir < 0 ? sumarDias(per.desde, -1) : sumarDias(per.hasta, 1);
+}
+V.historial = (st) => {
+  const tab = st.tab || 'lista';
+  const seg = `<div class="seg" role="tablist" style="margin-bottom:12px">${[['lista', 'Lista'], ['dia', 'Día'], ['semana', 'Semana'], ['mes', 'Mes'], ['temporada', 'Temp.']].map(([k, t]) => `<button role="tab" aria-selected="${tab === k}" data-tab-set="${k}">${t}</button>`).join('')}</div>`;
+  return { titulo: 'Historial', html: seg + (tab === 'lista' ? historialLista() : historialResumen(st)),
+    after() { if (tab === 'lista') return; const f = st.f || hoy();
+      $('#hr-prev').onclick = () => reemplazar('historial', { tab, f: moverPeriodo(tab, f, -1) });
+      const nx = $('#hr-next'); if (nx) nx.onclick = () => { const n = moverPeriodo(tab, f, 1); reemplazar('historial', { tab, f: n > hoy() ? hoy() : n }); }; } };
 };
+
 V['prod-ver'] = (st) => {
   const p = S.producciones.find((x) => x.id === st.id); if (!p) return V.historial();
   const h = p.helado ? heladoPor(p.helado) : null;
