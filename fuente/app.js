@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v60';
+const APP_VERSION = '2.1 (etapa 3) · v61';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -184,6 +184,16 @@ let pila = [{ v: 'inicio' }];
 const vista = () => pila[pila.length - 1];
 function ir(v, datos = {}) { pila.push({ v, ...datos }); render(); window.scrollTo(0, 0); }
 function atras() { if (pila.length > 1) pila.pop(); render(); window.scrollTo(0, 0); }
+/* Botón Atrás del celular (pedido del usuario 6/12/2026): vuelve a la pantalla anterior de la app; en Inicio pide un segundo toque para salir. */
+let atrasSalir = 0;
+try { history.replaceState({ fatto: 'base' }, ''); history.pushState({ fatto: 'guarda' }, ''); } catch (e) {}
+window.addEventListener('popstate', () => {
+  const m = $('#modal');
+  if (m && !m.hidden) { m.hidden = true; history.pushState({ fatto: 'guarda' }, ''); return; }
+  if (pila.length > 1) { atras(); history.pushState({ fatto: 'guarda' }, ''); return; }
+  if (Date.now() - atrasSalir < 2500) { history.back(); return; }
+  atrasSalir = Date.now(); toast('Tocá Atrás otra vez para salir'); history.pushState({ fatto: 'guarda' }, '');
+});
 function reemplazar(v, datos = {}) { pila[pila.length - 1] = { v, ...datos }; render(); window.scrollTo(0, 0); }
 
 function toast(msg, tipo = '') {
