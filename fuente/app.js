@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v79';
+const APP_VERSION = '2.1 (etapa 3) · v80';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -699,6 +699,7 @@ V.mps = () => {
   return { titulo: 'Materias primas', html: `
     <p class="hint">Nombre genérico; la marca va en cada compra. Si dos nombres son el mismo producto, abrí uno y usá "Unificar".</p>
     <div class="list">${ms.map((m) => { const p = ultimoPrecio(m.id); return `<button class="li" data-go="mp-edit" data-id="${m.id}"><span>${esc(m.nombre)}${m.alias.length ? `<small class="mut"> · también: ${esc(m.alias.join(', '))}</small>` : ''}</span><span class="mut">${!m.controlStock ? 'sin control de stock' : p ? fPesos(m.unidad === 'unidad' ? p.porKg / 1000 : p.porKg) + '/' + (m.unidad === 'ml' ? 'l' : m.unidad === 'unidad' ? 'u' : 'kg') + (p.ref ? ' (ref.)' : '') : 'sin precio'}</span></button>`; }).join('')}</div>
+    <button class="btn ghost wide" data-go="mp-pres">Cómo viene cada una (bultos de compra)</button>
     <button class="btn ghost wide" data-go="mp-edit" data-id="">Agregar materia prima</button>` };
 };
 const uRef = (m) => (m.unidad === 'ml' ? 'litro' : m.unidad === 'unidad' ? 'unidad' : 'kg');
@@ -2505,7 +2506,7 @@ V.plan = (st) => {
       return `<details class="card" ${st.cuatro ? 'open' : ''}><summary><b>Las próximas 4 semanas</b> <small class="mut">a fabricar (vueltas)</small></summary><div class="tbl-wrap"><table class="tbl pl4"><thead><tr><th>Sabor</th><th class="n">Stock<br><small class="mut">hoy</small></th>${ls.map((l, k) => `<th class="n"><button type="button" class="linkbtn" data-pl="${l}">${fFecha(l).slice(0, 5)}</button><br><small class="${vs[k].confirmado ? 'ok-t' : 'mut'}">${vs[k].confirmado ? 'fijo' : 'prov.'}</small></th>`).join('')}</tr></thead><tbody>
         ${ids.map((h) => `<tr><td>${esc(h.nombre)}</td><td class="n">${(() => { const p = stockHelado(h.id, 'pote'), b = stockHelado(h.id, 'balde'), c = stockHelado(h.id, 'potecito'); return `${p}${b ? `<br><small class="mut">${b} b.</small>` : ''}${c ? `<br><small class="mut">${c} pc.</small>` : ''}`; })()}</td>${vs.map((v) => `<td class="n">${celda4(h, v.out[h.id])}</td>`).join('')}</tr>`).join('') || '<tr><td colspan="6" class="mut">Sin producción estimada.</td></tr>'}
         </tbody><tfoot><tr><td>Total</td><td></td>${vs.map((v) => { const pt = Object.entries(v.out).reduce((a, [id, x]) => a + Math.floor((x.venv?.pote || 0) * porVuelta(heladoPor(id), 'pote') + 1e-9), 0); const vt = Object.values(v.out).reduce((a, x) => a + x.vueltas, 0); return `<td class="n">${pt} <small class="mut">(${vt})</small></td>`; }).join('')}</tr></tfoot></table></div>
-        <p class="hint">La semana en curso descuenta el stock contado; las 3 siguientes son provisorias y descuentan el sobrante estimado. Cada casilla: potes a fabricar y, entre paréntesis, las vueltas; baldes (b.) y potecitos (pc.) abajo si hay. Stock de hoy en potes. Tocá una fecha para ver o confirmar esa semana.</p></details>`; })() : ''}
+        <p class="hint">La semana en curso descuenta el stock contado; las 3 siguientes son provisorias y descuentan el sobrante estimado. Cada casilla: potes a fabricar y, entre paréntesis, las vueltas; baldes (b.) y potecitos (pc.) abajo si hay. Stock de hoy en potes. Tocá una fecha para ver o confirmar esa semana.</p><button class="btn ghost wide" data-go="informe-compras" data-lunes="${lunesDe(hoy())}">Informe PDF de compras (4 semanas)</button></details>`; })() : ''}
     <details class="card"><summary><b>De dónde sale el número</b></summary>
       <p class="hint" style="margin:6px 0 0">Sugerido = ${pc('p4')} % promedio de las 4 semanas anteriores (${fS(sm.p4)}) + ${pc('ant')} % la semana anterior (${fS(sm.ant)}) + ${pc('anio')} % promedio de esas 4 semanas del año pasado (${fS(sm.anio)})${ve.usarT ? `, × tendencia del año pasado (${ve.tend >= 1 ? '+' : ''}${fNum((ve.tend - 1) * 100, 0)} %)` : ''}. ${esEsta ? 'A fabricar = sugerido − stock de hoy (el del cierre del lunes).' : conSt ? 'A fabricar = sugerido − el stock que se calcula que va a sobrar de las semanas anteriores (stock de hoy − venta estimada).' : 'Semana pasada: sin descontar stock.'} Las semanas cerradas no cuentan.</p>
       ${ve.tend ? `<p class="hint" style="margin:6px 0 0">Año pasado, la semana del ${fFecha(sm.proxA)} se vendió ${ve.tend >= 1 ? 'un ' + fNum((ve.tend - 1) * 100, 0) + ' % más' : 'un ' + fNum((1 - ve.tend) * 100, 0) + ' % menos'} que el promedio de las 4 anteriores (potes).${ve.usarT ? ' Está aplicado al sugerido.' : ''}</p>` : ''}
@@ -2543,7 +2544,8 @@ V['compras-lista'] = (st) => {
     ${filas.map((f) => { const m = mpPor(f.mp); const p = enPres(m, f.comprar); return `<tr><td>${esc(m.nombre)}${f.nota ? `<br><small class="mut">${esc(f.nota)}</small>` : ''}</td><td class="n">${fCant(f.need, m.unidad)}</td><td class="n">${fCant(f.tiene, m.unidad)}</td><td class="n ${f.comprar > 0 ? 'strong' : 'mut'}">${f.comprar > 0 ? cant(f) + (p ? `<br><small>${esc(p)}</small>` : '') : '0'}</td></tr>`; }).join('')}
     </tbody></table></div>` : '<p class="hint">No hay producción planeada para este período.</p>'}
     <p class="foot">Se redondea para arriba a 5 g. La fruta para jugos y la banana salen del rendimiento promedio de tus exprimidos y pelados.</p>
-    <button class="btn primary wide" id="lc-share">Compartir lista</button>
+    <button class="btn primary wide" data-go="informe-compras" data-lunes="${lunes}">Informe PDF de 4 semanas</button>
+    <button class="btn ghost wide" id="lc-share">Compartir lista</button>
     <button class="btn ghost wide" data-go="plan" data-lunes="${lunes}">Ver o corregir el plan</button>`,
     after() {
       document.querySelectorAll('[data-lm]').forEach((b) => (b.onclick = () => reemplazar('compras-lista', { lunes, modo: b.dataset.lm })));
@@ -3333,6 +3335,74 @@ V.informe = (st) => {
         const fin = () => { document.title = t0; window.removeEventListener('afterprint', fin); };
         window.addEventListener('afterprint', fin); setTimeout(() => window.print(), 50);
       };
+    } };
+};
+/* ----- Informe PDF de necesidades de compra (pedido del usuario 7/12/2026): sale del plan de 4 semanas (la en curso + 3 provisorias).
+   Para cada insumo: lo que necesitan las 4 semanas, el stock de hoy y qué comprar cada semana (cuando el stock deja de alcanzar),
+   en bultos del proveedor ("Cómo viene" de la ficha), redondeando para arriba. El stock y las recetas siguen en g / ml / unidades. ----- */
+function planSemanas(vs) {
+  const plan = {}; let conf = 0;
+  vs.forEach((v) => { if (v.confirmado) conf++; for (const [id, x] of Object.entries(v.out)) { const o = (plan[id] = plan[id] || { vueltas: 0, prop: 0, env: {}, venv: {} }); o.vueltas += x.vueltas; o.prop += x.prop; for (const e in x.venv || {}) o.venv[e] = (o.venv[e] || 0) + x.venv[e]; for (const e in x.env) o.env[e] = (o.env[e] || 0) + x.env[e]; } });
+  return { plan, conf };
+}
+function bultos(m, cant) { const x = presDe(m)[0]; if (!x || !(cant > 0)) return null; const n = Math.ceil(cant / x.cant - 1e-9); return { n, txt: `${n} ${n === 1 ? x.nombre : plural(x.nombre)}`, de: fCant(x.cant, m.unidad), total: n * x.cant }; }
+const cantRed = (m, c) => fCant(m.unidad === 'g' || m.unidad === 'ml' ? Math.ceil(c / 5) * 5 : Math.ceil(c), m.unidad);
+V['informe-compras'] = (st) => {
+  const lunes = st.lunes || lunesDe(hoy()); const sems = [0, 1, 2, 3].map((k) => MAS(lunes, 7 * k));
+  const vs = sems.map((l) => vueltasSemana(l, l >= lunesDe(hoy()))); const acum = sems.map((_, k) => planSemanas(vs.slice(0, k + 1)));
+  const listas = acum.map((a) => listaCompras(necesidades(a.plan)));
+  const conf = acum[3].conf;
+  const fin = listas[3];
+  /* Semana a semana: si el stock que queda no alcanza, se compran bultos enteros; lo que sobra del bulto pasa a la semana siguiente. */
+  const filas = fin.map((f) => { const m = mpPor(f.mp); if (!m) return null; const x = presDe(m)[0]; let rem = Math.max(0, f.tiene); let compra = 0;
+    const porSem = sems.map((_, k) => { const n1 = listas[k].find((y) => y.mp === f.mp)?.need || 0; const n0 = k ? listas[k - 1].find((y) => y.mp === f.mp)?.need || 0 : 0; const nec = Math.max(0, n1 - n0);
+      let c = 0; if (rem + 1e-9 < nec) { const falta = nec - rem; c = x ? Math.ceil(falta / x.cant - 1e-9) * x.cant : m.unidad === 'unidad' ? Math.ceil(falta - 1e-9) : Math.ceil(falta / 5 - 1e-9) * 5; }
+      rem += c - nec; compra += c; return c; });
+    return { f, m, porSem, compra, b: bultos(m, compra), cubre: f.need ? Math.min(1, Math.max(0, f.tiene) / f.need) : 1 }; }).filter(Boolean);
+  const envIds = Object.values(ENV_MP).map((e) => e.id), frIds = FRUTAS.map((x) => x.fruta.id);
+  const grupos = [['Materias primas', filas.filter((x) => !envIds.includes(x.f.mp) && !frIds.includes(x.f.mp))], ['Fruta', filas.filter((x) => frIds.includes(x.f.mp))], ['Envases', filas.filter((x) => envIds.includes(x.f.mp))]].filter((g) => g[1].length);
+  const aComprar = filas.filter((x) => x.compra > 0), sinPres = aComprar.filter((x) => !x.b);
+  const cel = (x, c) => (c > 0 ? (() => { const b = bultos(x.m, c); return b ? `<b>${b.txt}</b><br><small>${cantRed(x.m, c)}</small>` : `<b>${cantRed(x.m, c)}</b>`; })() : '<span class="inf-cero">—</span>');
+  const fS = (l) => fFecha(l).slice(0, 5);
+  const tabla = (xs) => `<table class="inf-t inf-tc"><thead><tr><th>Insumo</th><th class="n">Necesitás</th><th class="n">Tenés</th>${sems.map((l, k) => `<th class="n">${k ? 'Sem.' : 'Esta sem.'}<br>${fS(l)}</th>`).join('')}<th class="n">Total a comprar</th></tr></thead><tbody>
+    ${xs.map((x) => `<tr><td>${esc(x.m.nombre)}${x.f.nota ? `<br><small>${esc(x.f.nota)}</small>` : ''}<span class="inf-cob"><span style="width:${Math.round(x.cubre * 100)}%"></span></span></td><td class="n">${cantRed(x.m, x.f.need)}</td><td class="n">${fCant(Math.max(0, x.f.tiene), x.m.unidad)}</td>${x.porSem.map((c) => `<td class="n">${cel(x, c)}</td>`).join('')}<td class="n inf-tot">${x.compra > 0 ? (x.b ? `<b>${x.b.txt}</b><br><small>de ${x.b.de}</small>` : `<b>${cantRed(x.m, x.compra)}</b>`) : '<span class="ok-t">alcanza</span>'}</td></tr>`).join('')}</tbody></table>`;
+  const sinPlan = !filas.length;
+  return { titulo: 'Informe de compras', html: `
+    <div class="no-print">
+      <div style="display:grid;grid-template-columns:52px 1fr 52px;gap:8px;align-items:center;margin-bottom:8px"><button class="btn ghost" data-icl="${MAS(lunes, -7)}" aria-label="Anterior" style="padding:10px 0">‹</button><b style="text-align:center">Desde el ${fFecha(lunes)}</b><button class="btn ghost" data-icl="${MAS(lunes, 7)}" aria-label="Siguiente" style="padding:10px 0">›</button></div>
+      <button class="btn primary wide" id="ic-pdf">Guardar PDF</button>
+      <p class="hint">Se abre la ventana de imprimir: elegí "Guardar como PDF".</p>
+      ${sinPres.length ? `<p class="note warn">${sinPres.length} ${sinPres.length === 1 ? 'insumo no tiene' : 'insumos no tienen'} cargado cómo lo comprás: salen en kg, litros o unidades. <button class="linkbtn" data-go="mp-pres">Cargar cómo viene cada uno</button></p>` : ''}
+    </div>
+    <article class="inf">
+      <header class="inf-top"><img src="icon-192.png" alt="" onerror="this.remove()"><div><p class="inf-marca">Fatto in Casa · Chascomús</p><h2 class="inf-tit">Necesidades de compra</h2><p class="inf-per">4 semanas: del ${fFecha(lunes)} al ${fFecha(MAS(lunes, 27))}</p></div></header>
+      <div class="inf-kpis">${infKpi('Insumos a comprar', fNum(aComprar.length), `de ${filas.length} que usa el plan`)}${infKpi('Esta semana', fNum(filas.filter((x) => x.porSem[0] > 0).length), 'insumos para comprar ya')}${infKpi('Plan', `${conf} de 4`, 'semanas confirmadas; el resto provisorio')}</div>
+      ${sinPlan ? '<p class="inf-vacio">No hay producción planeada para estas semanas.</p>' : grupos.map(([n, xs]) => `<h3 class="inf-h">${n}</h3>${tabla(xs)}`).join('')}
+      <p class="inf-nota">Sale del plan de producción: la semana en curso descuenta el stock contado y las otras 3 son provisorias. Cada semana muestra lo que hay que comprar cuando el stock ya no alcanza; si se compra un bulto entero, lo que sobra se usa en las semanas siguientes. Bultos según "Cómo viene" de cada materia prima, redondeando para arriba; abajo, la cantidad justa. La barrita debajo del nombre muestra cuánto cubre el stock de hoy. La fruta para jugos y la banana sale del rendimiento de tus exprimidos y pelados.</p>
+      <p class="inf-pie">Generado el ${fFecha(hoy())} · ${esc(APP_VERSION)}</p>
+    </article>
+    <button class="btn ghost wide no-print" data-go="mp-pres">Cómo viene cada materia prima</button>
+    <button class="btn ghost wide no-print" data-go="plan" data-lunes="${lunes}" data-cuatro="1">Ver o corregir el plan</button>`,
+    after() {
+      document.querySelectorAll('[data-icl]').forEach((b) => (b.onclick = () => reemplazar('informe-compras', { lunes: b.dataset.icl })));
+      $('#ic-pdf').onclick = () => { const t0 = document.title; document.title = `Fatto in Casa - Compras 4 semanas desde ${fFecha(lunes)}`.replace(/\//g, '-'); const fin = () => { document.title = t0; window.removeEventListener('afterprint', fin); }; window.addEventListener('afterprint', fin); setTimeout(() => window.print(), 50); };
+    } };
+};
+/* Carga rápida de "Cómo viene" (presentación de compra) para todas las materias primas juntas. */
+V['mp-pres'] = () => {
+  const ms = S.mps.filter((m) => m.controlStock !== false).sort((a, b) => (presDe(a).length - presDe(b).length) || a.nombre.localeCompare(b.nombre));
+  const ej = (m) => (m.unidad === 'unidad' ? 'ej.: maple 30' : m.unidad === 'ml' ? 'ej.: caja 12 l, sachet 1 l' : 'ej.: bolsa 25 kg, caja 5 kg');
+  return { titulo: 'Cómo viene cada insumo', html: `
+    <p class="hint">Escribí cómo te lo vende el proveedor: nombre del bulto y cuánto trae (ej.: "bolsa 25 kg", "caja 12 l", "maple 30"). Si viene de varias formas, separalas con coma: la primera es la que usa la lista de compras. No cambia el stock ni las recetas.</p>
+    <form id="f-mpp" class="form">${ms.map((m) => `<label for="pp-${m.id}">${esc(m.nombre)} <small class="mut">(${m.unidad === 'g' ? 'en g/kg' : m.unidad === 'ml' ? 'en ml/l' : 'en unidades'})</small></label><input id="pp-${m.id}" class="pp" data-id="${m.id}" value="${esc(textoPres(m))}" placeholder="${ej(m)}" autocomplete="off">`).join('')}
+    <button class="btn primary wide" type="submit">Guardar</button></form>`,
+    after() {
+      $('#f-mpp').onsubmit = (e) => { e.preventDefault(); let n = 0, mal = [];
+        document.querySelectorAll('.pp').forEach((i) => { const m = mpPor(i.dataset.id); const v = i.value.trim(); const ps = leerPres(v, m.unidad);
+          if (v && !ps.length) { mal.push(m.nombre); return; }
+          if (JSON.stringify(ps) !== JSON.stringify(presDe(m).map((x) => ({ nombre: x.nombre, cant: x.cant })))) { m.presentacionesHist = [...(m.presentacionesHist || []), { hasta: new Date().toISOString(), presentaciones: m.presentaciones || [] }]; m.presentaciones = ps; n++; } });
+        if (mal.length) { toast('No entendí: ' + mal.join(', ') + '. Escribilo como "bolsa 25 kg".', 'err'); return; }
+        guardar(); toast(n ? `Guardado (${n} ${n === 1 ? 'cambio' : 'cambios'})` : 'Sin cambios', 'ok'); atras ? atras() : render(); };
     } };
 };
 /* ----- Bloqueo de la app (huella / PIN). Es un bloqueo de pantalla: los datos siguen guardados en este dispositivo sin cifrar. ----- */
