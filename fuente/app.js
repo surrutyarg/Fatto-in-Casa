@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v72';
+const APP_VERSION = '2.1 (etapa 3) · v73';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -2030,7 +2030,7 @@ V['venta-ver'] = (st) => {
    Se cuenta lo que hay en cada uno con botones − y +; el total por sabor y envase es la suma. Se guarda a medias en S.conteoBorrador.
    Al cerrar, todo sabor con stock esperado que no aparezca en ningún freezer cuenta como 0 (vendido). */
 /* Orden de los sabores en el conteo = como están en el freezer (pedido del usuario 7/12/2026). Editable en "Orden de los sabores". */
-const ORDEN_CONTEO_DEF = ['Crema Americana', 'Granizado', 'Crema Tramontana', 'Banana Split', 'Vainilla', 'Sambayón', 'Pistacho', 'Dulce de Leche', 'Super Dulce de Leche', 'Dulce de Leche Granizado', 'Chocolate con Almendras', 'Chocolate Suizo', 'Chocolate a la Menta', 'Mascarpone con frutos del bosque', 'Frutilla a la Crema', 'Menta Granizada', 'Durazno con Naranja', 'Frutilla', 'Limón', 'Chocolate Blanco', 'Chocolate Amargo', 'Mandarina'];
+const ORDEN_CONTEO_DEF = ['Crema Americana', 'Granizado', 'Crema Tramontana', 'Banana Split', 'Vainilla', 'Sambayón', 'Pistacho', 'Dulce de Leche', 'Super Dulce de Leche', 'Dulce de Leche Granizado', 'Chocolate', 'Chocolate con Almendras', 'Chocolate Suizo', 'Chocolate a la Menta', 'Mascarpone con frutos del bosque', 'Frutilla a la Crema', 'Menta Granizada', 'Durazno con Naranja', 'Frutilla', 'Limón', 'Chocolate Blanco', 'Chocolate Amargo', 'Mandarina'];
 function ordenConteoIds() {
   const base = S.config.ordenConteo || ORDEN_CONTEO_DEF.map((n) => heladoPorNombre(n)?.id).filter(Boolean);
   const vistos = new Set(base); const resto = S.helados.filter((h) => h.activa !== false && !vistos.has(h.id)).sort((a, b) => a.nombre.localeCompare(b.nombre)).map((h) => h.id);
