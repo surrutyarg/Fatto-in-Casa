@@ -164,7 +164,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v73';
+const APP_VERSION = '2.1 (etapa 3) · v74';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -2531,24 +2531,41 @@ function ventaEstimada(L) {
 /* Propuesta de la semana: lo que se estima vender menos el stock (solo la semana actual descuenta stock). */
 /* Stock al empezar una semana (v69, pedido del usuario 7/12/2026): la semana en curso usa el stock de hoy (el del cierre del lunes);
    las siguientes, el stock que se calcula que va a sobrar: stock − venta estimada de cada semana anterior (lo que se fabrica cubre justo lo que falta). */
+/* Vueltas enteras (pedido del usuario 7/12/2026): lo mínimo que se fabrica es una vuelta = 3 potes, ½ balde o 10 potecitos.
+   Por envase: vueltas = lo que falta ÷ unidades por vuelta, redondeado para arriba (potes de a 3, potecitos de a 10, baldes enteros = 2 vueltas).
+   Unidades por vuelta: el rinde por tanda del sabor ÷ 3 si está cargado; si no, el estándar. */
+const POR_VUELTA = { pote: 3, balde: 0.5, potecito: 10 };
+const porVuelta = (h, e) => (h?.rinde?.[e] > 0 ? h.rinde[e] / 3 : POR_VUELTA[e]);
+function aVueltas(h, e, falta) {
+  if (!(falta > 0)) return { v: 0, n: 0 };
+  const pv = porVuelta(h, e);
+  if (pv < 1) { const n = Math.ceil(falta - 1e-9); return { v: Math.ceil(n / pv - 1e-9), n }; } /* baldes enteros */
+  const v = Math.ceil(falta / pv - 1e-9); return { v, n: Math.floor(v * pv + 1e-9) };
+}
 function stockProyectado(lunes) {
   const l0 = lunesDe(hoy()); if (lunes < l0) return null;
   const st = {}; for (const h of S.helados) for (const e of ENVASES) { const s = Math.max(0, stockHelado(h.id, e.id)); if (s) (st[h.id] = st[h.id] || {})[e.id] = s; }
-  for (let l = l0, k = 0; l < lunes && k < 12; l = MAS(l, 7), k++) { const { res } = ventaEstimada(l); for (const hid in st) for (const e in st[hid]) st[hid][e] = Math.max(0, st[hid][e] - Math.round(res[hid]?.[e] || 0)); }
+  /* semana a semana: stock + lo que se fabrica (vueltas enteras, puede sobrar) − venta estimada */
+  for (let l = l0, k = 0; l < lunes && k < 12; l = MAS(l, 7), k++) {
+    const { res } = ventaEstimada(l);
+    for (const h of S.helados.filter((x) => x.activa !== false && enTemporada(x, l))) for (const e of ENVASES) {
+      const s0 = st[h.id]?.[e.id] || 0, su = Math.round(res[h.id]?.[e.id] || 0); const fab = aVueltas(h, e.id, Math.max(0, su - s0)).n;
+      const s1 = Math.max(0, s0 + fab - su); if (s1) (st[h.id] = st[h.id] || {})[e.id] = s1; else if (st[h.id]) delete st[h.id][e.id];
+    }
+  }
   return st;
 }
 function propuestaSemana(lunes, conStock) {
   const ve = ventaEstimada(lunes); const STK = conStock ? stockProyectado(lunes) : null; const { res } = ve; const items = {};
   for (const h of S.helados.filter((x) => x.activa !== false && enTemporada(x, lunes))) {
-    const est = res[h.id] || {}; const env = {}, sug = {}, stk = {}; let t = 0, sinRinde = [];
+    const est = res[h.id] || {}; const env = {}, sug = {}, stk = {}, vxe = {}; let vueltas = 0; const sinRinde = [];
     for (const e of ENVASES) {
       const su = Math.round(est[e.id] || 0); const sk = STK?.[h.id]?.[e.id] || 0;
       if (su) sug[e.id] = su; if (sk) stk[e.id] = sk;
       const falta = Math.max(0, su - sk); if (!falta) continue;
-      env[e.id] = falta; const r = h.rinde?.[e.id]; if (r > 0) t += falta / r; else sinRinde.push(e.nombre);
+      const a = aVueltas(h, e.id, falta); env[e.id] = a.n; vxe[e.id] = a.v; vueltas += a.v; if (!(h.rinde?.[e.id] > 0)) sinRinde.push(e.nombre);
     }
-    const vueltas = Math.ceil(t * 3 - 1e-9);
-    if (vueltas || sinRinde.length || Object.keys(sug).length) items[h.id] = { vueltas, env, est, sug, stk, det: ve.det[h.id] || {}, sinRinde };
+    if (vueltas || Object.keys(sug).length) items[h.id] = { vueltas, env, vxe, est, sug, stk, det: ve.det[h.id] || {}, sinRinde };
   }
   return { items, anios: ve.anios, ve };
 }
@@ -2557,7 +2574,7 @@ function planDe(lunes) { S.planes = S.planes || {}; return S.planes[lunes] || nu
 function vueltasSemana(lunes, conStock) {
   const pl = planDe(lunes); const pr = propuestaSemana(lunes, conStock);
   const out = {}; const ids = new Set([...Object.keys(pr.items), ...Object.keys(pl?.items || {})]);
-  for (const id of ids) { const v = pl?.items?.[id] ?? pr.items[id]?.vueltas ?? 0; const pi = pr.items[id]; out[id] = { vueltas: v, prop: pi?.vueltas ?? 0, env: pi?.env || {}, est: pi?.est || {}, sug: pi?.sug || {}, stk: pi?.stk || {}, det: pi?.det || {}, sinRinde: pi?.sinRinde || [] }; }
+  for (const id of ids) { const v = pl?.items?.[id] ?? pr.items[id]?.vueltas ?? 0; const pi = pr.items[id]; out[id] = { vueltas: v, prop: pi?.vueltas ?? 0, env: pi?.env || {}, vxe: pi?.vxe || {}, est: pi?.est || {}, sug: pi?.sug || {}, stk: pi?.stk || {}, det: pi?.det || {}, sinRinde: pi?.sinRinde || [] }; }
   return { out, confirmado: !!pl?.confirmado, anios: pr.anios, ve: pr.ve };
 }
 /* Necesidades de materias primas para un conjunto de {hid: vueltas} */
@@ -2616,8 +2633,8 @@ V.plan = (st) => {
     <form id="f-pl" class="form"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Sabor</th><th class="n">Sugerido</th><th class="n">Vueltas</th></tr></thead><tbody>
     ${hs.map((h) => { const x = out[h.id];
       const lin = ENVASES.filter((e) => x.sug[e.id] || x.stk[e.id] || x.env[e.id] || Object.values(x.det[e.id] || {}).some((v) => v > 0)).map((e) => { const d = x.det[e.id] || {}; const su = x.sug[e.id] || 0, sk = x.stk[e.id] || 0, fa = x.env[e.id] || 0;
-        return `<small class="mut">${e.corto}: 4 sem ${d.p4 != null ? n1(d.p4) : '—'} · ant. ${d.ant != null ? n1(d.ant) : '—'} · año pas. ${d.anio != null ? n1(d.anio) : '—'} → <b>${su}</b>${conSt ? ` · ${esEsta ? 'stock' : 'sobrante est.'} ${sk} → ${fa ? `<b class="warn-t">fabricar ${fa}</b>` : 'alcanza'}` : ''}</small>`; }).join('<br>');
-      return `<tr><td>${esc(h.nombre)}${lin ? '<br>' + lin : ''}${x.sinRinde.length ? `<br><small class="warn-t">sin rinde en ${esc(x.sinRinde.join(', '))}</small>` : ''}</td><td class="n">${x.prop} <small class="mut">(${fT(x.prop)} t)</small></td><td class="n"><input class="cnt pl-v" data-h="${h.id}" inputmode="numeric" value="${x.vueltas}" aria-label="Vueltas de ${esc(h.nombre)}"></td></tr>`; }).join('')}
+        return `<small class="mut">${e.corto}: 4 sem ${d.p4 != null ? n1(d.p4) : '—'} · ant. ${d.ant != null ? n1(d.ant) : '—'} · año pas. ${d.anio != null ? n1(d.anio) : '—'} → <b>${su}</b>${conSt ? ` · ${esEsta ? 'stock' : 'sobrante est.'} ${sk} → ${fa ? `<b class="warn-t">fabricar ${fa}</b> <small>(${x.vxe?.[e.id] || 0} ${x.vxe?.[e.id] === 1 ? 'vuelta' : 'vueltas'})</small>` : 'alcanza'}` : ''}</small>`; }).join('<br>');
+      return `<tr><td>${esc(h.nombre)}${lin ? '<br>' + lin : ''}${x.sinRinde.length ? `<br><small class="mut">rinde estándar (3 potes, ½ balde o 10 potecitos por vuelta) en ${esc(x.sinRinde.join(', ').toLowerCase())}</small>` : ''}</td><td class="n">${x.prop} <small class="mut">(${fT(x.prop)} t)</small></td><td class="n"><input class="cnt pl-v" data-h="${h.id}" inputmode="numeric" value="${x.vueltas}" aria-label="Vueltas de ${esc(h.nombre)}"></td></tr>`; }).join('')}
     </tbody><tfoot><tr><td>Total</td><td></td><td class="n">${tv} <small class="mut">(${fT(tv)} t)</small></td></tr></tfoot></table></div>
     ${otros.length ? `<label for="pl-add">Agregar otro sabor</label><select id="pl-add"><option value="">Elegí…</option>${otros.map((h) => `<option value="${h.id}">${esc(h.nombre)}${enTemporada(h, lunes) ? '' : ' (fuera de temporada)'}</option>`).join('')}</select>` : ''}
     <button class="btn primary wide" type="submit">${confirmado ? 'Guardar cambios' : 'Confirmar plan de la semana'}</button>
