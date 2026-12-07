@@ -164,7 +164,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v76';
+const APP_VERSION = '2.1 (etapa 3) · v77';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -2534,6 +2534,13 @@ function ventaEstimada(L) {
 /* Vueltas enteras (pedido del usuario 7/12/2026): lo mínimo que se fabrica es una vuelta = 3 potes, ½ balde o 10 potecitos.
    Por envase: vueltas = lo que falta ÷ unidades por vuelta, redondeado para arriba (potes de a 3, potecitos de a 10, baldes enteros = 2 vueltas).
    Unidades por vuelta: el rinde por tanda del sabor ÷ 3 si está cargado; si no, el estándar. */
+/* Celda de la tabla de 4 semanas (pedido del usuario 7/12/2026): unidades a fabricar y, entre paréntesis, las vueltas. */
+function celda4(h, x) {
+  if (!x || !(x.vueltas > 0)) return '<span class="mut">0</span>';
+  const u = (e) => Math.floor((x.venv?.[e] || 0) * porVuelta(h, e) + 1e-9);
+  const par = [['pote', ''], ['balde', ' b.'], ['potecito', ' pc.']].filter(([e]) => x.venv?.[e] > 0).map(([e, suf]) => `${u(e)}${suf} <small class="mut">(${x.venv[e]})</small>`);
+  return par.length ? par.join('<br>') : `${x.vueltas} v.`;
+}
 const POR_VUELTA = { pote: 3, balde: 0.5, potecito: 10 };
 const porVuelta = (h, e) => (h?.rinde?.[e] > 0 ? h.rinde[e] / 3 : POR_VUELTA[e]);
 function aVueltas(h, e, falta) {
@@ -2649,10 +2656,10 @@ V.plan = (st) => {
     <button class="btn primary wide" type="submit">${confirmado ? 'Guardar cambios' : 'Confirmar plan de la semana'}</button>
     ${confirmado ? '<button type="button" class="linkbtn" id="pl-reset">Volver a la propuesta de la app</button>' : ''}</form>`}
     ${conSt ? (() => { const ls = [0, 1, 2, 3].map((k) => MAS(lunesDe(hoy()), 7 * k)); const vs = ls.map((l) => vueltasSemana(l, true)); const ids = [...new Set([...vs.flatMap((v) => Object.keys(v.out)), ...S.helados.filter((h) => h.activa !== false).map((h) => h.id)])].map(heladoPor).filter(Boolean).filter((h) => vs.some((v) => v.out[h.id]?.vueltas > 0) || ENVASES.some((e) => stockHelado(h.id, e.id) > 0)).sort((a, b) => pos(a.id) - pos(b.id) || a.nombre.localeCompare(b.nombre));
-      return `<details class="card" ${st.cuatro ? 'open' : ''}><summary><b>Las próximas 4 semanas</b> <small class="mut">(vueltas)</small></summary><div class="tbl-wrap"><table class="tbl pl4"><thead><tr><th>Sabor</th><th class="n">Stock<br><small class="mut">hoy</small></th>${ls.map((l, k) => `<th class="n"><button type="button" class="linkbtn" data-pl="${l}">${fFecha(l).slice(0, 5)}</button><br><small class="${vs[k].confirmado ? 'ok-t' : 'mut'}">${vs[k].confirmado ? 'fijo' : 'prov.'}</small></th>`).join('')}</tr></thead><tbody>
-        ${ids.map((h) => `<tr><td>${esc(h.nombre)}</td><td class="n">${(() => { const p = stockHelado(h.id, 'pote'), b = stockHelado(h.id, 'balde'), c = stockHelado(h.id, 'potecito'); return `${p}${b ? `<br><small class="mut">${b} b.</small>` : ''}${c ? `<br><small class="mut">${c} pc.</small>` : ''}`; })()}</td>${vs.map((v) => `<td class="n">${v.out[h.id]?.vueltas || 0}</td>`).join('')}</tr>`).join('') || '<tr><td colspan="6" class="mut">Sin producción estimada.</td></tr>'}
-        </tbody><tfoot><tr><td>Total</td><td></td>${vs.map((v) => `<td class="n">${Object.values(v.out).reduce((a, x) => a + x.vueltas, 0)}</td>`).join('')}</tr></tfoot></table></div>
-        <p class="hint">La semana en curso descuenta el stock contado; las 3 siguientes son provisorias y descuentan el sobrante estimado. Stock de hoy en potes (b. = baldes, pc. = potecitos). Tocá una fecha para ver o confirmar esa semana.</p></details>`; })() : ''}
+      return `<details class="card" ${st.cuatro ? 'open' : ''}><summary><b>Las próximas 4 semanas</b> <small class="mut">a fabricar (vueltas)</small></summary><div class="tbl-wrap"><table class="tbl pl4"><thead><tr><th>Sabor</th><th class="n">Stock<br><small class="mut">hoy</small></th>${ls.map((l, k) => `<th class="n"><button type="button" class="linkbtn" data-pl="${l}">${fFecha(l).slice(0, 5)}</button><br><small class="${vs[k].confirmado ? 'ok-t' : 'mut'}">${vs[k].confirmado ? 'fijo' : 'prov.'}</small></th>`).join('')}</tr></thead><tbody>
+        ${ids.map((h) => `<tr><td>${esc(h.nombre)}</td><td class="n">${(() => { const p = stockHelado(h.id, 'pote'), b = stockHelado(h.id, 'balde'), c = stockHelado(h.id, 'potecito'); return `${p}${b ? `<br><small class="mut">${b} b.</small>` : ''}${c ? `<br><small class="mut">${c} pc.</small>` : ''}`; })()}</td>${vs.map((v) => `<td class="n">${celda4(h, v.out[h.id])}</td>`).join('')}</tr>`).join('') || '<tr><td colspan="6" class="mut">Sin producción estimada.</td></tr>'}
+        </tbody><tfoot><tr><td>Total</td><td></td>${vs.map((v) => { const pt = Object.entries(v.out).reduce((a, [id, x]) => a + Math.floor((x.venv?.pote || 0) * porVuelta(heladoPor(id), 'pote') + 1e-9), 0); const vt = Object.values(v.out).reduce((a, x) => a + x.vueltas, 0); return `<td class="n">${pt} <small class="mut">(${vt})</small></td>`; }).join('')}</tr></tfoot></table></div>
+        <p class="hint">La semana en curso descuenta el stock contado; las 3 siguientes son provisorias y descuentan el sobrante estimado. Cada casilla: potes a fabricar y, entre paréntesis, las vueltas; baldes (b.) y potecitos (pc.) abajo si hay. Stock de hoy en potes. Tocá una fecha para ver o confirmar esa semana.</p></details>`; })() : ''}
     <details class="card"><summary><b>De dónde sale el número</b></summary>
       <p class="hint" style="margin:6px 0 0">Sugerido = ${pc('p4')} % promedio de las 4 semanas anteriores (${fS(sm.p4)}) + ${pc('ant')} % la semana anterior (${fS(sm.ant)}) + ${pc('anio')} % promedio de esas 4 semanas del año pasado (${fS(sm.anio)})${ve.usarT ? `, × tendencia del año pasado (${ve.tend >= 1 ? '+' : ''}${fNum((ve.tend - 1) * 100, 0)} %)` : ''}. ${esEsta ? 'A fabricar = sugerido − stock de hoy (el del cierre del lunes).' : conSt ? 'A fabricar = sugerido − el stock que se calcula que va a sobrar de las semanas anteriores (stock de hoy − venta estimada).' : 'Semana pasada: sin descontar stock.'} Las semanas cerradas no cuentan.</p>
       ${ve.tend ? `<p class="hint" style="margin:6px 0 0">Año pasado, la semana del ${fFecha(sm.proxA)} se vendió ${ve.tend >= 1 ? 'un ' + fNum((ve.tend - 1) * 100, 0) + ' % más' : 'un ' + fNum((1 - ve.tend) * 100, 0) + ' % menos'} que el promedio de las 4 anteriores (potes).${ve.usarT ? ' Está aplicado al sugerido.' : ''}</p>` : ''}
