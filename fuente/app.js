@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v70';
+const APP_VERSION = '2.1 (etapa 3) · v71';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -1795,6 +1795,7 @@ V['nutri-cargar'] = (st) => {
           const cid = uid('nc'); const ahora = new Date().toISOString(); const items = [];
           for (const x of plan.filter((y) => y.mid)) {
             const m = mpPor(x.mid); const it = x.it; const antes = m.nutri ? JSON.parse(JSON.stringify(m.nutri)) : null;
+            if (antes && antes.nombreArchivo === it.nombre && JSON.stringify(antes.v) === JSON.stringify(Object.fromEntries(NUT.filter(([k]) => it.v?.[k] != null && it.v[k] !== '').map(([k]) => [k, +it.v[k]]))) && (antes.estado || '') === (it.estado || '') && (antes.notas || '') === (it.notas || '') && (antes.ref || '') === (it.ref || '')) continue;
             if (antes && Object.keys(antes.v || {}).length) m.nutriHist = [...(m.nutriHist || []), { ...antes, hasta: ahora, carga: cid }];
             const v = {}; for (const [k] of NUT) if (it.v?.[k] != null && it.v[k] !== '') v[k] = +it.v[k];
             m.nutri = { v, fuente: FUENTES_N[it.fuente] ? it.fuente : 'otro', ref: it.ref || '', estado: it.estado || '', notas: it.notas || '', lacteo: !!it.lacteo, estab: !!it.estab, ...(it.tipoAz ? { tipoAz: it.tipoAz } : {}), ...(it.pod != null ? { pod: +it.pod, pac: +it.pac } : {}), fecha: hoy(), origen: NUTF.d.origen || '', archivo: NUTF.nombre, nombreArchivo: it.nombre, carga: cid };
@@ -3283,6 +3284,23 @@ function migrar3() {
   if (!mpPor(HUEVOS_ID)) { S.mps.push({ id: HUEVOS_ID, nombre: 'Huevos', alias: ['Huevo', 'Maple de huevos'], unidad: 'unidad', controlStock: true, minimo: 0, unificado: false, nota: 'Stock en unidades (pedido del usuario 3/12/2026). Las recetas siguen en gramos de huevo entero y yema; al producir se convierten a huevos con el promedio del pesaje.' }); for (const t of Object.values(HUEVOS)) { const m = mpPor(t.mp); if (m) { m.controlStock = false; m.nota = ((m.nota || '') + ' Desde 3/12/2026 el stock se lleva en Huevos (unidades).').trim(); } } }
   migrarNutri(); migrarNutriWeb();
   for (const e of ENVASES) if (!mpPor(ENV_MP[e.id].id)) S.mps.push({ ...ENV_MP[e.id], alias: [], unidad: 'unidad', controlStock: true, minimo: 0, unificado: false, nota: 'Envase: se descuenta al producir helado' });
+  migrarChocAmargo();
+}
+/* Chocolate amargo separado del semiamargo (decisión del usuario 7/12/2026: "son distintas materias primas"; el semiamargo va al helado de chocolate,
+   el amargo al de chocolate amargo). Crea la MP, renombra la existente a "Chocolate semiamargo" y BAS-013 pasa a una versión nueva con el amargo.
+   No toca producciones, compras ni stock ya registrados. */
+function migrarChocAmargo() {
+  S.migraciones = S.migraciones || []; if (S.migraciones.includes('choc-amargo-1')) return;
+  const semi = mpPor('mp-chocolate');
+  if (semi && semi.nombre === 'Chocolate') { semi.nombre = 'Chocolate semiamargo'; semi.alias = [...new Set([...(semi.alias || []).filter((a) => a !== 'Chocolate semiamargo'), 'Chocolate'])]; }
+  let am = S.mps.find((m) => [m.nombre, ...(m.alias || [])].some((a) => norm(a) === 'chocolate amargo'));
+  if (!am) { am = { id: 'mp-chocolate-amargo', nombre: 'Chocolate amargo', alias: [], unidad: 'g', controlStock: true, minimo: 0, unificado: false, nota: 'Separado del semiamargo el 7/12/2026 (pedido del usuario). Lo usa BAS-013 Chocolate Amargo.', creado: new Date().toISOString() }; S.mps.push(am); }
+  const b = S.bases.find((x) => x.id === 'BAS-013' && x.activa);
+  if (b && b.ingredientes.some((i) => i.mp === 'mp-chocolate')) {
+    const nb = JSON.parse(JSON.stringify(b)); b.activa = false;
+    S.bases.push({ ...nb, version: Math.max(...S.bases.filter((x) => x.id === 'BAS-013').map((x) => x.version)) + 1, ingredientes: nb.ingredientes.map((i) => (i.mp === 'mp-chocolate' ? { ...i, mp: am.id } : i)), motivo: 'Chocolate amargo como materia prima propia (antes figuraba como "Chocolate", el mismo que BAS-002). Mismas cantidades.', origen: 'Separación de materia prima, pedido del usuario 7/12/2026', activa: true, creadaEn: new Date().toISOString() });
+  }
+  S.migraciones.push('choc-amargo-1'); guardar();
 }
 const ENV_MP = { pote: { id: 'mp-envase-pote', nombre: 'Envase: pote telgopor ½ kg' }, balde: { id: 'mp-envase-balde', nombre: 'Envase: balde plástico 3 kg' }, potecito: { id: 'mp-envase-potecito', nombre: 'Envase: potecito polipapel 180 g' } };
 function consumosEnvases(envases) {
