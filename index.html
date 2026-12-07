@@ -163,7 +163,20 @@ details summary{cursor:pointer;font-weight:600;padding:6px 0}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .inf-tc{font-size:.78rem}.inf-tc td small{color:#6b5a52;font-size:.7rem}.inf-tc th{white-space:nowrap}.inf-cero{color:#bbb}.inf-tot{background:#fbe8e1}
 .inf-cob{display:block;height:4px;background:#f3ece8;border-radius:3px;margin-top:4px;max-width:120px}.inf-cob span{display:block;height:100%;background:#2e7d4f;border-radius:3px}
-@media print{@page{size:A4;margin:12mm}html,body{background:#fff!important}.bar,.no-print,#toast,.toast{display:none!important}main{padding:0!important;max-width:none!important}.inf{box-shadow:none;margin:0;padding:0}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+.ic-g{margin-top:14px;border:1px solid #eadad2;border-radius:12px;overflow:hidden;break-inside:auto}
+.ic-gh{display:flex;justify-content:space-between;align-items:baseline;gap:8px;background:#4a1d12;color:#fff;padding:8px 12px;break-after:avoid}.ic-gh span{font-weight:800;font-size:1rem;letter-spacing:.02em}.ic-gh small{color:#f3d2bf;font-size:.78rem}
+.ic-wrap{overflow-x:auto}.ic-t{width:100%;border-collapse:collapse;font-size:.8rem;min-width:720px}
+.ic-t th{background:#fbe8e1;color:#4a1d12;font-size:.68rem;text-transform:uppercase;letter-spacing:.04em;padding:6px;text-align:left;font-weight:700;vertical-align:bottom;line-height:1.25}.ic-t th b{font-size:.82rem;text-transform:none}
+.ic-t td{padding:7px 6px;border-top:1px solid #f0e6e1;vertical-align:middle}.ic-t tr{break-inside:avoid}.ic-t .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.ic-t .c{text-align:center}
+.ic-t td small{display:block;color:#7a6a62;font-size:.68rem;margin-top:2px}.ic-nota{max-width:260px}
+.ic-c1{width:24%}.ic-cw{width:10%}.ic-ct{width:11%}
+.ic-pill{display:inline-block;background:#b3140c;color:#fff;border-radius:999px;padding:2px 9px;font-weight:800;font-size:.76rem;white-space:nowrap}.ic-pill.ic-kg{background:#fff;color:#b3140c;border:1.5px solid #b3140c}
+.ic-nada{color:#cdbdb5;font-size:1.1rem}.ic-tot{background:#fdf3ee}.ic-t td.ic-tot b{font-size:.9rem;color:#4a1d12;white-space:nowrap}
+.ic-st{display:inline-block;margin-top:3px;border-radius:999px;padding:1px 6px;font-size:.6rem;background:#fff;color:#9a5a00;border:1px solid #e9a62b}.ic-st.ok{color:#2e7d4f;border-color:#2e7d4f}
+.ic-cob{display:block;height:6px;width:70px;background:#f3ece8;border-radius:4px;overflow:hidden}.ic-cob span{display:block;height:100%;background:#2e7d4f}
+.ic-ok{margin:0;padding:8px 12px;font-size:.78rem;color:#4b3b34;background:#f4faf5;border-top:1px solid #e3efe6}
+@media print{.ic-t{min-width:0}.ic-wrap{overflow:visible}.inf-h2 .inf-kpis{grid-template-columns:repeat(4,1fr)}}
+@media print{@page{margin:12mm}html,body{background:#fff!important}.bar,.no-print,#toast,.toast{display:none!important}main{padding:0!important;max-width:none!important}.inf{box-shadow:none;margin:0;padding:0}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 </style>
 </head><body>
 <header class="bar"><button id="back" aria-label="Volver" hidden>‹</button><h1 id="title">Fatto in Casa</h1><span id="brand"><span>Chascomús</span><img src="icon-192.png" alt="" onerror="this.remove()"></span></header>
@@ -181,7 +194,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v81';
+const APP_VERSION = '2.1 (etapa 3) · v82';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -3539,30 +3552,32 @@ V['informe-compras'] = (st) => {
   const provs = [...new Set(filas.map((x) => x.prov).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const grupos = [...provs.map((pv) => [pv, filas.filter((x) => x.prov === pv)]), [provs.length ? 'Sin proveedor todavía' : 'Todos los insumos', filas.filter((x) => !x.prov)]].filter((g) => g[1].length);
   const aComprar = filas.filter((x) => x.compra > 0), sinPres = aComprar.filter((x) => !x.b);
-  const cel = (x, c) => (c > 0 ? (() => { const b = bultos(x.m, c); return b ? `<b>${b.txt}</b><br><small>${cantRed(x.m, c)}</small>` : `<b>${cantRed(x.m, c)}</b>`; })() : '<span class="inf-cero">—</span>');
+  const cel = (x, c) => { if (!(c > 0)) return '<span class="ic-nada">·</span>'; const b = bultos(x.m, c); return b ? `<span class="ic-pill">${b.txt}</span><small>${cantRed(x.m, c)}</small>` : `<span class="ic-pill ic-kg">${cantRed(x.m, c)}</span>`; };
   const fS = (l) => fFecha(l).slice(0, 5);
-  const tabla = (xs) => `<table class="inf-t inf-tc"><thead><tr><th>Insumo</th><th class="n">Necesitás</th><th class="n">Tenés</th>${sems.map((l, k) => `<th class="n">${k ? 'Sem.' : 'Esta sem.'}<br>${fS(l)}</th>`).join('')}<th class="n">Total a comprar</th></tr></thead><tbody>
-    ${xs.map((x) => `<tr><td>${esc(x.m.nombre)}${x.f.nota ? `<br><small>${esc(x.f.nota)}</small>` : ''}<span class="inf-cob"><span style="width:${Math.round(x.cubre * 100)}%"></span></span></td><td class="n">${cantRed(x.m, x.f.need)}</td><td class="n">${fCant(Math.max(0, x.f.tiene), x.m.unidad)}</td>${x.porSem.map((c) => `<td class="n">${cel(x, c)}</td>`).join('')}<td class="n inf-tot">${x.compra > 0 ? (x.b ? `<b>${x.b.txt}</b><br><small>de ${x.b.de}</small>` : `<b>${cantRed(x.m, x.compra)}</b>`) : '<span class="ok-t">alcanza</span>'}</td></tr>`).join('')}</tbody></table>`;
+  const tabla = (xs) => `<table class="ic-t"><colgroup><col class="ic-c1"><col><col><col>${sems.map(() => '<col class="ic-cw">').join('')}<col class="ic-ct"></colgroup><thead><tr><th>Insumo</th><th class="n">Necesitás</th><th class="n">Tenés</th><th>Stock cubre</th>${sems.map((l, k) => `<th class="c">${k ? 'Semana' : 'Esta semana'}<br><b>${fS(l)}</b><br><span class="ic-st ${vs[k].confirmado ? 'ok' : ''}">${vs[k].confirmado ? 'fijo' : 'provisorio'}</span></th>`).join('')}<th class="c ic-tot">Comprar en total</th></tr></thead><tbody>
+    ${xs.map((x) => `<tr><td><b>${esc(x.m.nombre)}</b>${x.f.nota ? `<small class="ic-nota">${esc(x.f.nota)}</small>` : ''}</td><td class="n">${cantRed(x.m, x.f.need)}</td><td class="n">${fCant(Math.max(0, x.f.tiene), x.m.unidad)}</td><td><span class="ic-cob"><span style="width:${Math.round(x.cubre * 100)}%"></span></span><small>${fPct(x.cubre)}</small></td>${x.porSem.map((c) => `<td class="c">${cel(x, c)}</td>`).join('')}<td class="c ic-tot">${x.b ? `<b>${x.b.txt}</b><small>de ${x.b.de}</small>` : `<b>${cantRed(x.m, x.compra)}</b>`}</td></tr>`).join('')}</tbody></table>`;
+  const bloque = ([n, xs]) => { const cmp = xs.filter((x) => x.compra > 0), ok = xs.filter((x) => !(x.compra > 0));
+    return `<section class="ic-g"><header class="ic-gh"><span>${esc(n)}</span><small>${cmp.length ? `${cmp.length} ${cmp.length === 1 ? 'insumo para comprar' : 'insumos para comprar'}` : 'nada para comprar'}</small></header>${cmp.length ? `<div class="ic-wrap">${tabla(cmp)}</div>` : ''}${ok.length ? `<p class="ic-ok"><b>Alcanza con el stock:</b> ${ok.map((x) => esc(x.m.nombre)).join(' · ')}</p>` : ''}</section>`; };
   const sinPlan = !filas.length;
   return { titulo: 'Informe de compras', html: `
     <div class="no-print">
       <div style="display:grid;grid-template-columns:52px 1fr 52px;gap:8px;align-items:center;margin-bottom:8px"><button class="btn ghost" data-icl="${MAS(lunes, -7)}" aria-label="Anterior" style="padding:10px 0">‹</button><b style="text-align:center">Desde el ${fFecha(lunes)}</b><button class="btn ghost" data-icl="${MAS(lunes, 7)}" aria-label="Siguiente" style="padding:10px 0">›</button></div>
       <button class="btn primary wide" id="ic-pdf">Guardar PDF</button>
-      <p class="hint">Se abre la ventana de imprimir: elegí "Guardar como PDF".</p>
+      <p class="hint">Se abre la ventana de imprimir: elegí "Guardar como PDF". Sale en hoja horizontal.</p>
       ${sinPres.length ? `<p class="note warn">${sinPres.length} ${sinPres.length === 1 ? 'insumo no tiene' : 'insumos no tienen'} cargado cómo lo comprás: salen en kg, litros o unidades. <button class="linkbtn" data-go="mp-pres">Cargar cómo viene cada uno</button></p>` : ''}
     </div>
-    <article class="inf">
+    <article class="inf inf-h2">
       <header class="inf-top"><img src="icon-192.png" alt="" onerror="this.remove()"><div><p class="inf-marca">Fatto in Casa · Chascomús</p><h2 class="inf-tit">Necesidades de compra</h2><p class="inf-per">4 semanas: del ${fFecha(lunes)} al ${fFecha(MAS(lunes, 27))}</p></div></header>
-      <div class="inf-kpis">${infKpi('Insumos a comprar', fNum(aComprar.length), `de ${filas.length} que usa el plan`)}${infKpi('Esta semana', fNum(filas.filter((x) => x.porSem[0] > 0).length), 'insumos para comprar ya')}${infKpi('Plan', `${conf} de 4`, 'semanas confirmadas; el resto provisorio')}</div>
-      ${sinPlan ? '<p class="inf-vacio">No hay producción planeada para estas semanas.</p>' : grupos.map(([n, xs]) => `<h3 class="inf-h">${esc(n)}${xs.some((x) => x.compra > 0) ? '' : ' <small>(nada para comprar)</small>'}</h3>${tabla(xs)}`).join('')}
-      <p class="inf-nota">Sale del plan de producción: la semana en curso descuenta el stock contado y las otras 3 son provisorias. Cada semana muestra lo que hay que comprar cuando el stock ya no alcanza; si se compra un bulto entero, lo que sobra se usa en las semanas siguientes. Bultos según "Cómo viene" de cada materia prima, redondeando para arriba; abajo, la cantidad justa. La barrita debajo del nombre muestra cuánto cubre el stock de hoy. La fruta para jugos y la banana sale del rendimiento de tus exprimidos y pelados. Cada insumo va con el proveedor de su última compra.</p>
+      <div class="inf-kpis">${infKpi('Insumos a comprar', fNum(aComprar.length), `de ${filas.length} que usa el plan`)}${infKpi('Para esta semana', fNum(filas.filter((x) => x.porSem[0] > 0).length), 'insumos para comprar ya')}${infKpi('Proveedores', fNum(new Set(aComprar.map((x) => x.prov).filter(Boolean)).size), aComprar.some((x) => !x.prov) ? 'más los insumos sin proveedor' : '')}${infKpi('Plan', `${conf} de 4`, 'semanas confirmadas')}</div>
+      ${sinPlan ? '<p class="inf-vacio">No hay producción planeada para estas semanas.</p>' : grupos.map(bloque).join('')}
+      <p class="inf-nota">Sale del plan de producción: la semana en curso descuenta el stock contado y las otras 3 son provisorias. Cada semana muestra lo que hay que comprar cuando el stock ya no alcanza; si se compra un bulto entero, lo que sobra se usa en las semanas siguientes. Bultos según "Cómo viene" de cada materia prima, redondeando para arriba; abajo, la cantidad justa. "Stock cubre" es qué parte de lo que necesitás ya tenés hoy. La fruta para jugos y la banana sale del rendimiento de tus exprimidos y pelados. Cada insumo va con el proveedor de su última compra.</p>
       <p class="inf-pie">Generado el ${fFecha(hoy())} · ${esc(APP_VERSION)}</p>
     </article>
     <button class="btn ghost wide no-print" data-go="mp-pres">Cómo viene cada materia prima</button>
     <button class="btn ghost wide no-print" data-go="plan" data-lunes="${lunes}" data-cuatro="1">Ver o corregir el plan</button>`,
     after() {
       document.querySelectorAll('[data-icl]').forEach((b) => (b.onclick = () => reemplazar('informe-compras', { lunes: b.dataset.icl })));
-      $('#ic-pdf').onclick = () => { const t0 = document.title; document.title = `Fatto in Casa - Compras 4 semanas desde ${fFecha(lunes)}`.replace(/\//g, '-'); const fin = () => { document.title = t0; window.removeEventListener('afterprint', fin); }; window.addEventListener('afterprint', fin); setTimeout(() => window.print(), 50); };
+      $('#ic-pdf').onclick = () => { const pg = document.createElement('style'); pg.textContent = '@page{size:A4 landscape;margin:9mm}'; document.head.appendChild(pg); const t0 = document.title; document.title = `Fatto in Casa - Compras 4 semanas desde ${fFecha(lunes)}`.replace(/\//g, '-'); const fin = () => { document.title = t0; pg.remove(); window.removeEventListener('afterprint', fin); }; window.addEventListener('afterprint', fin); setTimeout(() => window.print(), 50); };
     } };
 };
 /* Carga rápida de "Cómo viene" (presentación de compra) para todas las materias primas juntas. */

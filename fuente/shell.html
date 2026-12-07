@@ -162,7 +162,20 @@ details summary{cursor:pointer;font-weight:600;padding:6px 0}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .inf-tc{font-size:.78rem}.inf-tc td small{color:#6b5a52;font-size:.7rem}.inf-tc th{white-space:nowrap}.inf-cero{color:#bbb}.inf-tot{background:#fbe8e1}
 .inf-cob{display:block;height:4px;background:#f3ece8;border-radius:3px;margin-top:4px;max-width:120px}.inf-cob span{display:block;height:100%;background:#2e7d4f;border-radius:3px}
-@media print{@page{size:A4;margin:12mm}html,body{background:#fff!important}.bar,.no-print,#toast,.toast{display:none!important}main{padding:0!important;max-width:none!important}.inf{box-shadow:none;margin:0;padding:0}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+.ic-g{margin-top:14px;border:1px solid #eadad2;border-radius:12px;overflow:hidden;break-inside:auto}
+.ic-gh{display:flex;justify-content:space-between;align-items:baseline;gap:8px;background:#4a1d12;color:#fff;padding:8px 12px;break-after:avoid}.ic-gh span{font-weight:800;font-size:1rem;letter-spacing:.02em}.ic-gh small{color:#f3d2bf;font-size:.78rem}
+.ic-wrap{overflow-x:auto}.ic-t{width:100%;border-collapse:collapse;font-size:.8rem;min-width:720px}
+.ic-t th{background:#fbe8e1;color:#4a1d12;font-size:.68rem;text-transform:uppercase;letter-spacing:.04em;padding:6px;text-align:left;font-weight:700;vertical-align:bottom;line-height:1.25}.ic-t th b{font-size:.82rem;text-transform:none}
+.ic-t td{padding:7px 6px;border-top:1px solid #f0e6e1;vertical-align:middle}.ic-t tr{break-inside:avoid}.ic-t .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.ic-t .c{text-align:center}
+.ic-t td small{display:block;color:#7a6a62;font-size:.68rem;margin-top:2px}.ic-nota{max-width:260px}
+.ic-c1{width:24%}.ic-cw{width:10%}.ic-ct{width:11%}
+.ic-pill{display:inline-block;background:#b3140c;color:#fff;border-radius:999px;padding:2px 9px;font-weight:800;font-size:.76rem;white-space:nowrap}.ic-pill.ic-kg{background:#fff;color:#b3140c;border:1.5px solid #b3140c}
+.ic-nada{color:#cdbdb5;font-size:1.1rem}.ic-tot{background:#fdf3ee}.ic-t td.ic-tot b{font-size:.9rem;color:#4a1d12;white-space:nowrap}
+.ic-st{display:inline-block;margin-top:3px;border-radius:999px;padding:1px 6px;font-size:.6rem;background:#fff;color:#9a5a00;border:1px solid #e9a62b}.ic-st.ok{color:#2e7d4f;border-color:#2e7d4f}
+.ic-cob{display:block;height:6px;width:70px;background:#f3ece8;border-radius:4px;overflow:hidden}.ic-cob span{display:block;height:100%;background:#2e7d4f}
+.ic-ok{margin:0;padding:8px 12px;font-size:.78rem;color:#4b3b34;background:#f4faf5;border-top:1px solid #e3efe6}
+@media print{.ic-t{min-width:0}.ic-wrap{overflow:visible}.inf-h2 .inf-kpis{grid-template-columns:repeat(4,1fr)}}
+@media print{@page{margin:12mm}html,body{background:#fff!important}.bar,.no-print,#toast,.toast{display:none!important}main{padding:0!important;max-width:none!important}.inf{box-shadow:none;margin:0;padding:0}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 </style>
 <header class="bar"><button id="back" aria-label="Volver" hidden>‹</button><h1 id="title">Fatto in Casa</h1><span id="brand"><span>Chascomús</span><img src="icon-192.png" alt="" onerror="this.remove()"></span></header>
 <main id="main" aria-live="polite"><p class="hint">Cargando…</p></main>
