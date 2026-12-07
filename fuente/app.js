@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v71';
+const APP_VERSION = '2.1 (etapa 3) · v72';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -2029,6 +2029,25 @@ V['venta-ver'] = (st) => {
 /* Conteo del lunes por lugar (v68, pedido del usuario 7/12/2026): Freezer 1, Freezer 2 y Freezer de despacho.
    Se cuenta lo que hay en cada uno con botones − y +; el total por sabor y envase es la suma. Se guarda a medias en S.conteoBorrador.
    Al cerrar, todo sabor con stock esperado que no aparezca en ningún freezer cuenta como 0 (vendido). */
+/* Orden de los sabores en el conteo = como están en el freezer (pedido del usuario 7/12/2026). Editable en "Orden de los sabores". */
+const ORDEN_CONTEO_DEF = ['Crema Americana', 'Granizado', 'Crema Tramontana', 'Banana Split', 'Vainilla', 'Sambayón', 'Pistacho', 'Dulce de Leche', 'Super Dulce de Leche', 'Dulce de Leche Granizado', 'Chocolate con Almendras', 'Chocolate Suizo', 'Chocolate a la Menta', 'Mascarpone con frutos del bosque', 'Frutilla a la Crema', 'Menta Granizada', 'Durazno con Naranja', 'Frutilla', 'Limón', 'Chocolate Blanco', 'Chocolate Amargo', 'Mandarina'];
+function ordenConteoIds() {
+  const base = S.config.ordenConteo || ORDEN_CONTEO_DEF.map((n) => heladoPorNombre(n)?.id).filter(Boolean);
+  const vistos = new Set(base); const resto = S.helados.filter((h) => h.activa !== false && !vistos.has(h.id)).sort((a, b) => a.nombre.localeCompare(b.nombre)).map((h) => h.id);
+  return [...base.filter((id) => heladoPor(id)), ...resto];
+}
+const posConteo = () => { const o = ordenConteoIds(); const m = {}; o.forEach((id, i) => (m[id] = i)); return (id) => (id in m ? m[id] : 1e6); };
+V['orden-conteo'] = () => {
+  const ids = ordenConteoIds(); const fuera = S.helados.filter((h) => h.activa !== false && !(S.config.ordenConteo || ORDEN_CONTEO_DEF.map((n) => heladoPorNombre(n)?.id)).includes(h.id));
+  return { titulo: 'Orden de los sabores', html: `<p class="hint">Es el orden en que aparecen los sabores en el cierre del lunes (como están en el freezer). Movelos con las flechas; se guarda solo.</p>
+    ${fuera.length && !S.config.ordenConteo ? `<p class="note warn">No estaban en tu lista y quedaron al final: ${esc(fuera.map((h) => h.nombre).join(', '))}.</p>` : ''}
+    <div class="list">${ids.map((id, i) => `<div class="li static"><span>${i + 1}. ${esc(heladoPor(id).nombre)}</span><span class="qty" style="display:flex;gap:6px"><button type="button" class="stp-b oc" data-i="${i}" data-d="-1" aria-label="Subir" ${i ? '' : 'disabled'}>↑</button><button type="button" class="stp-b oc" data-i="${i}" data-d="1" aria-label="Bajar" ${i < ids.length - 1 ? '' : 'disabled'}>↓</button></span></div>`).join('')}</div>
+    ${S.config.ordenConteo ? '<button type="button" class="linkbtn" id="oc-reset">Volver al orden original</button>' : ''}`,
+    after() {
+      document.querySelectorAll('.oc').forEach((b) => (b.onclick = () => { const o = ordenConteoIds(); const i = +b.dataset.i, j = i + +b.dataset.d; if (j < 0 || j >= o.length) return; [o[i], o[j]] = [o[j], o[i]]; S.config.ordenConteo = o; guardar(); const y = window.scrollY; render(); window.scrollTo(0, y); }));
+      const r = $('#oc-reset'); if (r) r.onclick = () => { delete S.config.ordenConteo; guardar(); render(); };
+    } };
+};
 const LUGARES = [['f1', 'Freezer 1'], ['f2', 'Freezer 2'], ['desp', 'Despacho']];
 const lugarNom = (id) => ({ f1: 'Freezer 1', f2: 'Freezer 2', desp: 'Freezer de despacho' })[id] || id;
 const lugarCorto = (id) => ({ f1: 'F1', f2: 'F2', desp: 'Desp.' })[id] || id;
@@ -2046,6 +2065,7 @@ V.cierre = (st) => {
   const total = (h, e) => LUGARES.reduce((a, [l]) => a + cnt(l, h, e), 0);
   const ult = prev.find((c) => c.filas.some((f) => f.por));
   const antes = (l, h) => !!ult && ult.filas.some((f) => f.helado === h && f.por?.[l] > 0);
+  const pos = posConteo();
   const tieneAca = (l, h) => ENVASES.some((e) => cnt(l, h.id, e.id) > 0);
   const conStock = (h) => ENVASES.some((e) => esp(h.id, e.id) > 0);
   const segs = `<div class="seg" role="tablist" style="margin-bottom:10px">${[...LUGARES, ['res', 'Resumen']].map(([k, t]) => `<button role="tab" aria-selected="${tab === k}" data-tab-set="${k}">${B.listo[k] ? '✓ ' : ''}${t}</button>`).join('')}</div>`;
@@ -2057,7 +2077,7 @@ V.cierre = (st) => {
     body = `<div class="form"><label for="ci-f">Fecha del conteo</label><input id="ci-f" type="date" value="${B.fecha}"></div>
       ${faltan.length ? `<p class="note warn">Falta terminar: ${esc(faltan.join(', '))}. Lo que no contaste ahí cuenta como 0.</p>` : ''}
       <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Sabor</th><th class="n">Esp.</th><th class="n">Cont.</th><th class="n">Dif.</th></tr></thead><tbody>
-      ${[...fs].sort((a, b) => heladoPor(a.helado).nombre.localeCompare(heladoPor(b.helado).nombre) || ENVASES.findIndex((x) => x.id === a.envase) - ENVASES.findIndex((x) => x.id === b.envase)).map((f) => `<tr><td>${esc(heladoPor(f.helado).nombre)}${f.envase !== 'pote' ? ' <small class="mut">(' + envPal[f.envase][1] + ')</small>' : ''}${Object.keys(f.por).length ? `<br><small class="mut">${Object.entries(f.por).map(([l, n]) => lugarCorto(l) + ' ' + n).join(' · ')}</small>` : ''}</td><td class="n">${f.calculado}</td><td class="n">${f.contado}</td><td class="n ${f.dif ? 'strong' : 'mut'}">${f.dif > 0 ? '−' + f.dif : f.dif < 0 ? '+' + -f.dif : '0'}</td></tr>`).join('') || '<tr><td colspan="4" class="mut">Nada para mostrar todavía.</td></tr>'}
+      ${[...fs].sort((a, b) => pos(a.helado) - pos(b.helado) || ENVASES.findIndex((x) => x.id === a.envase) - ENVASES.findIndex((x) => x.id === b.envase)).map((f) => `<tr><td>${esc(heladoPor(f.helado).nombre)}${f.envase !== 'pote' ? ' <small class="mut">(' + envPal[f.envase][1] + ')</small>' : ''}${Object.keys(f.por).length ? `<br><small class="mut">${Object.entries(f.por).map(([l, n]) => lugarCorto(l) + ' ' + n).join(' · ')}</small>` : ''}</td><td class="n">${f.calculado}</td><td class="n">${f.contado}</td><td class="n ${f.dif ? 'strong' : 'mut'}">${f.dif > 0 ? '−' + f.dif : f.dif < 0 ? '+' + -f.dif : '0'}</td></tr>`).join('') || '<tr><td colspan="4" class="mut">Nada para mostrar todavía.</td></tr>'}
       </tbody></table></div>
       <p class="big-name">${vend} potes vendidos en el local${pv && vend ? ' · ' + fPesos(vend * pv.precio) : ''}</p>
       <p class="hint">Los potes que faltan contra lo esperado se registran como venta del local. Baldes y potecitos quedan como ajuste (se venden con factura). Las bajas de stock ya cargadas no cuentan como venta.</p>
@@ -2065,9 +2085,9 @@ V.cierre = (st) => {
       <button type="button" class="linkbtn" id="ci-borrar">Empezar el conteo de nuevo</button>`;
   } else {
     const q = (st.q || '').trim();
-    const lista = hs.filter((h) => !q || norm(h.nombre).includes(norm(q))).sort((a, b) => (tieneAca(tab, b) - tieneAca(tab, a)) || (antes(tab, b.id) - antes(tab, a.id)) || (conStock(b) - conStock(a)) || a.nombre.localeCompare(b.nombre));
+    const lista = hs.filter((h) => !q || norm(h.nombre).includes(norm(q))).sort((a, b) => pos(a.id) - pos(b.id) || a.nombre.localeCompare(b.nombre));
     const visible = (h, e) => e.id === 'pote' || cnt(tab, h.id, e.id) > 0 || st.todos;
-    body = `<p class="hint">Contá lo que hay en el <b>${lugarNom(tab)}</b> con − y +. Arriba quedan los sabores que ya anotaste acá o que estaban acá la vez pasada. Se guarda solo.</p>
+    body = `<p class="hint">Contá lo que hay en el <b>${lugarNom(tab)}</b> con − y +. Los sabores van en el orden del freezer (<button type="button" class="linkbtn" data-go="orden-conteo">cambiar el orden</button>). Se guarda solo.</p>
       <input id="ci-q" type="search" placeholder="Buscar sabor…" value="${esc(q)}" autocomplete="off" style="margin-bottom:8px">
       <div class="ci-list">${lista.map((h) => `<div class="card ci-card ${tieneAca(tab, h) ? 'ci-ok' : ''}" data-h="${h.id}"><div class="ci-head"><span class="ci-nom">${esc(h.nombre)}</span><small class="mut">esperado: ${ENVASES.filter((e) => esp(h.id, e.id)).map((e) => nEnv(esp(h.id, e.id), e.id)).join(' · ') || '0'}</small></div>
         ${ENVASES.filter((e) => visible(h, e)).map((e) => `<div class="ci-row"><span class="ci-env">${e.nombre}<small class="mut ci-tot" data-k="${h.id}|${e.id}"></small></span><div class="stp" data-h="${h.id}" data-e="${e.id}"><button type="button" class="stp-b" data-d="-1" aria-label="menos">−</button><input class="stp-v" inputmode="numeric" value="${cnt(tab, h.id, e.id)}" aria-label="${esc(h.nombre)} ${e.nombre} en ${lugarNom(tab)}"><button type="button" class="stp-b" data-d="1" aria-label="más">+</button></div></div>`).join('')}</div>`).join('')}</div>
