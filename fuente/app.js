@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v68';
+const APP_VERSION = '2.1 (etapa 3) · v69';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -2057,7 +2057,7 @@ V['cierre-ver'] = (st) => {
     <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Sabor</th><th>Envase</th><th class="n">Calc.</th><th class="n">Contado</th><th class="n">Dif.</th></tr></thead><tbody>
     ${c.filas.map((f) => `<tr><td>${esc(heladoPor(f.helado)?.nombre || '')}${f.por && Object.keys(f.por).length ? `<br><small class="mut">${Object.entries(f.por).map(([l, n]) => lugarNom(l) + ' ' + n).join(' · ')}</small>` : ''}</td><td>${ENVASES.find((x) => x.id === f.envase).col}</td><td class="n">${f.calculado}</td><td class="n">${f.contado}</td><td class="n ${f.dif ? 'strong' : 'mut'}">${f.dif > 0 ? '−' + f.dif : f.dif < 0 ? '+' + -f.dif : '0'}</td></tr>`).join('')}
     </tbody></table></div></div>
-    ${c.anulado ? '' : '<button class="btn ghost danger-t wide" id="an">Anular este cierre</button>'}`,
+    ${c.anulado ? '' : `<button class="btn primary wide" data-go="plan" data-cuatro="1">Ver el plan de producción (esta semana + 3)</button><button class="btn ghost danger-t wide" id="an">Anular este cierre</button>`}`,
     after() { const a = $('#an'); if (a) a.onclick = () => confirmar('Anular cierre', 'Se anulan la venta del local y los ajustes de este cierre. El stock vuelve a lo calculado antes del conteo.', 'Anular', () => { c.anulado = true; S.ventas.forEach((v) => { if (v.cierre === c.id) v.anulada = true; }); S.ajustes.forEach((x) => { if (x.cierre === c.id) x.anulada = true; }); guardar(); render(); }, true); } };
 };
 
@@ -2283,12 +2283,20 @@ function ventaEstimada(L) {
   return { res, det, comp, tend, usarT, semanas: { p4: p4.semanas, ant: ant.semanas, anio: anio.semanas, proxA: proxA && !proxA.cerrada ? La : null }, anios: comp.anio ? 1 : 0 };
 }
 /* Propuesta de la semana: lo que se estima vender menos el stock (solo la semana actual descuenta stock). */
+/* Stock al empezar una semana (v69, pedido del usuario 7/12/2026): la semana en curso usa el stock de hoy (el del cierre del lunes);
+   las siguientes, el stock que se calcula que va a sobrar: stock − venta estimada de cada semana anterior (lo que se fabrica cubre justo lo que falta). */
+function stockProyectado(lunes) {
+  const l0 = lunesDe(hoy()); if (lunes < l0) return null;
+  const st = {}; for (const h of S.helados) for (const e of ENVASES) { const s = Math.max(0, stockHelado(h.id, e.id)); if (s) (st[h.id] = st[h.id] || {})[e.id] = s; }
+  for (let l = l0, k = 0; l < lunes && k < 12; l = MAS(l, 7), k++) { const { res } = ventaEstimada(l); for (const hid in st) for (const e in st[hid]) st[hid][e] = Math.max(0, st[hid][e] - Math.round(res[hid]?.[e] || 0)); }
+  return st;
+}
 function propuestaSemana(lunes, conStock) {
-  const ve = ventaEstimada(lunes); const { res } = ve; const items = {};
+  const ve = ventaEstimada(lunes); const STK = conStock ? stockProyectado(lunes) : null; const { res } = ve; const items = {};
   for (const h of S.helados.filter((x) => x.activa !== false && enTemporada(x, lunes))) {
     const est = res[h.id] || {}; const env = {}, sug = {}, stk = {}; let t = 0, sinRinde = [];
     for (const e of ENVASES) {
-      const su = Math.round(est[e.id] || 0); const sk = conStock ? Math.max(0, stockHelado(h.id, e.id)) : 0;
+      const su = Math.round(est[e.id] || 0); const sk = STK?.[h.id]?.[e.id] || 0;
       if (su) sug[e.id] = su; if (sk) stk[e.id] = sk;
       const falta = Math.max(0, su - sk); if (!falta) continue;
       env[e.id] = falta; const r = h.rinde?.[e.id]; if (r > 0) t += falta / r; else sinRinde.push(e.nombre);
@@ -2335,7 +2343,7 @@ function listaCompras(need) {
 const MAS = (iso, d) => isoMas(iso, d);
 V.plan = (st) => {
   const lunes = st.lunes || lunesDe(hoy()); const esEsta = lunes === lunesDe(hoy());
-  const { out, confirmado, ve } = vueltasSemana(lunes, esEsta);
+  const conSt = lunes >= lunesDe(hoy()); const { out, confirmado, ve } = vueltasSemana(lunes, conSt);
   const W = pesosPlan(); const sm = ve.semanas; const sw = W.p4 + W.ant + W.anio || 1; const pc = (k) => fNum((W[k] / sw) * 100, 0);
   const fS = (a) => (a.length ? a.map((l) => fFecha(l).replace(/\/\d{4}$/, '')).join(', ') : 'sin datos');
   const n1 = (x) => fNum(x || 0, x % 1 ? 1 : 0);
@@ -2345,9 +2353,14 @@ V.plan = (st) => {
   const otros = S.helados.filter((h) => h.activa !== false && !out[h.id]).sort((a, b) => a.nombre.localeCompare(b.nombre));
   return { titulo: 'Plan de producción', html: `
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 8px"><button type="button" class="btn ghost" data-pl="${MAS(lunes, -7)}" aria-label="Semana anterior">‹</button><b>Semana del ${fFecha(lunes)}</b><button type="button" class="btn ghost" data-pl="${MAS(lunes, 7)}" aria-label="Semana siguiente">›</button></div>
+    ${conSt ? (() => { const ls = [0, 1, 2, 3].map((k) => MAS(lunesDe(hoy()), 7 * k)); const vs = ls.map((l) => vueltasSemana(l, true)); const ids = [...new Set(vs.flatMap((v) => Object.keys(v.out)))].map(heladoPor).filter(Boolean).filter((h) => vs.some((v) => v.out[h.id]?.vueltas > 0)).sort((a, b) => a.nombre.localeCompare(b.nombre));
+      return `<details class="card" ${st.cuatro ? 'open' : ''}><summary><b>Las próximas 4 semanas</b> <small class="mut">(vueltas)</small></summary><div class="tbl-wrap"><table class="tbl pl4"><thead><tr><th>Sabor</th>${ls.map((l, k) => `<th class="n"><button type="button" class="linkbtn" data-pl="${l}">${fFecha(l).slice(0, 5)}</button><br><small class="${vs[k].confirmado ? 'ok-t' : 'mut'}">${vs[k].confirmado ? 'fijo' : 'prov.'}</small></th>`).join('')}</tr></thead><tbody>
+        ${ids.map((h) => `<tr><td>${esc(h.nombre)}</td>${vs.map((v) => `<td class="n">${v.out[h.id]?.vueltas || 0}</td>`).join('')}</tr>`).join('') || '<tr><td colspan="5" class="mut">Sin producción estimada.</td></tr>'}
+        </tbody><tfoot><tr><td>Total</td>${vs.map((v) => `<td class="n">${Object.values(v.out).reduce((a, x) => a + x.vueltas, 0)}</td>`).join('')}</tr></tfoot></table></div>
+        <p class="hint">La semana en curso descuenta el stock contado; las 3 siguientes son provisorias y descuentan el sobrante estimado. Tocá una fecha para ver o confirmar esa semana.</p></details>`; })() : ''}
     <p class="note ${confirmado ? 'ok' : 'warn'}">${confirmado ? '<b>Plan fijo</b> de esta semana (confirmado por vos).' : '<b>Plan provisorio</b>: es la estimación de la app. Corregilo y confirmalo.'}</p>
     <div class="card"><b>De dónde sale el número</b>
-      <p class="hint" style="margin:6px 0 0">Sugerido = ${pc('p4')} % promedio de las 4 semanas anteriores (${fS(sm.p4)}) + ${pc('ant')} % la semana anterior (${fS(sm.ant)}) + ${pc('anio')} % promedio de esas 4 semanas del año pasado (${fS(sm.anio)})${ve.usarT ? `, × tendencia del año pasado (${ve.tend >= 1 ? '+' : ''}${fNum((ve.tend - 1) * 100, 0)} %)` : ''}. ${esEsta ? 'A fabricar = sugerido − stock de hoy.' : 'Sin descontar stock (es otra semana: el stock se descuenta en la semana en curso).'} Las semanas cerradas no cuentan.</p>
+      <p class="hint" style="margin:6px 0 0">Sugerido = ${pc('p4')} % promedio de las 4 semanas anteriores (${fS(sm.p4)}) + ${pc('ant')} % la semana anterior (${fS(sm.ant)}) + ${pc('anio')} % promedio de esas 4 semanas del año pasado (${fS(sm.anio)})${ve.usarT ? `, × tendencia del año pasado (${ve.tend >= 1 ? '+' : ''}${fNum((ve.tend - 1) * 100, 0)} %)` : ''}. ${esEsta ? 'A fabricar = sugerido − stock de hoy (el del cierre del lunes).' : conSt ? 'A fabricar = sugerido − el stock que se calcula que va a sobrar de las semanas anteriores (stock de hoy − venta estimada).' : 'Semana pasada: sin descontar stock.'} Las semanas cerradas no cuentan.</p>
       ${ve.tend ? `<p class="hint" style="margin:6px 0 0">Año pasado, la semana del ${fFecha(sm.proxA)} se vendió ${ve.tend >= 1 ? 'un ' + fNum((ve.tend - 1) * 100, 0) + ' % más' : 'un ' + fNum((1 - ve.tend) * 100, 0) + ' % menos'} que el promedio de las 4 anteriores (potes).${ve.usarT ? ' Está aplicado al sugerido.' : ''}</p>` : ''}
       ${!sm.ant.length ? '<p class="note warn">No hay ventas registradas de las semanas anteriores (falta el cierre del lunes o el historial).</p>' : sm.ant[0] !== MAS(lunes, -7) ? `<p class="note warn">La semana del ${fFecha(MAS(lunes, -7))} todavía no tiene cierre: como "semana anterior" se usa la del ${fFecha(sm.ant[0])}.</p>` : ''}
       <details><summary>Ajustar el cálculo</summary><div class="form">
@@ -2357,7 +2370,7 @@ V.plan = (st) => {
     <form id="f-pl" class="form"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Sabor</th><th class="n">Sugerido</th><th class="n">Vueltas</th></tr></thead><tbody>
     ${hs.map((h) => { const x = out[h.id];
       const lin = ENVASES.filter((e) => x.sug[e.id] || x.stk[e.id] || x.env[e.id] || Object.values(x.det[e.id] || {}).some((v) => v > 0)).map((e) => { const d = x.det[e.id] || {}; const su = x.sug[e.id] || 0, sk = x.stk[e.id] || 0, fa = x.env[e.id] || 0;
-        return `<small class="mut">${e.corto}: 4 sem ${d.p4 != null ? n1(d.p4) : '—'} · ant. ${d.ant != null ? n1(d.ant) : '—'} · año pas. ${d.anio != null ? n1(d.anio) : '—'} → <b>${su}</b>${esEsta ? ` · stock ${sk} → ${fa ? `<b class="warn-t">fabricar ${fa}</b>` : 'alcanza'}` : ''}</small>`; }).join('<br>');
+        return `<small class="mut">${e.corto}: 4 sem ${d.p4 != null ? n1(d.p4) : '—'} · ant. ${d.ant != null ? n1(d.ant) : '—'} · año pas. ${d.anio != null ? n1(d.anio) : '—'} → <b>${su}</b>${conSt ? ` · ${esEsta ? 'stock' : 'sobrante est.'} ${sk} → ${fa ? `<b class="warn-t">fabricar ${fa}</b>` : 'alcanza'}` : ''}</small>`; }).join('<br>');
       return `<tr><td>${esc(h.nombre)}${lin ? '<br>' + lin : ''}${x.sinRinde.length ? `<br><small class="warn-t">sin rinde en ${esc(x.sinRinde.join(', '))}</small>` : ''}</td><td class="n">${x.prop} <small class="mut">(${fT(x.prop)} t)</small></td><td class="n"><input class="cnt pl-v" data-h="${h.id}" inputmode="numeric" value="${x.vueltas}" aria-label="Vueltas de ${esc(h.nombre)}"></td></tr>`; }).join('')}
     </tbody><tfoot><tr><td>Total</td><td></td><td class="n">${tv} <small class="mut">(${fT(tv)} t)</small></td></tr></tfoot></table></div>
     ${otros.length ? `<label for="pl-add">Agregar otro sabor</label><select id="pl-add"><option value="">Elegí…</option>${otros.map((h) => `<option value="${h.id}">${esc(h.nombre)}${enTemporada(h, lunes) ? '' : ' (fuera de temporada)'}</option>`).join('')}</select>` : ''}
@@ -2365,7 +2378,7 @@ V.plan = (st) => {
     ${confirmado ? '<button type="button" class="linkbtn" id="pl-reset">Volver a la propuesta de la app</button>' : ''}</form>
     <button class="btn ghost wide" data-go="compras-lista" data-lunes="${lunes}">Ver lista de compras</button>`,
     after() {
-      document.querySelectorAll('[data-pl]').forEach((b) => (b.onclick = () => reemplazar('plan', { lunes: b.dataset.pl })));
+      document.querySelectorAll('[data-pl]').forEach((b) => (b.onclick = () => reemplazar('plan', { lunes: b.dataset.pl, cuatro: b.closest('details') ? 1 : st.cuatro })));
       const leer = () => Object.fromEntries([...document.querySelectorAll('.pl-v')].map((i) => [i.dataset.h, Math.max(0, Math.round(numIn(i.value)))]));
       const ad = $('#pl-add'); if (ad) ad.onchange = () => { if (!ad.value) return; S.planes = S.planes || {}; const it = { ...leer(), [ad.value]: 3 }; S.planes[lunes] = { items: it, confirmado: !!planDe(lunes)?.confirmado, editado: new Date().toISOString() }; guardar(); render(); };
       $('#pw-ok').onclick = () => { const v = (id) => Math.max(0, Math.round(numIn($(id).value))); const w = { p4: v('#pw-p4'), ant: v('#pw-ant'), anio: v('#pw-anio') }; if (!(w.p4 + w.ant + w.anio)) { toast('Poné al menos un porcentaje', 'err'); return; } S.config.pesosPlan = w; S.config.planTendencia = $('#pw-t').checked; guardar(); toast('Cálculo actualizado', 'ok'); render(); };
@@ -2377,7 +2390,7 @@ V['compras-lista'] = (st) => {
   const lunes = st.lunes || lunesDe(hoy()); const modo = st.modo || 'semana';
   const semanas = modo === 'semana' ? [lunes] : [0, 1, 2, 3].map((k) => MAS(lunes, 7 * k));
   const plan = {}; let conf = 0;
-  semanas.forEach((l, k) => { const v = vueltasSemana(l, k === 0 && l === lunesDe(hoy())); if (v.confirmado) conf++; for (const [id, x] of Object.entries(v.out)) { const o = (plan[id] = plan[id] || { vueltas: 0, prop: 0, env: {} }); o.vueltas += x.vueltas; o.prop += x.prop; for (const e in x.env) o.env[e] = (o.env[e] || 0) + x.env[e]; } });
+  semanas.forEach((l, k) => { const v = vueltasSemana(l, l >= lunesDe(hoy())); if (v.confirmado) conf++; for (const [id, x] of Object.entries(v.out)) { const o = (plan[id] = plan[id] || { vueltas: 0, prop: 0, env: {} }); o.vueltas += x.vueltas; o.prop += x.prop; for (const e in x.env) o.env[e] = (o.env[e] || 0) + x.env[e]; } });
   const filas = listaCompras(necesidades(plan)); const comprar = filas.filter((f) => f.comprar > 0);
   const cant = (f) => { const m = mpPor(f.mp); return fCant(m.unidad === 'g' || m.unidad === 'ml' ? Math.ceil(f.comprar / 5) * 5 : Math.ceil(f.comprar), m.unidad); };
   const txt = () => `Lista de compras Fatto in Casa · ${modo === 'semana' ? 'semana del ' + fFecha(lunes) : '4 semanas desde el ' + fFecha(lunes) + ' (provisoria)'}\n` + comprar.map((f) => { const m = mpPor(f.mp); const p = enPres(m, f.comprar); return `• ${m.nombre}: ${cant(f)}${p ? ' (' + p + ')' : ''}`; }).join('\n');
