@@ -131,6 +131,20 @@ details summary{cursor:pointer;font-weight:600;padding:6px 0}
 @media (prefers-reduced-motion:reduce){.toast{transition:none}}
 @media (max-width:380px){.three{grid-template-columns:1fr}.ing-row{grid-template-columns:1fr 80px auto 36px}}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.grid2 .card{margin:0}
+.ci-list{display:flex;flex-direction:column;gap:10px;margin-top:10px}
+.ci-card{gap:6px;padding:10px 12px}.ci-card.ci-ok{border-color:var(--ok);background:var(--ok-bg)}
+.ci-head{display:flex;justify-content:space-between;align-items:center;gap:8px}.ci-nom{font-weight:700;font-size:1.05rem}
+.ci-chk{border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:999px;padding:8px 14px;font:inherit;font-weight:600;min-height:40px;white-space:nowrap}
+.ci-ok .ci-chk{background:var(--ok);color:#fff;border-color:var(--ok)}
+.ci-row{display:grid;grid-template-columns:1fr auto;align-items:center;gap:4px 8px}
+.ci-env{display:flex;flex-direction:column;font-size:.95rem}.ci-env small{font-size:.8rem}
+.ci-dif{grid-column:1/-1;font-size:.85rem;font-weight:600;min-height:0}.ci-dif:empty{display:none}.ci-v{color:var(--accent)}.ci-m{color:var(--warn)}
+.stp{display:flex;align-items:center;gap:6px}
+.stp-b{width:48px;height:48px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--fg);font-size:1.6rem;font-weight:700;line-height:1;touch-action:manipulation}
+.stp-b:active{background:var(--line)}
+.stp-v{width:3.2em;height:48px;text-align:center;font-size:1.25rem;font-weight:700;padding:0}
+.ci-bar{position:sticky;bottom:0;z-index:4;background:var(--bg);padding:10px 0 calc(10px + env(safe-area-inset-bottom,0px));margin-top:12px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
+.ci-res{font-size:.95rem}
 </style>
 <header class="bar"><button id="back" aria-label="Volver" hidden>‹</button><h1 id="title">Fatto in Casa</h1><span id="brand"><span>Chascomús</span><img src="icon-192.png" alt="" onerror="this.remove()"></span></header>
 <main id="main" aria-live="polite"><p class="hint">Cargando…</p></main>

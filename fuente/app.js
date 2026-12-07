@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v67';
+const APP_VERSION = '2.1 (etapa 3) · v68';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -1956,39 +1956,95 @@ V['venta-ver'] = (st) => {
 };
 
 /* ----- Cierre del lunes ----- */
+/* Conteo del lunes por lugar (v68, pedido del usuario 7/12/2026): Freezer 1, Freezer 2 y Freezer de despacho.
+   Se cuenta lo que hay en cada uno con botones − y +; el total por sabor y envase es la suma. Se guarda a medias en S.conteoBorrador.
+   Al cerrar, todo sabor con stock esperado que no aparezca en ningún freezer cuenta como 0 (vendido). */
+const LUGARES = [['f1', 'Freezer 1'], ['f2', 'Freezer 2'], ['desp', 'Despacho']];
+const lugarNom = (id) => ({ f1: 'Freezer 1', f2: 'Freezer 2', desp: 'Freezer de despacho' })[id] || id;
+const lugarCorto = (id) => ({ f1: 'F1', f2: 'F2', desp: 'Desp.' })[id] || id;
+const envPal = { pote: ['pote', 'potes'], balde: ['balde', 'baldes'], potecito: ['potecito', 'potecitos'] };
+const nEnv = (n, e) => n + ' ' + envPal[e][n === 1 ? 0 : 1];
 V.cierre = (st) => {
-  const hs = S.helados.filter((h) => h.activa !== false);
+  const hs = S.helados.filter((h) => h.activa !== false || ENVASES.some((e) => stockHelado(h.id, e.id) !== 0));
   const prev = (S.cierres || []).filter((c) => !c.anulado).sort((a, b) => b.fecha.localeCompare(a.fecha));
   if (!hs.length) return { titulo: 'Cierre del lunes', html: '<div class="empty"><p>Primero cargá los sabores en Helados terminados.</p><button class="btn primary" data-go="helado-edit">Cargar helado</button></div>' };
-  return { titulo: 'Cierre del lunes', html: `
-    <p class="hint">Contá lo que hay en el freezer y anotalo. Los potes que faltan contra lo calculado se registran como venta del local. En baldes y potecitos la diferencia queda como ajuste, porque se venden con factura. Si dejás un casillero vacío, ese envase no se toca.</p>
-    <form id="f-ci" class="form">
-      <label for="ci-f">Fecha del conteo</label><input id="ci-f" type="date" value="${lunesDe(hoy())}" required>
-      <div class="tbl-wrap"><table class="tbl cierre"><thead><tr><th>Sabor</th>${ENVASES.map((e) => `<th class="n">${e.col}</th>`).join('')}</tr></thead><tbody>
-      ${hs.map((h) => `<tr><td>${esc(h.nombre)}</td>${ENVASES.map((e) => { const s = stockHelado(h.id, e.id); return `<td class="n"><input class="cnt" data-h="${h.id}" data-e="${e.id}" inputmode="numeric" placeholder="${s}" aria-label="${esc(h.nombre)} ${e.nombre}, calculado ${s}"></td>`; }).join('')}</tr>`).join('')}
+  if (S.conteoBorrador && !S.conteoBorrador.lugares) delete S.conteoBorrador;
+  const B = (S.conteoBorrador = S.conteoBorrador || { fecha: lunesDe(hoy()), lugares: true, vals: {}, listo: {} });
+  const tab = st.tab || B.tab || 'f1';
+  const esp = (h, e) => stockHelado(h, e);
+  const cnt = (l, h, e) => B.vals[l + '|' + h + '|' + e] || 0;
+  const total = (h, e) => LUGARES.reduce((a, [l]) => a + cnt(l, h, e), 0);
+  const ult = prev.find((c) => c.filas.some((f) => f.por));
+  const antes = (l, h) => !!ult && ult.filas.some((f) => f.helado === h && f.por?.[l] > 0);
+  const tieneAca = (l, h) => ENVASES.some((e) => cnt(l, h.id, e.id) > 0);
+  const conStock = (h) => ENVASES.some((e) => esp(h.id, e.id) > 0);
+  const segs = `<div class="seg" role="tablist" style="margin-bottom:10px">${[...LUGARES, ['res', 'Resumen']].map(([k, t]) => `<button role="tab" aria-selected="${tab === k}" data-tab-set="${k}">${B.listo[k] ? '✓ ' : ''}${t}</button>`).join('')}</div>`;
+  const filas = () => { const out = []; for (const h of hs) for (const e of ENVASES) { const calc = esp(h.id, e.id), cont = total(h.id, e.id); if (calc === 0 && cont === 0) continue; const por = {}; LUGARES.forEach(([l]) => { const n = cnt(l, h.id, e.id); if (n) por[l] = n; }); out.push({ helado: h.id, envase: e.id, calculado: calc, contado: cont, dif: calc - cont, por }); } return out; };
+  let body = '';
+  if (tab === 'res') {
+    const fs = filas(); const vend = fs.filter((f) => f.envase === 'pote' && f.dif > 0).reduce((a, f) => a + f.dif, 0); const pv = precioVigente('pote', B.fecha);
+    const faltan = LUGARES.filter(([l]) => !B.listo[l]).map(([l]) => lugarNom(l));
+    body = `<div class="form"><label for="ci-f">Fecha del conteo</label><input id="ci-f" type="date" value="${B.fecha}"></div>
+      ${faltan.length ? `<p class="note warn">Falta terminar: ${esc(faltan.join(', '))}. Lo que no contaste ahí cuenta como 0.</p>` : ''}
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Sabor</th><th class="n">Esp.</th><th class="n">Cont.</th><th class="n">Dif.</th></tr></thead><tbody>
+      ${[...fs].sort((a, b) => heladoPor(a.helado).nombre.localeCompare(heladoPor(b.helado).nombre) || ENVASES.findIndex((x) => x.id === a.envase) - ENVASES.findIndex((x) => x.id === b.envase)).map((f) => `<tr><td>${esc(heladoPor(f.helado).nombre)}${f.envase !== 'pote' ? ' <small class="mut">(' + envPal[f.envase][1] + ')</small>' : ''}${Object.keys(f.por).length ? `<br><small class="mut">${Object.entries(f.por).map(([l, n]) => lugarCorto(l) + ' ' + n).join(' · ')}</small>` : ''}</td><td class="n">${f.calculado}</td><td class="n">${f.contado}</td><td class="n ${f.dif ? 'strong' : 'mut'}">${f.dif > 0 ? '−' + f.dif : f.dif < 0 ? '+' + -f.dif : '0'}</td></tr>`).join('') || '<tr><td colspan="4" class="mut">Nada para mostrar todavía.</td></tr>'}
       </tbody></table></div>
-      <p class="hint">El número gris es lo que calcula la app.</p>
-      <button type="button" class="btn ghost" id="ci-copy">Completar vacíos con lo calculado</button>
-      <button class="btn primary wide" type="submit">Revisar cierre</button>
-    </form>
-    ${prev.length ? `<h2 class="sec">Cierres anteriores</h2><div class="list">${prev.slice(0, 10).map((c) => `<button class="li" data-go="cierre-ver" data-id="${c.id}"><span>${fFecha(c.fecha)}</span><span class="mut">${c.inicial ? 'stock inicial' : c.ventaLocal + ' potes vendidos'}</span></button>`).join('')}</div>` : ''}`,
+      <p class="big-name">${vend} potes vendidos en el local${pv && vend ? ' · ' + fPesos(vend * pv.precio) : ''}</p>
+      <p class="hint">Los potes que faltan contra lo esperado se registran como venta del local. Baldes y potecitos quedan como ajuste (se venden con factura). Las bajas de stock ya cargadas no cuentan como venta.</p>
+      <button class="btn primary wide" id="ci-ok">Guardar cierre</button>
+      <button type="button" class="linkbtn" id="ci-borrar">Empezar el conteo de nuevo</button>`;
+  } else {
+    const q = (st.q || '').trim();
+    const lista = hs.filter((h) => !q || norm(h.nombre).includes(norm(q))).sort((a, b) => (tieneAca(tab, b) - tieneAca(tab, a)) || (antes(tab, b.id) - antes(tab, a.id)) || (conStock(b) - conStock(a)) || a.nombre.localeCompare(b.nombre));
+    const visible = (h, e) => e.id === 'pote' || cnt(tab, h.id, e.id) > 0 || st.todos;
+    body = `<p class="hint">Contá lo que hay en el <b>${lugarNom(tab)}</b> con − y +. Arriba quedan los sabores que ya anotaste acá o que estaban acá la vez pasada. Se guarda solo.</p>
+      <input id="ci-q" type="search" placeholder="Buscar sabor…" value="${esc(q)}" autocomplete="off" style="margin-bottom:8px">
+      <div class="ci-list">${lista.map((h) => `<div class="card ci-card ${tieneAca(tab, h) ? 'ci-ok' : ''}" data-h="${h.id}"><div class="ci-head"><span class="ci-nom">${esc(h.nombre)}</span><small class="mut">esperado: ${ENVASES.filter((e) => esp(h.id, e.id)).map((e) => nEnv(esp(h.id, e.id), e.id)).join(' · ') || '0'}</small></div>
+        ${ENVASES.filter((e) => visible(h, e)).map((e) => `<div class="ci-row"><span class="ci-env">${e.nombre}<small class="mut ci-tot" data-k="${h.id}|${e.id}"></small></span><div class="stp" data-h="${h.id}" data-e="${e.id}"><button type="button" class="stp-b" data-d="-1" aria-label="menos">−</button><input class="stp-v" inputmode="numeric" value="${cnt(tab, h.id, e.id)}" aria-label="${esc(h.nombre)} ${e.nombre} en ${lugarNom(tab)}"><button type="button" class="stp-b" data-d="1" aria-label="más">+</button></div></div>`).join('')}</div>`).join('')}</div>
+      ${st.todos ? '' : '<button type="button" class="btn ghost wide" id="ci-todos">Mostrar baldes y potecitos</button>'}
+      <div class="ci-bar"><div id="ci-res" class="ci-res"></div><button class="btn primary wide" id="ci-listo">${B.listo[tab] ? '✓ Terminado · ir al siguiente' : 'Terminé este freezer'}</button></div>`;
+  }
+  return { titulo: 'Cierre del lunes', html: `${segs}${body}
+    ${prev.length && tab === 'res' ? `<h2 class="sec">Cierres anteriores</h2><div class="list">${prev.slice(0, 10).map((c) => `<button class="li" data-go="cierre-ver" data-id="${c.id}"><span>${fFecha(c.fecha)}</span><span class="mut">${c.inicial ? 'stock inicial' : c.ventaLocal + ' potes vendidos'}</span></button>`).join('')}</div>` : ''}`,
     after() {
-      $('#ci-copy').onclick = () => document.querySelectorAll('.cnt').forEach((i) => { if (i.value === '') i.value = i.placeholder; });
-      $('#f-ci').onsubmit = (e) => {
-        e.preventDefault();
-        const fecha = $('#ci-f').value;
-        const filas = [...document.querySelectorAll('.cnt')].filter((i) => i.value.trim() !== '').map((i) => { const calc = stockHelado(i.dataset.h, i.dataset.e); const cont = Math.round(numIn(i.value)); return { helado: i.dataset.h, envase: i.dataset.e, calculado: calc, contado: cont, dif: calc - cont }; });
-        if (!filas.length) { toast('No anotaste ningún conteo', 'err'); return; }
-        const venta = filas.filter((f) => f.envase === 'pote' && f.dif > 0);
-        const ajustes = filas.filter((f) => f.dif !== 0 && !(f.envase === 'pote' && f.dif > 0));
+      if (B.tab !== tab) { B.tab = tab; guardar(); }
+      let tm = null; const guardarLuego = () => { clearTimeout(tm); tm = setTimeout(guardar, 400); };
+      if (tab !== 'res') {
+        const pintar = () => {
+          document.querySelectorAll('.ci-tot').forEach((el) => { const [h, e] = el.dataset.k.split('|'); const t = total(h, e), o = t - cnt(tab, h, e); el.textContent = o ? `en total ${t} (otros freezers ${o})` : ''; });
+          const n = hs.reduce((a, h) => a + cnt(tab, h.id, 'pote'), 0), nb = hs.reduce((a, h) => a + cnt(tab, h.id, 'balde'), 0), np = hs.reduce((a, h) => a + cnt(tab, h.id, 'potecito'), 0);
+          $('#ci-res').innerHTML = `${lugarNom(tab)}: <b>${n}</b> potes${nb ? ` · <b>${nb}</b> baldes` : ''}${np ? ` · <b>${np}</b> potecitos` : ''}`;
+        };
+        const poner = (h, e, v) => { const k = tab + '|' + h + '|' + e; if (v > 0) B.vals[k] = v; else delete B.vals[k]; delete B.listo[tab]; document.querySelector(`.ci-card[data-h="${h}"]`).classList.toggle('ci-ok', ENVASES.some((x) => cnt(tab, h, x.id) > 0)); pintar(); guardarLuego(); };
+        document.querySelectorAll('.stp').forEach((s) => {
+          const inp = s.querySelector('.stp-v'); const h = s.dataset.h, e = s.dataset.e;
+          s.querySelectorAll('.stp-b').forEach((b) => (b.onclick = () => { const v = Math.max(0, Math.round(numIn(inp.value) || 0) + +b.dataset.d); inp.value = v; poner(h, e, v); }));
+          inp.addEventListener('input', () => { if (inp.value.trim() === '') return; poner(h, e, Math.max(0, Math.round(numIn(inp.value)))); });
+          inp.addEventListener('focus', () => inp.select());
+        });
+        const qi = $('#ci-q'); let tq = null; qi.oninput = () => { clearTimeout(tq); tq = setTimeout(() => { reemplazar('cierre', { tab, todos: st.todos, q: qi.value }); const n = $('#ci-q'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 300); };
+        const t = $('#ci-todos'); if (t) t.onclick = () => reemplazar('cierre', { tab, todos: true, q: st.q });
+        $('#ci-listo').onclick = () => { B.listo[tab] = true; guardar(); const i = LUGARES.findIndex(([l]) => l === tab); const sig = LUGARES.slice(i + 1).find(([l]) => !B.listo[l]) || LUGARES.find(([l]) => !B.listo[l]); window.scrollTo(0, 0); reemplazar('cierre', { tab: sig ? sig[0] : 'res' }); };
+        pintar();
+        return;
+      }
+      $('#ci-f').onchange = () => { B.fecha = $('#ci-f').value || lunesDe(hoy()); guardar(); render(); };
+      $('#ci-borrar').onclick = () => confirmar('Empezar de nuevo', 'Se borra lo que llevás contado en los tres freezers (no los cierres anteriores).', 'Borrar', () => { delete S.conteoBorrador; guardar(); reemplazar('cierre', {}); }, true);
+      $('#ci-ok').onclick = () => {
+        const fecha = B.fecha; const fs = filas();
+        if (!Object.keys(B.vals).length) { toast('Todavía no contaste nada', 'err'); return; }
+        const venta = fs.filter((f) => f.envase === 'pote' && f.dif > 0);
+        const ajustes = fs.filter((f) => f.dif !== 0 && !(f.envase === 'pote' && f.dif > 0));
         const totVenta = venta.reduce((a, f) => a + f.dif, 0);
         const pv = precioVigente('pote', fecha);
-        const resumen = `${totVenta} potes vendidos en el local${pv ? ' (' + fPesos(totVenta * pv.precio) + ')' : ''}.${ajustes.length ? '<br>Ajustes: ' + ajustes.map((f) => `${esc(heladoPor(f.helado).nombre)} ${ENVASES.find((x) => x.id === f.envase).col}: ${f.dif > 0 ? '−' : '+'}${Math.abs(f.dif)}`).join(', ') : ''}`;
+        const faltan = LUGARES.filter(([l]) => !B.listo[l]).map(([l]) => lugarNom(l));
+        const resumen = `${totVenta} potes vendidos en el local${pv ? ' (' + fPesos(totVenta * pv.precio) + ')' : ''}.${ajustes.length ? '<br>Ajustes: ' + ajustes.map((f) => `${esc(heladoPor(f.helado).nombre)} ${ENVASES.find((x) => x.id === f.envase).col}: ${f.dif > 0 ? '−' : '+'}${Math.abs(f.dif)}`).join(', ') : ''}${faltan.length ? `<br><b>Sin terminar:</b> ${esc(faltan.join(', '))}.` : ''}`;
         confirmar('Confirmar cierre del ' + fFecha(fecha), resumen, 'Guardar cierre', () => {
           const id = uid('ci');
           for (const f of venta) S.ventas.push({ id: uid('ve'), tipo: 'local', cierre: id, fecha, helado: f.helado, envase: 'pote', cantidad: f.dif, precioUnit: pv?.precio || 0, creado: new Date().toISOString() });
           for (const f of ajustes) S.ajustes.push({ id: uid('aj'), tipo: 'helado', ref: f.helado, envase: f.envase, fecha, contado: f.contado, calculado: f.calculado, delta: -f.dif, motivo: 'Cierre del lunes', cierre: id, nota: '', creado: new Date().toISOString() });
-          S.cierres.push({ id, fecha, filas, ventaLocal: totVenta, creado: new Date().toISOString() });
+          S.cierres.push({ id, fecha, filas: fs, ventaLocal: totVenta, lugares: true, creado: new Date().toISOString() });
+          delete S.conteoBorrador;
           guardar(); toast('Cierre guardado', 'ok'); reemplazar('cierre-ver', { id });
         });
       };
@@ -1999,7 +2055,7 @@ V['cierre-ver'] = (st) => {
   const pv = precioVigente('pote', c.fecha);
   return { titulo: 'Cierre ' + fFecha(c.fecha), html: `<div class="card"><p class="big-name">${c.ventaLocal} potes vendidos en el local${pv ? ' · ' + fPesos(c.ventaLocal * pv.precio) : ''}</p>${c.anulado ? '<p class="note crit">Anulado</p>' : ''}
     <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Sabor</th><th>Envase</th><th class="n">Calc.</th><th class="n">Contado</th><th class="n">Dif.</th></tr></thead><tbody>
-    ${c.filas.map((f) => `<tr><td>${esc(heladoPor(f.helado)?.nombre || '')}</td><td>${ENVASES.find((x) => x.id === f.envase).col}</td><td class="n">${f.calculado}</td><td class="n">${f.contado}</td><td class="n ${f.dif ? 'strong' : 'mut'}">${f.dif > 0 ? '−' + f.dif : f.dif < 0 ? '+' + -f.dif : '0'}</td></tr>`).join('')}
+    ${c.filas.map((f) => `<tr><td>${esc(heladoPor(f.helado)?.nombre || '')}${f.por && Object.keys(f.por).length ? `<br><small class="mut">${Object.entries(f.por).map(([l, n]) => lugarNom(l) + ' ' + n).join(' · ')}</small>` : ''}</td><td>${ENVASES.find((x) => x.id === f.envase).col}</td><td class="n">${f.calculado}</td><td class="n">${f.contado}</td><td class="n ${f.dif ? 'strong' : 'mut'}">${f.dif > 0 ? '−' + f.dif : f.dif < 0 ? '+' + -f.dif : '0'}</td></tr>`).join('')}
     </tbody></table></div></div>
     ${c.anulado ? '' : '<button class="btn ghost danger-t wide" id="an">Anular este cierre</button>'}`,
     after() { const a = $('#an'); if (a) a.onclick = () => confirmar('Anular cierre', 'Se anulan la venta del local y los ajustes de este cierre. El stock vuelve a lo calculado antes del conteo.', 'Anular', () => { c.anulado = true; S.ventas.forEach((v) => { if (v.cierre === c.id) v.anulada = true; }); S.ajustes.forEach((x) => { if (x.cierre === c.id) x.anulada = true; }); guardar(); render(); }, true); } };
