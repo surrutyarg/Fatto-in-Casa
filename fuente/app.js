@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v80';
+const APP_VERSION = '2.1 (etapa 3) · v81';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -2536,7 +2536,8 @@ V['compras-lista'] = (st) => {
   semanas.forEach((l, k) => { const v = vueltasSemana(l, l >= lunesDe(hoy())); if (v.confirmado) conf++; for (const [id, x] of Object.entries(v.out)) { const o = (plan[id] = plan[id] || { vueltas: 0, prop: 0, env: {}, venv: {} }); o.vueltas += x.vueltas; o.prop += x.prop; for (const e in x.venv || {}) o.venv[e] = (o.venv[e] || 0) + x.venv[e]; for (const e in x.env) o.env[e] = (o.env[e] || 0) + x.env[e]; } });
   const filas = listaCompras(necesidades(plan)); const comprar = filas.filter((f) => f.comprar > 0);
   const cant = (f) => { const m = mpPor(f.mp); return fCant(m.unidad === 'g' || m.unidad === 'ml' ? Math.ceil(f.comprar / 5) * 5 : Math.ceil(f.comprar), m.unidad); };
-  const txt = () => `Lista de compras Fatto in Casa · ${modo === 'semana' ? 'semana del ' + fFecha(lunes) : '4 semanas desde el ' + fFecha(lunes) + ' (provisoria)'}\n` + comprar.map((f) => { const m = mpPor(f.mp); const p = enPres(m, f.comprar); return `• ${m.nombre}: ${cant(f)}${p ? ' (' + p + ')' : ''}`; }).join('\n');
+  const txt = () => `Lista de compras Fatto in Casa · ${modo === 'semana' ? 'semana del ' + fFecha(lunes) : '4 semanas desde el ' + fFecha(lunes) + ' (provisoria)'}\n` + (() => { const g = {}; comprar.forEach((f) => { const k = proveedorDe(f.mp) || 'Sin proveedor todavía'; (g[k] = g[k] || []).push(f); }); const ks = Object.keys(g).sort((a, b) => (a === 'Sin proveedor todavía') - (b === 'Sin proveedor todavía') || a.localeCompare(b));
+    return ks.map((k) => (ks.length > 1 || k !== 'Sin proveedor todavía' ? `\n${k}:\n` : '') + g[k].map((f) => { const m = mpPor(f.mp); const p = enPres(m, f.comprar); return `• ${m.nombre}: ${cant(f)}${p ? ' (' + p + ')' : ''}`; }).join('\n')).join('\n'); })();
   return { titulo: 'Lista de compras', html: `
     <div class="seg" role="tablist"><button role="tab" aria-selected="${modo === 'semana'}" data-lm="semana">Esta semana</button><button role="tab" aria-selected="${modo === 'mes'}" data-lm="mes">Próximas 4 semanas</button></div>
     <p class="note ${modo === 'semana' && conf ? 'ok' : 'warn'}">${modo === 'semana' ? (conf ? 'Sale del <b>plan fijo</b> de la semana del ' + fFecha(lunes) + '.' : 'Sale del plan <b>provisorio</b> (todavía no lo confirmaste).') : `<b>Provisoria</b>: suma 4 semanas desde el ${fFecha(lunes)} (${conf} con plan confirmado).`} Necesidad = recetas × vueltas + agregados + envases; se resta el stock de hoy.</p>
@@ -3345,6 +3346,8 @@ function planSemanas(vs) {
   vs.forEach((v) => { if (v.confirmado) conf++; for (const [id, x] of Object.entries(v.out)) { const o = (plan[id] = plan[id] || { vueltas: 0, prop: 0, env: {}, venv: {} }); o.vueltas += x.vueltas; o.prop += x.prop; for (const e in x.venv || {}) o.venv[e] = (o.venv[e] || 0) + x.venv[e]; for (const e in x.env) o.env[e] = (o.env[e] || 0) + x.env[e]; } });
   return { plan, conf };
 }
+/* Proveedor de un insumo = el de su última compra con proveedor cargado (pedido del usuario 7/12/2026: agrupar las necesidades por proveedor). */
+function proveedorDe(mp) { const c = S.compras.filter((x) => x.mp === mp && !x.anulada && !x.inicial && !x.exprimido && x.proveedor).sort((a, b) => (b.fecha + (b.creado || '')).localeCompare(a.fecha + (a.creado || '')))[0]; return c?.proveedor?.trim() || ''; }
 function bultos(m, cant) { const x = presDe(m)[0]; if (!x || !(cant > 0)) return null; const n = Math.ceil(cant / x.cant - 1e-9); return { n, txt: `${n} ${n === 1 ? x.nombre : plural(x.nombre)}`, de: fCant(x.cant, m.unidad), total: n * x.cant }; }
 const cantRed = (m, c) => fCant(m.unidad === 'g' || m.unidad === 'ml' ? Math.ceil(c / 5) * 5 : Math.ceil(c), m.unidad);
 V['informe-compras'] = (st) => {
@@ -3359,8 +3362,9 @@ V['informe-compras'] = (st) => {
       let c = 0; if (rem + 1e-9 < nec) { const falta = nec - rem; c = x ? Math.ceil(falta / x.cant - 1e-9) * x.cant : m.unidad === 'unidad' ? Math.ceil(falta - 1e-9) : Math.ceil(falta / 5 - 1e-9) * 5; }
       rem += c - nec; compra += c; return c; });
     return { f, m, porSem, compra, b: bultos(m, compra), cubre: f.need ? Math.min(1, Math.max(0, f.tiene) / f.need) : 1 }; }).filter(Boolean);
-  const envIds = Object.values(ENV_MP).map((e) => e.id), frIds = FRUTAS.map((x) => x.fruta.id);
-  const grupos = [['Materias primas', filas.filter((x) => !envIds.includes(x.f.mp) && !frIds.includes(x.f.mp))], ['Fruta', filas.filter((x) => frIds.includes(x.f.mp))], ['Envases', filas.filter((x) => envIds.includes(x.f.mp))]].filter((g) => g[1].length);
+  filas.forEach((x) => (x.prov = proveedorDe(x.f.mp)));
+  const provs = [...new Set(filas.map((x) => x.prov).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const grupos = [...provs.map((pv) => [pv, filas.filter((x) => x.prov === pv)]), [provs.length ? 'Sin proveedor todavía' : 'Todos los insumos', filas.filter((x) => !x.prov)]].filter((g) => g[1].length);
   const aComprar = filas.filter((x) => x.compra > 0), sinPres = aComprar.filter((x) => !x.b);
   const cel = (x, c) => (c > 0 ? (() => { const b = bultos(x.m, c); return b ? `<b>${b.txt}</b><br><small>${cantRed(x.m, c)}</small>` : `<b>${cantRed(x.m, c)}</b>`; })() : '<span class="inf-cero">—</span>');
   const fS = (l) => fFecha(l).slice(0, 5);
@@ -3377,8 +3381,8 @@ V['informe-compras'] = (st) => {
     <article class="inf">
       <header class="inf-top"><img src="icon-192.png" alt="" onerror="this.remove()"><div><p class="inf-marca">Fatto in Casa · Chascomús</p><h2 class="inf-tit">Necesidades de compra</h2><p class="inf-per">4 semanas: del ${fFecha(lunes)} al ${fFecha(MAS(lunes, 27))}</p></div></header>
       <div class="inf-kpis">${infKpi('Insumos a comprar', fNum(aComprar.length), `de ${filas.length} que usa el plan`)}${infKpi('Esta semana', fNum(filas.filter((x) => x.porSem[0] > 0).length), 'insumos para comprar ya')}${infKpi('Plan', `${conf} de 4`, 'semanas confirmadas; el resto provisorio')}</div>
-      ${sinPlan ? '<p class="inf-vacio">No hay producción planeada para estas semanas.</p>' : grupos.map(([n, xs]) => `<h3 class="inf-h">${n}</h3>${tabla(xs)}`).join('')}
-      <p class="inf-nota">Sale del plan de producción: la semana en curso descuenta el stock contado y las otras 3 son provisorias. Cada semana muestra lo que hay que comprar cuando el stock ya no alcanza; si se compra un bulto entero, lo que sobra se usa en las semanas siguientes. Bultos según "Cómo viene" de cada materia prima, redondeando para arriba; abajo, la cantidad justa. La barrita debajo del nombre muestra cuánto cubre el stock de hoy. La fruta para jugos y la banana sale del rendimiento de tus exprimidos y pelados.</p>
+      ${sinPlan ? '<p class="inf-vacio">No hay producción planeada para estas semanas.</p>' : grupos.map(([n, xs]) => `<h3 class="inf-h">${esc(n)}${xs.some((x) => x.compra > 0) ? '' : ' <small>(nada para comprar)</small>'}</h3>${tabla(xs)}`).join('')}
+      <p class="inf-nota">Sale del plan de producción: la semana en curso descuenta el stock contado y las otras 3 son provisorias. Cada semana muestra lo que hay que comprar cuando el stock ya no alcanza; si se compra un bulto entero, lo que sobra se usa en las semanas siguientes. Bultos según "Cómo viene" de cada materia prima, redondeando para arriba; abajo, la cantidad justa. La barrita debajo del nombre muestra cuánto cubre el stock de hoy. La fruta para jugos y la banana sale del rendimiento de tus exprimidos y pelados. Cada insumo va con el proveedor de su última compra.</p>
       <p class="inf-pie">Generado el ${fFecha(hoy())} · ${esc(APP_VERSION)}</p>
     </article>
     <button class="btn ghost wide no-print" data-go="mp-pres">Cómo viene cada materia prima</button>
