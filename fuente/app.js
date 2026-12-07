@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v78';
+const APP_VERSION = '2.1 (etapa 3) · v79';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -3478,10 +3478,24 @@ function migrar3() {
   migrarNutri(); migrarNutriWeb();
   for (const e of ENVASES) if (!mpPor(ENV_MP[e.id].id)) S.mps.push({ ...ENV_MP[e.id], alias: [], unidad: 'unidad', controlStock: true, minimo: 0, unificado: false, nota: 'Envase: se descuenta al producir helado' });
   migrarChocAmargo();
+  migrarBanoGranizado();
 }
 /* Chocolate amargo separado del semiamargo (decisión del usuario 7/12/2026: "son distintas materias primas"; el semiamargo va al helado de chocolate,
    el amargo al de chocolate amargo). Crea la MP, renombra la existente a "Chocolate semiamargo" y BAS-013 pasa a una versión nueva con el amargo.
    No toca producciones, compras ni stock ya registrados. */
+/* 7/12/2026, aclaración del usuario: lo que figuraba como "Chocolate para granizado" es un baño de repostería para granizar.
+   Solo cambia el nombre (mismo id, stock, compras y fórmulas); el nombre anterior queda como alias para cargas de archivos y compras. */
+function migrarBanoGranizado() {
+  S.migraciones = S.migraciones || []; if (S.migraciones.includes('bano-granizado-1')) return;
+  const m = mpPor('mp-chocolate-para-granizado') || S.mps.find((x) => norm(x.nombre) === 'chocolate para granizado');
+  if (!m) return;
+  if (norm(m.nombre) === 'chocolate para granizado') {
+    const ant = m.nombre; m.nombre = 'Baño de repostería para granizado';
+    m.alias = [...new Set([...(m.alias || []), ant, 'Baño de repostería', 'Baño para granizar'])];
+    m.nota = ((m.nota ? m.nota + ' ' : '') + 'Antes "Chocolate para granizado": es un baño de repostería para granizar (aclaración del usuario 7/12/2026).').trim();
+  }
+  if (m) { S.migraciones.push('bano-granizado-1'); guardar(); }
+}
 function migrarChocAmargo() {
   S.migraciones = S.migraciones || []; if (S.migraciones.includes('choc-amargo-1')) return;
   const semi = mpPor('mp-chocolate');
