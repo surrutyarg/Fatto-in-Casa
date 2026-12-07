@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v77';
+const APP_VERSION = '2.1 (etapa 3) · v78';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -1449,6 +1449,7 @@ function historialResumen(st) {
   const ultimo = modo === 'temporada' ? per.hasta >= hoy() : per.hasta >= hoy();
   return `<div style="display:grid;grid-template-columns:52px 1fr 52px;gap:8px;align-items:center;margin-bottom:10px"><button class="btn ghost" id="hr-prev" aria-label="Anterior" style="padding:10px 0">‹</button><div style="text-align:center"><b>${esc(per.nom)}</b>${per.sub ? `<br><small class="mut">${esc(per.sub)}</small>` : ''}</div><button class="btn ghost" id="hr-next" aria-label="Siguiente" style="padding:10px 0" ${ultimo ? 'disabled' : ''}>›</button></div>
     <div style="display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end;margin-bottom:12px"><div><label for="hr-f">Ir a la fecha</label><input id="hr-f" type="date" value="${esc(f)}" max="${hoy()}"></div><button class="btn ghost" id="hr-xls">Bajar a Excel</button></div>
+    <button class="btn primary wide" data-go="informe" data-tipo="prod" data-per="${modo}" data-ref="${f}" style="margin-bottom:12px">Ver informe visual (PDF)</button>
     <div class="grid2"><div class="card"><p class="lbl">Bases</p><p class="big-name">${fNum(tB, tB % 1 ? 1 : 0)} ${tB === 1 ? 'tanda' : 'tandas'}</p><p class="mut">${fG(kgB)}</p></div>
     <div class="card"><p class="lbl">Helado</p><p class="big-name">${fG(kgH)}</p><p class="mut">${envTxt(totEnv)}</p></div></div>
     <p class="hint">${r.dias} ${r.dias === 1 ? 'día' : 'días'} con producción. Merma de bases cerradas: <b>${fG(r.mermaG)}</b>${r.baseCerr ? ` (${fPct(r.mermaG / r.baseCerr)} de ${fG(r.baseCerr)})` : ''}${r.abiertas ? ` · ${r.abiertas} ${r.abiertas === 1 ? 'base abierta' : 'bases abiertas'}, sin merma todavía` : ''}. Los kilos de helado usan el peso por envase (provisorio hasta tener pesadas).</p>
@@ -1932,6 +1933,7 @@ V.vender = () => {
       <button class="tile" data-go="cierre"><span class="tile-k">Cierre del lunes</span><span class="tile-s">${ultCierre ? 'Último: ' + fFecha(ultCierre.fecha) : 'Contar stock y calcular la venta del local'}</span></button>
     </div>
     <button class="li" data-go="baja"><span>Baja de stock</span><span class="mut">consumo propio, regalo, rotura ›</span></button>
+    <button class="li" data-go="informe" data-tipo="ventas" data-per="semana"><span>Informe de ventas</span><span class="mut">día, semana, mes, temporada · PDF ›</span></button>
     <h2 class="sec">Últimas ventas</h2>
     ${vs.length ? `<div class="list">${vs.map((v) => { const e = ENVASES.find((x) => x.id === v.envase); return `<button class="li" data-go="venta-ver" data-id="${v.id}"><span><small class="mut">${fFecha(v.fecha)} · ${v.tipo === 'gastro' ? esc(v.cliente || 'Gastronomía') + (v.factura ? ' · F ' + esc(v.factura) : '') : 'Local (cierre)'}</small><br>${esc(heladoPor(v.helado)?.nombre || '')}</span><span class="qty">${v.cantidad} ${esc(e?.col || '')}<small>${v.precioUnit ? fPesos(v.precioUnit * v.cantidad) : 'sin precio'}</small></span></button>`; }).join('')}</div>` : '<div class="empty"><p>Todavía no hay ventas registradas.</p></div>'}` };
 };
@@ -2944,6 +2946,7 @@ function rangoRep(per, ref) {
   if (per === 'dia') return { desde: ref, hasta: ref, txt: fFecha(ref), prev: isoMas(ref, -1), next: isoMas(ref, 1) };
   if (per === 'semana') { const l = lunesDe(ref); return { desde: l, hasta: isoMas(l, 6), txt: `Semana del ${fFecha(l)} al ${fFecha(isoMas(l, 6))}`, prev: isoMas(l, -7), next: isoMas(l, 7) }; }
   if (per === 'mes') { const y = d.getFullYear(), m = d.getMonth(); const f = (yy, mm) => new Date(yy, mm, 15, 12).toISOString().slice(0, 10); const ult = new Date(y, m + 1, 0, 12).toISOString().slice(0, 10); return { desde: `${y}-${String(m + 1).padStart(2, '0')}-01`, hasta: ult, txt: `${MESES[m]} ${y}`, prev: f(y, m - 1), next: f(y, m + 1) }; }
+  if (per === 'temporada') { const t = periodoDe('temporada', ref); return { desde: t.desde, hasta: t.hasta, txt: t.nom, sub: t.sub, prev: isoMas(t.desde, -1), next: isoMas(t.hasta, 1), t }; }
   const y = d.getFullYear(); return { desde: `${y}-01-01`, hasta: `${y}-12-31`, txt: String(y), prev: `${y - 1}-06-15`, next: `${y + 1}-06-15` };
 }
 const enRango = (f, r) => f >= r.desde && f <= r.hasta;
@@ -2965,15 +2968,39 @@ function datosReporte(tipo, r, F = {}) {
     T.tablas.push({ nombre: 'Bases', cab: ['Base', 'Tandas', 'Kg'], filas: Object.entries(bases).sort((a, b) => b[1].t - a[1].t).map(([n, o]) => [n, Math.round(o.t * 100) / 100, Math.round(o.g) / 1000]) });
     if (Object.keys(ex).length) T.tablas.push({ nombre: 'Exprimidos', cab: ['Fruta', 'Kg fruta', 'Kg jugo', '% jugo'], filas: Object.entries(ex).map(([n, o]) => [n, o.f / 1000, o.j / 1000, Math.round((o.j / o.f) * 100)]) });
   } else if (tipo === 'ventas') {
-    const vs = ventasValidas().filter((v) => enRango(fechaVenta(v), r) && okSabor(v.helado) && (!F.envase || v.envase === F.envase) && (!F.canal || (F.canal === 'local' ? v.tipo === 'local' : v.tipo !== 'local')) && (!F.cliente || v.cliente === F.cliente));
+    /* Reporte de ventas (ampliado 7/12/2026 a pedido del usuario): día, semana, mes o temporada.
+       Local = cierre del lunes, fechado el domingo anterior (cuenta en la semana que terminó). Gastronomía con cliente y factura.
+       Semanas anteriores a la app: unidades del historial de ventas importado (sin importe), salvo que la app tenga un cierre de esa semana.
+       Las bajas de stock van aparte: no son venta. */
+    const okCanal = (c) => !F.canal || F.canal === c;
+    const vs = ventasValidas().filter((v) => enRango(fechaVenta(v), r) && okSabor(v.helado) && (!F.envase || v.envase === F.envase) && okCanal(v.tipo === 'local' ? 'local' : 'gastro') && (!F.cliente || v.cliente === F.cliente));
     const imp = (v) => v.cantidad * (v.precioUnit || 0);
     const loc = vs.filter((v) => v.tipo === 'local'), gas = vs.filter((v) => v.tipo !== 'local');
-    T.resumen = [['Total', fPesos(vs.reduce((a, v) => a + imp(v), 0))], ['Local (cierres del lunes)', fPesos(loc.reduce((a, v) => a + imp(v), 0))], ['Gastronomía', fPesos(gas.reduce((a, v) => a + imp(v), 0))], ...ENVASES.map((e) => [e.corto, fNum(vs.filter((v) => v.envase === e.id).reduce((a, v) => a + v.cantidad, 0))])];
-    const porSabor = {}; vs.forEach((v) => { const n = heladoPor(v.helado)?.nombre || '?'; const o = (porSabor[n] = porSabor[n] || { env: {}, imp: 0 }); o.env[v.envase] = (o.env[v.envase] || 0) + v.cantidad; o.imp += imp(v); });
-    T.tablas.push({ nombre: 'Ventas por sabor', cab: ['Sabor', ...ENVASES.map((e) => e.col), 'Importe $'], filas: Object.entries(porSabor).sort((a, b) => b[1].imp - a[1].imp).map(([n, o]) => [n, ...ENVASES.map((e) => o.env[e.id] || 0), Math.round(o.imp)]) });
+    const semCierre = new Set((S.cierres || []).filter((c) => !c.anulado && !c.inicial).map((c) => lunesDe(isoMas(c.fecha, -1))));
+    const hist = !HIST || F.cliente || F.canal === 'gastro' ? [] : HIST.filas.filter((f) => !HIST_MALAS.includes(f[7]) && f[6] > 0 && enRango(isoMas(f[3], 6), r) && !semCierre.has(f[3]) && (!F.envase || f[1] === F.envase)).map((f) => ({ h: heladoPorNombre(f[2]), nom: f[2], e: f[1], u: f[6], l: f[3] })).filter((x) => !F.sabor || x.h?.id === F.sabor);
+    const uEnv = (e) => vs.filter((v) => v.envase === e).reduce((a, v) => a + v.cantidad, 0) + hist.filter((x) => x.e === e).reduce((a, x) => a + x.u, 0);
+    const bj = bajasDe(r.desde, r.hasta).filter((a) => okSabor(a.ref) && (!F.envase || a.envase === F.envase));
+    const envTxt = (o) => ENVASES.filter((e) => o[e.id]).map((e) => `${fNum(o[e.id])} ${e.corto.toLowerCase()}`).join(' · ') || '0';
+    const bjEnv = {}; bj.forEach((a) => (bjEnv[a.envase] = (bjEnv[a.envase] || 0) - a.delta));
+    T.resumen = [['Total $', fPesos(vs.reduce((a, v) => a + imp(v), 0))], ['Local (cierres del lunes)', fPesos(loc.reduce((a, v) => a + imp(v), 0))], ['Gastronomía', fPesos(gas.reduce((a, v) => a + imp(v), 0))], ...ENVASES.map((e) => [e.corto, fNum(uEnv(e.id))]),
+      ...(hist.length ? [['Del historial (sin importe)', `${new Set(hist.map((x) => x.l)).size} semanas`]] : []), ['Bajas de stock (no son venta)', envTxt(bjEnv)]];
+    const porSabor = {}; const sum = (n, e, u, i) => { const o = (porSabor[n] = porSabor[n] || { env: {}, imp: 0 }); o.env[e] = (o.env[e] || 0) + u; o.imp += i; };
+    vs.forEach((v) => sum(heladoPor(v.helado)?.nombre || '?', v.envase, v.cantidad, imp(v))); hist.forEach((x) => sum(x.h?.nombre || x.nom, x.e, x.u, 0));
+    T.tablas.push({ nombre: 'Ventas por sabor', cab: ['Sabor', ...ENVASES.map((e) => e.col), 'Importe $'], filas: Object.entries(porSabor).sort((a, b) => b[1].env.pote - a[1].env.pote || b[1].imp - a[1].imp || a[0].localeCompare(b[0])).map(([n, o]) => [n, ...ENVASES.map((e) => o.env[e.id] || 0), Math.round(o.imp)]) });
+    if (r.desde !== r.hasta) {
+      const sem = {}; const ss = (l) => (sem[l] = sem[l] || { env: {}, imp: 0, f: new Set() });
+      vs.forEach((v) => { const o = ss(lunesDe(fechaVenta(v))); o.env[v.envase] = (o.env[v.envase] || 0) + v.cantidad; o.imp += imp(v); o.f.add(v.tipo === 'local' ? 'cierre' : 'gastronomía'); });
+      hist.forEach((x) => { const o = ss(x.l); o.env[x.e] = (o.env[x.e] || 0) + x.u; o.f.add('historial'); });
+      T.tablas.push({ nombre: 'Por semana', cab: ['Semana (lunes)', ...ENVASES.map((e) => e.col), 'Importe $', 'Origen'], filas: Object.keys(sem).sort().map((l) => [fFecha(l), ...ENVASES.map((e) => sem[l].env[e.id] || 0), Math.round(sem[l].imp), [...sem[l].f].join(' + ')]) });
+    }
     const cli = {}; gas.forEach((v) => { const o = (cli[v.cliente || 'sin cliente'] = cli[v.cliente || 'sin cliente'] || { fac: new Set(), u: 0, imp: 0 }); if (v.factura) o.fac.add(v.factura); o.u += v.cantidad; o.imp += imp(v); });
     if (gas.length) T.tablas.push({ nombre: 'Gastronomía por cliente', cab: ['Cliente', 'Facturas', 'Envases', 'Importe $'], filas: Object.entries(cli).sort((a, b) => b[1].imp - a[1].imp).map(([n, o]) => [n, [...o.fac].join(', '), o.u, Math.round(o.imp)]) });
-    T.nota = 'La venta del local sale del cierre del lunes y se cuenta en la semana anterior (hasta el domingo). Por día solo aparece la venta a gastronomía.';
+    if (bj.length) { const g = {}; bj.forEach((a) => { const k = a.motivo + '|' + (heladoPor(a.ref)?.nombre || '?'); const o = (g[k] = g[k] || {}); o[a.envase] = (o[a.envase] || 0) - a.delta; });
+      T.tablas.push({ nombre: 'Bajas de stock (sin venta)', cab: ['Motivo', 'Sabor', ...ENVASES.map((e) => e.col)], filas: Object.entries(g).sort().map(([k, o]) => [...k.split('|'), ...ENVASES.map((e) => o[e.id] || 0)]) }); }
+    T.tablas.push({ nombre: 'Detalle de ventas', soloExcel: true, cab: ['Fecha', 'Canal', 'Cierre / factura', 'Cliente', 'Sabor', 'Envase', 'Cantidad', 'Precio unitario $', 'Importe $'], filas: [...vs].sort((a, b) => (fechaVenta(a) + (a.creado || '')).localeCompare(fechaVenta(b) + (b.creado || ''))).map((v) => [fFecha(fechaVenta(v)), v.tipo === 'local' ? 'Local' : 'Gastronomía', v.tipo === 'local' ? 'Cierre del ' + fFecha(v.fecha) : v.factura || '', v.cliente || '', heladoPor(v.helado)?.nombre || '', ENVASES.find((e) => e.id === v.envase)?.nombre || '', v.cantidad, v.precioUnit || 0, Math.round(imp(v))]) });
+    if (bj.length) T.tablas.push({ nombre: 'Detalle de bajas', soloExcel: true, cab: ['Fecha', 'Sabor', 'Envase', 'Cantidad', 'Motivo', 'Nota'], filas: bj.map((a) => [fFecha(a.fecha), heladoPor(a.ref)?.nombre || '', ENVASES.find((e) => e.id === a.envase)?.nombre || '', -a.delta, a.motivo, a.nota || '']) });
+    if (hist.length) T.tablas.push({ nombre: 'Historial (planilla)', soloExcel: true, cab: ['Semana (lunes)', 'Sabor', 'Envase', 'Unidades'], filas: hist.sort((a, b) => a.l.localeCompare(b.l) || a.nom.localeCompare(b.nom)).map((x) => [fFecha(x.l), x.h?.nombre || x.nom, ENVASES.find((e) => e.id === x.e)?.nombre || x.e, x.u]) });
+    T.nota = `La venta del local sale del cierre del lunes y se cuenta en la semana que terminó: en la vista Día aparece en el domingo anterior al cierre. ${hist.length ? 'Las semanas anteriores a la app salen del historial de ventas importado (unidades, sin importe). ' : ''}Las bajas de stock no suman como venta. El detalle de cada venta está en el Excel.`;
   } else if (tipo === 'compras') {
     const cs = S.compras.filter((c) => !c.anulada && !c.exprimido && !c.inicial && enRango(c.fecha, r) && (!F.mp || c.mp === F.mp) && (!F.clase || (F.clase === 'envases' ? esEnvaseMP(c.mp) : !esEnvaseMP(c.mp))));
     const pm = {}; cs.forEach((c) => { const m = mpPor(c.mp); const o = (pm[c.mp] = pm[c.mp] || { n: m?.nombre || c.mp, u: m?.unidad || '', cant: 0, imp: 0, k: 0, sinP: 0 }); o.cant += c.cantidad; o.imp += c.precio || 0; o.k++; if (!(c.precio > 0)) o.sinP++; });
@@ -3157,9 +3184,10 @@ V.gastos = (st) => {
     } };
 };
 const REP_TIPOS = [['resultados', 'Resultados'], ['prod', 'Producción'], ['ventas', 'Ventas'], ['compras', 'Compras'], ['mermas', 'Mermas']];
-const REP_PER = [['dia', 'Día'], ['semana', 'Semana'], ['mes', 'Mes'], ['anio', 'Año']];
+/* Temporada en lugar de año calendario (pedido del usuario 7/12/2026: "no es anual, es de temporada"). */
+const REP_PER = [['dia', 'Día'], ['semana', 'Semana'], ['mes', 'Mes'], ['temporada', 'Temporada']];
 V.reportes = (st) => {
-  const tipo = st.tipo || 'resultados', per = st.per || 'mes', ref = st.ref || hoy();
+  const tipo = st.tipo || 'resultados', per = st.per === 'anio' ? 'temporada' : st.per || 'mes', ref = st.ref || hoy();
   const F = st.f || {};
   const r = rangoRep(per, ref); const T = datosReporte(tipo, r, F);
   const conFiltro = Object.values(F).some(Boolean);
@@ -3177,19 +3205,23 @@ V.reportes = (st) => {
   return { titulo: 'Reportes', html: `
     <div class="chips" role="group" aria-label="Reporte">${REP_TIPOS.map(([k, t]) => `<button type="button" class="chip" aria-pressed="${k === tipo}" data-rt="${k}">${t}</button>`).join('')}</div>
     <div class="chips" role="group" aria-label="Período">${REP_PER.map(([k, t]) => `<button type="button" class="chip" aria-pressed="${k === per}" data-rp="${k}">${t}</button>`).join('')}</div>
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0"><button type="button" class="btn ghost" data-rr="${r.prev}" aria-label="Período anterior">‹</button><b>${esc(r.txt)}</b><button type="button" class="btn ghost" data-rr="${r.next}" aria-label="Período siguiente">›</button></div>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0"><button type="button" class="btn ghost" data-rr="${r.prev}" aria-label="Período anterior">‹</button><div style="text-align:center"><b>${esc(r.txt)}</b>${r.sub ? `<br><small class="mut">${esc(r.sub)}</small>` : ''}</div><button type="button" class="btn ghost" data-rr="${r.next}" aria-label="Período siguiente" ${r.hasta >= hoy() ? 'disabled' : ''}>›</button></div>
+    <div style="display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end;margin-bottom:8px"><div><label for="rp-f">Ir a la fecha</label><input id="rp-f" type="date" value="${esc(ref)}" max="${hoy()}"></div><button type="button" class="btn ghost" id="rep-xls2">Bajar a Excel</button></div>
     <details class="card" ${conFiltro ? 'open' : ''}><summary>Filtros${conFiltro ? ' (activos)' : ''}</summary><div class="form">${filtrosHtml}${conFiltro ? '<button type="button" class="linkbtn" id="rf-clear">Quitar filtros</button>' : ''}</div></details>
     <div class="card"><dl class="dl">${T.resumen.map(([k, v]) => `<dt>${esc(k)}</dt><dd><b>${esc(v)}</b></dd>`).join('')}</dl></div>
-    ${T.tablas.map((t) => `${t.nombre === 'Precio ideal' ? cardIdeal : ''}<p class="lbl">${esc(t.nombre)}</p>${t.filas.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr>${t.cab.map((c, i) => `<th${i ? ' class="n"' : ''}>${esc(c)}</th>`).join('')}</tr></thead><tbody>${t.filas.map((f) => `<tr>${f.map((c, i) => `<td${i ? ' class="n"' : ''}>${celda(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '<p class="hint">Sin datos en este período.</p>'}`).join('')}
+    ${T.tablas.filter((t) => !t.soloExcel).map((t) => `${t.nombre === 'Precio ideal' ? cardIdeal : ''}<p class="lbl">${esc(t.nombre)}</p>${t.filas.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr>${t.cab.map((c, i) => `<th${i ? ' class="n"' : ''}>${esc(c)}</th>`).join('')}</tr></thead><tbody>${t.filas.map((f) => `<tr>${f.map((c, i) => `<td${i ? ' class="n"' : ''}>${celda(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '<p class="hint">Sin datos en este período.</p>'}`).join('')}
     ${(T.avisos || []).map((x) => `<p class="note warn">${esc(x)}</p>`).join('')}
     ${T.nota ? `<p class="hint">${esc(T.nota)}</p>` : ''}
     ${tipo === 'resultados' ? '<button class="btn ghost wide" data-go="gastos">Cargar gastos fijos</button>' : ''}
-    <button class="btn primary wide" id="rep-xls">Bajar este reporte (Excel)</button>
+    ${tipo === 'prod' || tipo === 'ventas' ? `<button class="btn primary wide" data-go="informe" data-tipo="${tipo}" data-per="${per}" data-ref="${ref}">Ver informe visual (PDF)</button>` : ''}
+    <button class="btn ${tipo === 'prod' || tipo === 'ventas' ? 'ghost' : 'primary'} wide" id="rep-xls">Bajar este reporte (Excel)</button>
     <button class="btn ghost wide" id="rep-share">Compartir resumen</button>`,
     after() {
       document.querySelectorAll('[data-rt]').forEach((b) => (b.onclick = () => reemplazar('reportes', { tipo: b.dataset.rt, per, ref, f: {} })));
       document.querySelectorAll('[data-rp]').forEach((b) => (b.onclick = () => reemplazar('reportes', { tipo, per: b.dataset.rp, ref, f: F })));
       document.querySelectorAll('[data-rr]').forEach((b) => (b.onclick = () => reemplazar('reportes', { tipo, per, ref: b.dataset.rr, f: F })));
+      $('#rp-f').onchange = (e) => { if (e.target.value) reemplazar('reportes', { tipo, per, ref: e.target.value, f: F }); };
+      $('#rep-xls2').onclick = () => $('#rep-xls').click();
       document.querySelectorAll('.rf').forEach((x) => (x.onchange = () => reemplazar('reportes', { tipo, per, ref, f: { ...F, [x.dataset.k]: x.value || undefined } })));
       const pim = $('#pi-m'); if (pim) pim.onchange = () => { S.config.mezcla = pim.value; guardar(); render(); };
       const pig = $('#pi-g'); if (pig) pig.onchange = () => { const v = numIn(pig.value); if (!(v >= 0 && v < 90)) { toast('Poné un porcentaje entre 0 y 89', 'err'); return; } S.config.gananciaObj = v; guardar(); render(); };
@@ -3199,19 +3231,110 @@ V.reportes = (st) => {
       $('#rep-xls').onclick = () => {
         const x = (v) => esc(String(v ?? '')).replace(/\n/g, '&#10;');
         const fila = (f, h) => `<Row>${f.map((c) => typeof c === 'number' && !h ? `<Cell><Data ss:Type="Number">${c}</Data></Cell>` : `<Cell${h ? ' ss:StyleID="h"' : ''}><Data ss:Type="String">${x(c)}</Data></Cell>`).join('')}</Row>`;
-        const res = `<Worksheet ss:Name="Resumen"><Table>${fila([`${nombreT} · ${r.txt}${conFiltro ? ' · filtro: ' + filtTxt() : ''}`], true)}${T.resumen.map((f) => fila(f)).join('')}${(T.avisos || []).map((x) => fila([x])).join('')}${T.nota ? fila([T.nota]) : ''}</Table></Worksheet>`;
+        const res = `<Worksheet ss:Name="Resumen"><Table>${fila([`${nombreT} · ${r.txt}${r.sub ? ' (' + r.sub + ')' : ''}${conFiltro ? ' · filtro: ' + filtTxt() : ''}`], true)}${T.resumen.map((f) => fila(f)).join('')}${(T.avisos || []).map((x) => fila([x])).join('')}${T.nota ? fila([T.nota]) : ''}</Table></Worksheet>`;
         const hojas = T.tablas.map((t) => `<Worksheet ss:Name="${x(t.nombre.slice(0, 31))}"><Table>${fila(t.cab, true)}${t.filas.map((f) => fila(f)).join('')}</Table></Worksheet>`).join('');
         descargar(`fatto-reporte-${tipo}-${per}-${r.desde}.xls`, `<?xml version="1.0" encoding="UTF-8"?><?mso-application progid="Excel.Sheet"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Styles><Style ss:ID="h"><Font ss:Bold="1"/></Style></Styles>${res}${hojas}</Workbook>`, 'application/vnd.ms-excel');
         toast('Reporte bajado', 'ok');
       };
       $('#rep-share').onclick = async () => {
-        const txt = `Fatto in Casa · ${nombreT} · ${r.txt}${conFiltro ? ' · ' + filtTxt() : ''}\n` + T.resumen.map(([k, v]) => `${k}: ${v}`).join('\n') + '\n' + T.tablas.filter((t) => t.filas.length).map((t) => `\n${t.nombre}:\n` + t.filas.slice(0, 15).map((f) => f.map((c) => (typeof c === 'number' ? fNum(c, c % 1 ? 2 : 0) : c)).join(' · ')).join('\n')).join('\n');
+        const txt = `Fatto in Casa · ${nombreT} · ${r.txt}${conFiltro ? ' · ' + filtTxt() : ''}\n` + T.resumen.map(([k, v]) => `${k}: ${v}`).join('\n') + '\n' + T.tablas.filter((t) => t.filas.length && !t.soloExcel).map((t) => `\n${t.nombre}:\n` + t.filas.slice(0, 15).map((f) => f.map((c) => (typeof c === 'number' ? fNum(c, c % 1 ? 2 : 0) : c)).join(' · ')).join('\n')).join('\n');
         try { if (navigator.share) { await navigator.share({ title: `Reporte ${nombreT}`, text: txt }); return; } } catch (e) { if (e.name === 'AbortError') return; }
         try { await navigator.clipboard.writeText(txt); toast('Resumen copiado. Pegalo en WhatsApp o en un mail.', 'ok'); } catch (e) { toast('No se pudo compartir desde este navegador', 'err'); }
       };
     } };
 };
 
+/* ----- Informe visual para guardar en PDF (pedido del usuario 7/12/2026: "quiero algo bien visual", el Excel no se entiende).
+   Producción o ventas de un día, semana, mes o temporada. Se ve en pantalla y "Guardar PDF" usa la impresión del sistema
+   (Android y Windows tienen "Guardar como PDF"); funciona sin conexión. El resultado económico queda aparte (pedido del usuario). ----- */
+const INF_PER = [['dia', 'Día'], ['semana', 'Semana'], ['mes', 'Mes'], ['temporada', 'Temporada']];
+function infBarras(items, fmt, cls = '') {
+  const max = Math.max(...items.map((x) => x.v), 0) || 1;
+  return `<div class="inf-bars">${items.map((x) => `<div class="inf-br"><span class="inf-bn">${esc(x.n)}</span><span class="inf-bt"><span class="inf-bf ${cls}" style="width:${Math.max(2, (x.v / max) * 100)}%"></span></span><span class="inf-bv">${fmt(x)}</span></div>`).join('')}</div>`;
+}
+function infColumnas(items, fmt) {
+  if (items.length < 2) return '';
+  const max = Math.max(...items.map((x) => x.v), 0) || 1; const paso = Math.ceil(items.length / 12); const conV = items.length <= 16;
+  return `<div class="inf-cols" style="grid-template-columns:repeat(${items.length},1fr)">${items.map((x, i) => `<div class="inf-col"><span class="inf-cv">${x.v && (conV || x.v === max) ? fmt(x.v) : ''}</span><span class="inf-cb" style="height:${(x.v / max) * 100}%"></span><span class="inf-cl">${i % paso ? '&nbsp;' : esc(x.n)}</span></div>`).join('')}</div>`;
+}
+const infKpi = (k, v, s = '') => `<div class="inf-kpi"><span class="inf-kk">${esc(k)}</span><span class="inf-kv">${v}</span>${s ? `<span class="inf-ks">${s}</span>` : ''}</div>`;
+const infTabla = (cab, filas, tot) => `<table class="inf-t"><thead><tr>${cab.map((c, i) => `<th${i ? ' class="n"' : ''}>${esc(c)}</th>`).join('')}</tr></thead><tbody>${filas.map((f) => `<tr>${f.map((c, i) => `<td${i ? ' class="n"' : ''}>${typeof c === 'number' ? fNum(c, c % 1 ? 1 : 0) : c}</td>`).join('')}</tr>`).join('')}</tbody>${tot ? `<tfoot><tr>${tot.map((c, i) => `<td${i ? ' class="n"' : ''}>${typeof c === 'number' ? fNum(c, c % 1 ? 1 : 0) : c}</td>`).join('')}</tr></tfoot>` : ''}</table>`;
+function informeProd(r) {
+  const R = resumenProd(r.desde, r.hasta);
+  const tEnv = Object.fromEntries(ENVASES.map((e) => [e.id, Object.values(R.hel).reduce((a, o) => a + (o.env[e.id] || 0), 0)]));
+  const kgH = Object.values(R.hel).reduce((a, o) => a + o.kg, 0), tB = Object.values(R.bases).reduce((a, o) => a + o.t, 0), kgB = Object.values(R.bases).reduce((a, o) => a + o.kg, 0);
+  const hs = Object.entries(R.hel).sort((a, b) => b[1].kg - a[1].kg);
+  const bj = bajasDe(r.desde, r.hasta); const bjE = {}; bj.forEach((a) => (bjE[a.envase] = (bjE[a.envase] || 0) - a.delta));
+  let h = `<div class="inf-kpis">${infKpi('Helado', fG(kgH), `${R.dias} ${R.dias === 1 ? 'día' : 'días'} con producción`)}${ENVASES.map((e) => infKpi(e.corto, fNum(tEnv[e.id]))).join('')}${infKpi('Bases', `${fNum(tB, tB % 1 ? 1 : 0)} ${tB === 1 ? 'tanda' : 'tandas'}`, fG(kgB))}${infKpi('Merma de bases', fG(R.mermaG), R.baseCerr ? fPct(R.mermaG / R.baseCerr) + ' de lo cerrado' : R.abiertas ? 'bases abiertas' : '')}</div>`;
+  if (!R.ps.length) return h + '<p class="inf-vacio">Sin producción en este período.</p>';
+  if (hs.length) {
+    h += `<h3 class="inf-h">Helado por sabor (kg)</h3>${infBarras(hs.map(([n, o]) => ({ n, v: o.kg })), (x) => fG(x.v))}`;
+    h += `<h3 class="inf-h">Envases por sabor</h3>${infTabla(['Sabor', ...ENVASES.map((e) => e.col), 'Kg'], hs.map(([n, o]) => [esc(n), ...ENVASES.map((e) => o.env[e.id] || 0), fG(o.kg)]), ['Total', ...ENVASES.map((e) => tEnv[e.id]), fG(kgH)])}`;
+  }
+  if (r.desde !== r.hasta) {
+    const dias = {}; const sem = r.hasta > isoMas(r.desde, 40);
+    for (const p of R.ps.filter((x) => x.tipo === 'helado')) { const k = sem ? lunesDe(p.fecha) : p.fecha; dias[k] = (dias[k] || 0) + (p.kgEstimados || 0); }
+    const ks = []; for (let d = sem ? lunesDe(r.desde) : r.desde; d <= r.hasta && d <= hoy(); d = isoMas(d, sem ? 7 : 1)) ks.push(d);
+    const col = infColumnas(ks.map((d) => ({ n: sem ? fFecha(d).slice(0, 5) : r.hasta === isoMas(r.desde, 6) ? ['Lu', 'Ma', 'Mi', 'Ju', 'Vi', 'Sá', 'Do'][Math.round((new Date(d + 'T12:00:00') - new Date(r.desde + 'T12:00:00')) / 864e5)] : d.slice(8), v: (dias[d] || 0) / 1000 })), (v) => fNum(v, v < 10 ? 1 : 0));
+    if (col) h += `<h3 class="inf-h">Kilos de helado por ${sem ? 'semana' : 'día'}</h3>${col}`;
+  }
+  const bs = Object.entries(R.bases).sort((a, b) => b[1].kg - a[1].kg);
+  if (bs.length) h += `<h3 class="inf-h">Bases</h3>${infBarras(bs.map(([n, o]) => ({ n, v: o.kg, t: o.t })), (x) => `${fG(x.v)} · ${fNum(x.t, x.t % 1 ? 1 : 0)} ${x.t === 1 ? 'tanda' : 'tandas'}`, 'b')}`;
+  const fr = Object.entries(R.fruta);
+  if (fr.length) h += `<h3 class="inf-h">Fruta preparada</h3>${infTabla(['Fruta', 'Entró', 'Salió', 'Rinde'], fr.map(([n, o]) => [esc(n), fG(o.in), fG(o.out), fPct(o.in ? o.out / o.in : 0)]))}`;
+  if (R.huevos.u) h += `<h3 class="inf-h">Huevos</h3><p>${fNum(R.huevos.u)} huevos (${fNum(R.huevos.e)} enteros y ${fNum(R.huevos.y)} para yemas).</p>`;
+  if (bj.length) h += `<h3 class="inf-h">Bajas de stock (sin venta)</h3><p>${ENVASES.filter((e) => bjE[e.id]).map((e) => `${fNum(bjE[e.id])} ${e.corto.toLowerCase()}`).join(' · ')}</p>`;
+  if (r.desde === r.hasta) h += `<h3 class="inf-h">Producciones del día</h3>${infTabla(['Qué', 'Lote'], R.ps.map((p) => [esc(prodTitulo(p)), loteDe(p)]))}`;
+  return h + `<p class="inf-nota">Kilos de helado según el peso por envase (provisorio hasta tener pesadas). Merma solo de bases cerradas.</p>`;
+}
+function informeVentas(r) {
+  const T = datosReporte('ventas', r, {}); const tb = (n) => T.tablas.find((t) => t.nombre === n);
+  const ps = tb('Ventas por sabor')?.filas || [], sem = tb('Por semana')?.filas || [], cli = tb('Gastronomía por cliente')?.filas || [], bj = tb('Bajas de stock (sin venta)')?.filas || [];
+  const det = tb('Detalle de ventas')?.filas || [];
+  const tot = (rows, i) => rows.reduce((a, f) => a + (f[i] || 0), 0);
+  const impL = det.filter((f) => f[1] === 'Local').reduce((a, f) => a + f[8], 0), impG = det.filter((f) => f[1] !== 'Local').reduce((a, f) => a + f[8], 0);
+  const hayHist = !!tb('Historial (planilla)');
+  let h = `<div class="inf-kpis">${infKpi('Vendido', fPesos(impL + impG), hayHist ? 'semanas del historial sin importe' : '')}${infKpi('Local (cierres)', fPesos(impL))}${infKpi('Gastronomía', fPesos(impG), cli.length ? `${cli.length} ${cli.length === 1 ? 'cliente' : 'clientes'}` : '')}${ENVASES.map((e, i) => infKpi(e.corto, fNum(tot(ps, i + 1)))).join('')}</div>`;
+  if (!ps.length) return h + `<p class="inf-vacio">Sin ventas en este período.${r.desde === r.hasta ? ' La venta del local aparece en el domingo anterior a cada cierre del lunes.' : ''}</p>`;
+  h += `<h3 class="inf-h">Potes ½ kg por sabor</h3>${infBarras(ps.filter((f) => f[1] > 0).map((f) => ({ n: f[0], v: f[1] })), (x) => fNum(x.v))}`;
+  if (ps.some((f) => f[2] > 0 || f[3] > 0)) h += `<h3 class="inf-h">Baldes y potecitos por sabor</h3>${infBarras(ps.filter((f) => f[2] > 0 || f[3] > 0).map((f) => ({ n: f[0], v: f[2] * 6 + f[3] * 0.36, b: f[2], c: f[3] })), (x) => [x.b ? `${x.b} b.` : '', x.c ? `${x.c} pc.` : ''].filter(Boolean).join(' · '), 'b')}`;
+  if (sem.length > 1) h += `<h3 class="inf-h">Potes ½ kg por semana</h3>${infColumnas(sem.map((f) => ({ n: f[0].slice(0, 5), v: f[1] })), (v) => fNum(v))}`;
+  h += `<h3 class="inf-h">Ventas por sabor</h3>${infTabla(['Sabor', ...ENVASES.map((e) => e.col), 'Importe'], ps.map((f) => [esc(f[0]), f[1], f[2], f[3], f[4] ? fPesos(f[4]) : '—']), ['Total', tot(ps, 1), tot(ps, 2), tot(ps, 3), fPesos(tot(ps, 4))])}`;
+  if (cli.length) h += `<h3 class="inf-h">Gastronomía por cliente</h3>${infTabla(['Cliente', 'Facturas', 'Envases', 'Importe'], cli.map((f) => [esc(f[0]), esc(f[1]), f[2], fPesos(f[3])]))}`;
+  if (bj.length) h += `<h3 class="inf-h">Bajas de stock (no son venta)</h3>${infTabla(['Motivo', 'Sabor', ...ENVASES.map((e) => e.col)], bj.map((f) => [esc(f[0]), esc(f[1]), f[2], f[3], f[4]]))}`;
+  return h + `<p class="inf-nota">${esc(T.nota.replace(' El detalle de cada venta está en el Excel.', ''))}</p>`;
+}
+V.informe = (st) => {
+  const tipo = st.tipo === 'ventas' ? 'ventas' : 'prod', per = INF_PER.some(([k]) => k === st.per) ? st.per : 'semana', ref = st.ref || hoy();
+  const r = rangoRep(per, ref); if (per !== 'temporada') r.txt = periodoDe(per, ref).nom.replace(/^./, (c) => c.toUpperCase()); const nom = tipo === 'ventas' ? 'Ventas' : 'Producción';
+  const cuerpo = tipo === 'ventas' ? informeVentas(r) : informeProd(r);
+  return { titulo: `Informe de ${nom.toLowerCase()}`, html: `
+    <div class="no-print">
+      <div class="seg" role="tablist" style="margin-bottom:8px">${[['prod', 'Producción'], ['ventas', 'Ventas']].map(([k, t]) => `<button role="tab" aria-selected="${tipo === k}" data-it="${k}">${t}</button>`).join('')}</div>
+      <div class="seg" role="tablist" style="margin-bottom:8px">${INF_PER.map(([k, t]) => `<button role="tab" aria-selected="${per === k}" data-ip="${k}">${t}</button>`).join('')}</div>
+      <div style="display:grid;grid-template-columns:52px 1fr 52px;gap:8px;align-items:center;margin-bottom:8px"><button class="btn ghost" data-ir="${r.prev}" aria-label="Anterior" style="padding:10px 0">‹</button><div><label for="if-f" class="sr">Ir a la fecha</label><input id="if-f" type="date" value="${esc(ref)}" max="${hoy()}" aria-label="Ir a la fecha"></div><button class="btn ghost" data-ir="${r.next}" aria-label="Siguiente" style="padding:10px 0" ${r.hasta >= hoy() ? 'disabled' : ''}>›</button></div>
+      <button class="btn primary wide" id="if-pdf">Guardar PDF</button>
+      <p class="hint">Se abre la ventana de imprimir: elegí "Guardar como PDF" para bajarlo o compartirlo.</p>
+    </div>
+    <article class="inf">
+      <header class="inf-top"><img src="icon-192.png" alt="" onerror="this.remove()"><div><p class="inf-marca">Fatto in Casa · Chascomús</p><h2 class="inf-tit">${nom}</h2><p class="inf-per">${esc(r.txt)}${r.sub ? ` <small>(${esc(r.sub)})</small>` : ''}</p></div></header>
+      ${cuerpo}
+      <p class="inf-pie">Generado el ${fFecha(hoy())} · ${esc(APP_VERSION)}</p>
+    </article>
+    <button class="btn ghost wide no-print" id="if-xls">Bajar en Excel (detalle)</button>`,
+    after() {
+      document.querySelectorAll('[data-it]').forEach((b) => (b.onclick = () => reemplazar('informe', { tipo: b.dataset.it, per, ref })));
+      document.querySelectorAll('[data-ip]').forEach((b) => (b.onclick = () => reemplazar('informe', { tipo, per: b.dataset.ip, ref })));
+      document.querySelectorAll('[data-ir]').forEach((b) => (b.onclick = () => reemplazar('informe', { tipo, per, ref: b.dataset.ir > hoy() ? hoy() : b.dataset.ir })));
+      $('#if-f').onchange = (e) => { if (e.target.value) reemplazar('informe', { tipo, per, ref: e.target.value }); };
+      $('#if-xls').onclick = () => { if (tipo === 'prod') excelResumen(per, ref); else reemplazar('reportes', { tipo: 'ventas', per, ref, f: {} }); };
+      $('#if-pdf').onclick = () => {
+        const t0 = document.title; document.title = `Fatto in Casa - ${nom} - ${r.txt}`.replace(/\//g, '-');
+        const fin = () => { document.title = t0; window.removeEventListener('afterprint', fin); };
+        window.addEventListener('afterprint', fin); setTimeout(() => window.print(), 50);
+      };
+    } };
+};
 /* ----- Bloqueo de la app (huella / PIN). Es un bloqueo de pantalla: los datos siguen guardados en este dispositivo sin cifrar. ----- */
 let DESBLOQUEADA = false, OCULTA_DESDE = 0;
 const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));

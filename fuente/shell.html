@@ -146,6 +146,21 @@ details summary{cursor:pointer;font-weight:600;padding:6px 0}
 .ci-bar{position:sticky;bottom:0;z-index:4;background:var(--bg);padding:10px 0 calc(10px + env(safe-area-inset-bottom,0px));margin-top:12px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
 .ci-res{font-size:.95rem}
 .tbl.pl4{font-size:.85rem}.tbl.pl4 th,.tbl.pl4 td{padding:8px 5px}.tbl.pl4 th:first-child,.tbl.pl4 td:first-child{padding-left:8px}.tbl.pl4 th.n{white-space:nowrap}
+.inf{background:#fff;color:#1d1411;border-radius:14px;padding:16px;margin:10px 0;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+.inf-top{display:flex;gap:12px;align-items:center;border-bottom:4px solid #b3140c;padding-bottom:10px;margin-bottom:12px}.inf-top img{width:56px;height:56px;border-radius:12px}
+.inf-marca{margin:0;font-size:.72rem;letter-spacing:.14em;text-transform:uppercase;color:#b3140c;font-weight:800}.inf-tit{margin:2px 0;font-size:1.5rem;color:#4a1d12}.inf-per{margin:0;font-weight:700}.inf-per small{font-weight:400;color:#6b5a52}
+.inf-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:6px}
+.inf-kpi{background:#fbe8e1;border-radius:12px;padding:10px;display:flex;flex-direction:column;break-inside:avoid}.inf-kk{font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;color:#6b5a52;font-weight:700}.inf-kv{font-size:1.35rem;font-weight:800;color:#4a1d12}.inf-ks{font-size:.78rem;color:#6b5a52}
+.inf-h{font-size:.95rem;color:#b3140c;margin:16px 0 6px;border-left:4px solid #e9a62b;padding-left:8px;break-after:avoid}
+.inf-bars{display:grid;gap:4px}.inf-br{display:grid;grid-template-columns:minmax(90px,38%) 1fr auto;gap:8px;align-items:center;font-size:.85rem;break-inside:avoid}.inf-bn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.inf-bt{background:#f3ece8;border-radius:6px;height:14px;overflow:hidden}.inf-bf{display:block;height:100%;background:#b3140c;border-radius:6px}.inf-bf.b{background:#e9a62b}.inf-bv{font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+.inf-cols{display:grid;gap:4px;align-items:end;height:150px;padding-top:16px;break-inside:avoid}.inf-col{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;min-width:0}
+.inf-cb{display:block;width:70%;background:#b3140c;border-radius:4px 4px 0 0;min-height:1px}.inf-cv{font-size:.68rem;font-weight:700}.inf-cl{font-size:.66rem;color:#6b5a52;margin-top:2px;white-space:nowrap}
+.inf-t{width:100%;border-collapse:collapse;font-size:.84rem}.inf-t th{background:#4a1d12;color:#fff;text-align:left;padding:6px;font-size:.72rem;text-transform:uppercase}.inf-t td{padding:5px 6px;border-bottom:1px solid #eee}.inf-t tr:nth-child(even) td{background:#faf6f4}
+.inf-t .n{text-align:right;font-variant-numeric:tabular-nums}.inf-t tfoot td{font-weight:800;border-top:2px solid #4a1d12;background:#fbe8e1}.inf-t tr{break-inside:avoid}
+.inf-vacio{padding:14px;background:#faf6f4;border-radius:10px;text-align:center}.inf-nota{font-size:.75rem;color:#6b5a52;margin-top:14px}.inf-pie{font-size:.7rem;color:#8a7a72;text-align:right;margin:10px 0 0}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@media print{@page{size:A4;margin:12mm}html,body{background:#fff!important}.bar,.no-print,#toast,.toast{display:none!important}main{padding:0!important;max-width:none!important}.inf{box-shadow:none;margin:0;padding:0}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 </style>
 <header class="bar"><button id="back" aria-label="Volver" hidden>‹</button><h1 id="title">Fatto in Casa</h1><span id="brand"><span>Chascomús</span><img src="icon-192.png" alt="" onerror="this.remove()"></span></header>
 <main id="main" aria-live="polite"><p class="hint">Cargando…</p></main>
