@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v69';
+const APP_VERSION = '2.1 (etapa 3) · v70';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -1741,6 +1741,71 @@ function cardFaltan(r) {
   const pct = r.gTot ? (r.gFalta / r.gTot) * 100 : 0;
   return `<div class="note crit"><b>Incompleto:</b> falta la información de ${r.faltan.length} ${r.faltan.length === 1 ? 'ingrediente' : 'ingredientes'} (${fNum(pct, 0)} % del peso). Los números de abajo solo cuentan lo que tiene datos: todavía no sirven para decidir.<br>${r.faltan.map((f) => `<button class="linkbtn" data-go="mp-edit" data-id="${f.id}" data-nut="1">${esc(f.nombre)}</button> <small class="mut">(${fG(f.g)})</small>`).join(' · ')}${r.otraU.length ? `<br>Sin contar (no están en gramos): ${esc(r.otraU.join(', '))}.` : ''}</div>${web}`;
 }
+/* Carga de información nutricional desde archivo (v70, pedido del usuario 7/12/2026: "reemplazá la información nutricional por esta").
+   Archivo fatto-info-nutricional-….json del proyecto "Desarrollo de helados". Cada materia prima que se carga guarda la anterior en nutriHist;
+   la carga queda registrada en S.nutriCargas con lo anterior de cada una, y se puede deshacer. No se asigna nada por parecido: lo que no coincide por nombre o alias lo elegís vos. */
+let NUTF = null;
+const sinParen = (t) => norm(t.replace(/\(.*?\)/g, ''));
+function mpPorNombreNutri(it) {
+  const ns = [it.nombre, ...(it.alias || [])];
+  for (const n of ns) { const m = S.mps.find((x) => [x.nombre, ...(x.alias || [])].some((a) => norm(a) === norm(n))); if (m) return m; }
+  for (const n of ns) { const m = S.mps.find((x) => [x.nombre, ...(x.alias || [])].some((a) => sinParen(a) === sinParen(n))); if (m) return m; }
+  return null;
+}
+function avisosNutriItem(it) {
+  const av = []; const v = it.v || {};
+  const faltan = NUT.filter(([k]) => k !== 'agua' && k !== 'alc' && (v[k] == null || v[k] === '')).map(([, n]) => n.toLowerCase());
+  if (faltan.length) av.push('Falta: ' + faltan.join(', '));
+  if (/incomplet/i.test(it.estado || '')) av.push('Marcado como incompleto');
+  if (it.fuente === 'web') av.push('Referencia web: a reemplazar por el rótulo');
+  if (/estimad/i.test(it.estado || '')) av.push('Valor estimado');
+  return av;
+}
+V['nutri-cargar'] = (st) => {
+  const its = NUTF ? NUTF.d.materias.map((it, k) => ({ it, k, m: mpPorNombreNutri(it), av: avisosNutriItem(it) })) : [];
+  const usados = new Set(its.filter((x) => x.m).map((x) => x.m.id));
+  const opciones = (sel) => `<option value="">No cargar</option>${S.mps.filter((m) => m.unidad !== 'unidad').sort((a, b) => a.nombre.localeCompare(b.nombre)).map((m) => `<option value="${m.id}" ${sel === m.id ? 'selected' : ''}>${esc(m.nombre)}${usados.has(m.id) ? ' (ya recibe otro dato)' : ''}</option>`).join('')}`;
+  const cargas = (S.nutriCargas || []).slice().reverse();
+  return { titulo: 'Cargar información nutricional', html: `
+    <p class="hint">Cargá el archivo <b>fatto-info-nutricional-….json</b> del proyecto "Desarrollo de helados". Reemplaza los datos de cada materia prima que coincida por nombre o alias; los anteriores quedan guardados como versión histórica y la carga se puede deshacer.</p>
+    <div class="form"><label for="nf-f">Archivo</label><input type="file" id="nf-f" accept=".json,application/json"></div>
+    ${NUTF ? `<p class="mut">${esc(NUTF.nombre)}${NUTF.d.fecha ? ' · del ' + esc(fFecha(NUTF.d.fecha)) : ''}${NUTF.d.origen ? ' · ' + esc(NUTF.d.origen) : ''} · ${its.length} materias primas</p>
+      ${its.some((x) => !x.m) ? `<p class="note warn"><b>No coinciden con ninguna materia prima de la app (${its.filter((x) => !x.m).length}):</b> elegí a cuál corresponde cada una o dejala en "No cargar".</p>` : ''}
+      <div class="list">${its.map((x) => `<div class="li static" style="flex-direction:column;align-items:stretch;gap:4px"><div class="row-between"><b>${esc(x.it.nombre)}</b><small class="mut">${esc(x.it.estado || FUENTES_N[x.it.fuente] || '')}</small></div>
+        ${x.m ? `<small>→ ${esc(x.m.nombre)}${(() => { const a = x.m.nutri?.v || {}; if (!Object.keys(a).length) return ' <span class="pill ok">nuevo dato</span>'; const ch = NUT.filter(([k]) => (a[k] ?? null) !== (x.it.v?.[k] ?? null)); return ch.length ? `<br><span class="mut">Cambia: ${ch.slice(0, 5).map(([k, n, u]) => `${n.toLowerCase().replace(/ \(.*$/, '')} ${a[k] != null ? fNum(a[k], 1) : '—'} → <b>${x.it.v?.[k] != null ? fNum(x.it.v[k], 1) : '—'}</b> ${u}`).join(' · ')}${ch.length > 5 ? ` y ${ch.length - 5} más` : ''} · antes: ${esc(FUENTES_N[x.m.nutri.fuente] || 'dato anterior')}</span>` : ' <span class="pill ok">sin cambios</span>'; })()}</small>` : `<select class="nf-m" data-k="${x.k}" aria-label="Materia prima para ${esc(x.it.nombre)}">${opciones('')}</select>`}
+        <small class="mut">${x.it.v?.kcal != null ? fNum(x.it.v.kcal, 1) + ' kcal' : 'sin kcal'} · ${esc(x.it.ref || '')}</small>
+        ${x.av.length ? `<small class="warn-t">${x.av.map(esc).join(' · ')}</small>` : ''}
+        ${x.it.notas ? `<small class="mut">${esc(x.it.notas)}</small>` : ''}</div>`).join('')}</div>
+      <button class="btn primary wide" id="nf-ok">Reemplazar la información nutricional</button>` : ''}
+    ${cargas.length ? `<h2 class="sec">Cargas anteriores</h2><div class="list">${cargas.map((c) => `<div class="li static"><span>${fFecha(c.fecha.slice(0, 10))} · ${esc(c.archivo || '')}<br><small class="mut">${c.items.length} materias primas${c.sinCargar?.length ? ' · sin cargar: ' + esc(c.sinCargar.join(', ')) : ''}${c.deshecha ? ' · <b>deshecha</b>' : ''}</small></span><span class="qty">${c.deshecha ? '' : `<button class="linkbtn danger-t nf-undo" data-id="${c.id}">deshacer</button>`}</span></div>`).join('')}</div>` : ''}`,
+    after() {
+      $('#nf-f').onchange = (e) => { const f = e.target.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => { let d; try { d = JSON.parse(r.result); } catch (er) { toast('El archivo no es válido', 'err'); return; } if (d?.tipo !== 'info-nutricional' || !Array.isArray(d.materias)) { toast('No es un archivo de información nutricional', 'err'); return; } NUTF = { d, nombre: f.name }; render(); }; r.readAsText(f); };
+      document.querySelectorAll('.nf-undo').forEach((b) => (b.onclick = () => confirmar('Deshacer la carga', 'Cada materia prima vuelve a la información nutricional que tenía antes de esta carga.', 'Deshacer', () => {
+        const c = S.nutriCargas.find((x) => x.id === b.dataset.id); if (!c) return;
+        for (const i of c.items) { const m = mpPor(i.mp); if (!m) continue; if (i.antes) m.nutri = i.antes; else delete m.nutri; m.nutriHist = (m.nutriHist || []).filter((h) => h.carga !== c.id); }
+        c.deshecha = new Date().toISOString(); guardar(); toast('Carga deshecha', 'ok'); render(); }, true)));
+      const ok = $('#nf-ok'); if (!ok) return;
+      ok.onclick = () => {
+        const elegidos = Object.fromEntries([...document.querySelectorAll('.nf-m')].filter((s) => s.value).map((s) => [+s.dataset.k, s.value]));
+        const plan = its.map((x) => ({ ...x, mid: x.m?.id || elegidos[x.k] || null }));
+        const ids = plan.filter((x) => x.mid).map((x) => x.mid); const dup = ids.filter((id, i) => ids.indexOf(id) !== i);
+        if (dup.length) { toast(`${mpNombre(dup[0])} recibe dos datos distintos: elegí uno solo`, 'err'); return; }
+        const sin = plan.filter((x) => !x.mid).map((x) => x.it.nombre);
+        confirmar('Reemplazar información nutricional', `Se cargan ${ids.length} materias primas. Lo anterior queda como versión histórica.${sin.length ? `<br><b>Sin cargar:</b> ${esc(sin.join(', '))}.` : ''}`, 'Reemplazar', () => {
+          const cid = uid('nc'); const ahora = new Date().toISOString(); const items = [];
+          for (const x of plan.filter((y) => y.mid)) {
+            const m = mpPor(x.mid); const it = x.it; const antes = m.nutri ? JSON.parse(JSON.stringify(m.nutri)) : null;
+            if (antes && Object.keys(antes.v || {}).length) m.nutriHist = [...(m.nutriHist || []), { ...antes, hasta: ahora, carga: cid }];
+            const v = {}; for (const [k] of NUT) if (it.v?.[k] != null && it.v[k] !== '') v[k] = +it.v[k];
+            m.nutri = { v, fuente: FUENTES_N[it.fuente] ? it.fuente : 'otro', ref: it.ref || '', estado: it.estado || '', notas: it.notas || '', lacteo: !!it.lacteo, estab: !!it.estab, ...(it.tipoAz ? { tipoAz: it.tipoAz } : {}), ...(it.pod != null ? { pod: +it.pod, pac: +it.pac } : {}), fecha: hoy(), origen: NUTF.d.origen || '', archivo: NUTF.nombre, nombreArchivo: it.nombre, carga: cid };
+            items.push({ mp: m.id, nombre: it.nombre, antes });
+          }
+          S.nutriCargas = [...(S.nutriCargas || []), { id: cid, fecha: ahora, archivo: NUTF.nombre, origen: NUTF.d.origen || '', fechaArchivo: NUTF.d.fecha || '', items, sinCargar: sin }];
+          NUTF = null; guardar(); toast('Información nutricional reemplazada', 'ok'); render();
+        });
+      };
+    } };
+};
 V.nutri = (st) => {
   const tab = st.tab || 'helado';
   const seg = `<div class="seg seg3" role="tablist"><button role="tab" aria-selected="${tab === 'helado'}" data-tab-set="helado">Helados</button><button role="tab" aria-selected="${tab === 'base'}" data-tab-set="base">Bases</button><button role="tab" aria-selected="${tab === 'mp'}" data-tab-set="mp">Materias primas</button></div>`;
@@ -1758,7 +1823,7 @@ V.nutri = (st) => {
     body = `<p class="hint">${ok} de ${ms.length} ingredientes de las recetas tienen datos${nw ? ` (${nw} con referencia web, a reemplazar por el rótulo)` : ''}. Cargalos desde el rótulo del envase (o ARGENFOODS si no tiene rótulo).</p>
       <div class="list">${ms.map((m) => `<button class="li" data-go="mp-edit" data-id="${m.id}" data-nut="1"><span>${esc(m.nombre)}</span><span class="mut">${nutriMP(m) ? (m.nutri.fuente === 'web' ? '<span class="warn-t">referencia web</span>' : esc(FUENTES_N[m.nutri.fuente] || 'cargado')) : '<span class="warn-t">sin datos</span>'}</span></button>`).join('')}</div>`;
   }
-  return { titulo: 'Información nutricional', html: `${seg}<p class="hint">Calculado de las recetas y de la composición de cada materia prima. Si falta un dato, se marca incompleto: no se estima nada.</p>${body}` };
+  return { titulo: 'Información nutricional', html: `${seg}<button class="btn ghost wide" data-go="nutri-cargar" style="margin-bottom:8px">Cargar información nutricional (archivo)</button><p class="hint">Calculado de las recetas y de la composición de cada materia prima. Si falta un dato, se marca incompleto: no se estima nada.</p>${body}` };
 };
 V['nutri-ver'] = (st) => {
   const esBase = st.id.startsWith('B:');
@@ -1797,7 +1862,8 @@ function htmlNutriMP(m) {
     <div class="two" id="nu-pp" ${n.tipoAz === 'otro' ? '' : 'hidden'}><div><label for="nu-pod">POD por 100 g</label><input id="nu-pod" inputmode="decimal" value="${n.pod ?? ''}"></div><div><label for="nu-pac">PAC por 100 g</label><input id="nu-pac" inputmode="decimal" value="${n.pac ?? ''}"></div></div>
     <label class="check"><input type="checkbox" id="nu-lac" ${n.lacteo ? 'checked' : ''}> Es un lácteo (leche, crema, leche en polvo): sus sólidos no grasos cuentan como SNG</label>
     <label class="check"><input type="checkbox" id="nu-est" ${n.estab ? 'checked' : ''}> Es estabilizante o neutro</label>
-    ${n.fecha ? `<p class="hint">Cargado el ${fFecha(n.fecha)}${(m.nutriHist || []).length ? ` · ${m.nutriHist.length} ${m.nutriHist.length === 1 ? 'versión anterior guardada' : 'versiones anteriores guardadas'}` : ''}.</p>` : ''}
+    ${n.estado || n.notas ? `<p class="hint">${n.estado ? '<b>' + esc(n.estado) + '</b>' : ''}${n.estado && n.notas ? ' · ' : ''}${esc(n.notas || '')}</p>` : ''}
+    ${n.fecha ? `<p class="hint">Cargado el ${fFecha(n.fecha)}${n.archivo ? ' desde ' + esc(n.archivo) : ''}${(m.nutriHist || []).length ? ` · ${m.nutriHist.length} ${m.nutriHist.length === 1 ? 'versión anterior guardada' : 'versiones anteriores guardadas'}` : ''}.</p>` : ''}
   </div>`;
 }
 function leerNutriMP(m) {
@@ -1806,7 +1872,10 @@ function leerNutriMP(m) {
   const flags = { lacteo: $('#nu-lac').checked, estab: $('#nu-est').checked, tipoAz: $('#nu-az').value };
   const nuevo = { v, fuente: $('#nu-f').value, ref: $('#nu-ref').value.trim(), ...flags, pod: flags.tipoAz === 'otro' ? numIn($('#nu-pod').value) : null, pac: flags.tipoAz === 'otro' ? numIn($('#nu-pac').value) : null };
   const vacio = !Object.keys(v).length;
-  const ant = m.nutri; const igual = ant && JSON.stringify({ ...ant, fecha: undefined }) === JSON.stringify({ ...nuevo, fecha: undefined });
+  const ant = m.nutri;
+  if (ant) { for (const k of ['estado', 'notas', 'origen', 'archivo', 'nombreArchivo', 'carga']) if (ant[k] != null) nuevo[k] = ant[k]; if (ant.estado && JSON.stringify(ant.v || {}) !== JSON.stringify(v)) nuevo.estado = 'Editado a mano'; }
+  if (ant && !ant.pod && nuevo.pod == null) { delete nuevo.pod; delete nuevo.pac; }
+  const igual = ant && JSON.stringify({ ...ant, fecha: undefined }) === JSON.stringify({ ...nuevo, fecha: undefined });
   if (igual) return;
   if (vacio && !ant && !flags.lacteo && !flags.estab) return;
   if (ant && Object.keys(ant.v || {}).length) m.nutriHist = [...(m.nutriHist || []), { ...ant, hasta: new Date().toISOString() }];
@@ -2758,6 +2827,7 @@ V.respaldo = () => {
     <h2 class="sec">Actualizar recetas</h2>
     <p class="hint">Para un archivo <b>recetas-….json</b> con versiones nuevas de bases o fórmulas de helado. Suma lo nuevo y deja lo anterior como histórico. No toca stock, compras ni ventas.</p>
     <div class="form"><label for="r-rec">Archivo de recetas</label><input type="file" id="r-rec" accept=".json,application/json"></div>
+    <button class="btn ghost wide" data-go="nutri-cargar">Cargar información nutricional (Desarrollo de helados)</button>
     <h2 class="sec">Recuperar o pasar a otro equipo</h2>
     <p class="hint">Elegí un archivo .json bajado de esta app. Reemplaza todos los datos de este dispositivo.</p>
     <div class="form"><label for="r-file">Archivo de respaldo</label><input type="file" id="r-file" accept=".json,application/json"></div>
