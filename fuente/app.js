@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v87';
+const APP_VERSION = '2.1 (etapa 3) · v88';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -268,6 +268,7 @@ V.inicio = () => {
       <button class="li" data-go="gastos"><span>Gastos fijos</span><span class="mut">luz, gas, alquiler, sueldos</span></button>
       <button class="li" data-go="mermas"><span>Mermas</span><span class="mut">por sabor y por mes</span></button>
       <button class="li" data-go="envases-peso"><span>Pesaje de envases</span><span class="mut">${ENVASES.map((e) => { const t = promTara(e.id); return e.col + ' ' + (t ? fNum(t.g, 1) + ' g' : '–'); }).join(' · ')}</span></button>
+      <button class="li" data-go="informe-pesos"><span>Pesos promedio por sabor</span><span class="mut">pote, balde, potecito · PDF ›</span></button>
       <button class="li" data-go="huevos"><span>Pesaje de huevos</span><span class="mut">huevo ${fNum(promHuevo('entero').g, 1)} g · yema ${fNum(promHuevo('yema').g, 1)} g</span></button>
       <button class="li" data-go="historial"><span>Historial de producciones</span><span class="mut">${prodsValidas().length}</span></button>
       <button class="li" data-go="respaldo"><span>Respaldo</span><span class="mut ${dias === null || dias > 7 ? 'warn-t' : ''}">${ult ? 'Último: ' + fFecha(ult) : 'Sin respaldo todavía'}</span></button>
@@ -1302,6 +1303,7 @@ V['envases-peso'] = (st) => {
   return { titulo: 'Pesaje de envases', html: `
     <p class="lbl">Envase vacío (tara)</p>
     <div class="three">${ENVASES.map((e) => { const t = promTara(e.id); return `<div class="card"><p class="lbl">${e.nombre}</p><p class="big-name">${t ? fNum(t.g, 1) + ' g' : '–'}</p><p class="mut">${t ? `promedio de ${fNum(t.unidades)} envases` : 'sin pesar'}</p></div>`; }).join('')}</div>
+    <button class="btn ghost wide" data-go="informe-pesos" style="margin:8px 0">Informe de pesos por sabor (PDF)</button>
     <form id="f-pe" class="form">
       <div class="chips" role="group" aria-label="Qué pesás"><button type="button" class="chip" aria-pressed="${clase === 'vacio'}" data-cl="vacio">Envases vacíos</button><button type="button" class="chip" aria-pressed="${clase === 'lleno'}" data-cl="lleno">Envases llenos de un sabor</button></div>
       <label for="pe-e">Envase</label><select id="pe-e">${ENVASES.map((e) => `<option value="${e.id}" ${e.id === env ? 'selected' : ''}>${e.nombre}</option>`).join('')}</select>
@@ -3525,6 +3527,43 @@ V['informe-plan'] = (st) => {
     after() {
       document.querySelectorAll('[data-ipl]').forEach((b) => (b.onclick = () => reemplazar('informe-plan', { lunes: b.dataset.ipl })));
       $('#ip-pdf').onclick = () => { const pg = document.createElement('style'); pg.textContent = '@page{size:A4 landscape;margin:7mm}'; document.head.appendChild(pg); const t0 = document.title; document.title = `Fatto in Casa - Plan de produccion desde ${fFecha(lunes)}`.replace(/\//g, '-'); const fin = () => { document.title = t0; pg.remove(); window.removeEventListener('afterprint', fin); }; window.addEventListener('afterprint', fin); setTimeout(() => window.print(), 50); };
+    } };
+};
+/* ----- Informe de pesos promedio por sabor y envase (pedido del usuario 8/12/2026): todos los sabores de cada línea, aunque no tengan pesadas,
+   con cada medición (fecha, envases pesados, peso, neto por envase) y el promedio acumulado. Solo datos cargados: sin pesadas, "–".
+   Muestra (propuesta mía, a confirmar): menos de 10 envases pesados = poca; 10 a 29 = aceptable; 30 o más = buena. ----- */
+function medicionesPeso(hId, env) {
+  const t = promTara(env); const ms = [];
+  for (const x of pesadasLlenos(hId, env)) ms.push({ fecha: x.fecha, n: x.unidades, bruto: x.g, neto: t ? x.g / x.unidades - t.g : null, origen: x.prod ? 'producción' : 'pesaje suelto', nota: x.nota || '' });
+  for (const p of prodsValidas()) if (p.helado === hId && (p.pesajes?.[env] || []).length) { const v = p.pesajes[env]; ms.push({ fecha: p.fecha, n: v.length, bruto: null, neto: v.reduce((a, b) => a + b, 0) / v.length, origen: 'producción (neto)' }); }
+  return ms.sort((a, b) => a.fecha.localeCompare(b.fecha));
+}
+V['informe-pesos'] = () => {
+  const pos = posConteo(); const todos = S.helados.filter((h) => h.activa !== false).sort((a, b) => pos(a.id) - pos(b.id) || a.nombre.localeCompare(b.nombre));
+  const histEnv = (h, e) => (HIST?.filas || []).some((f) => f[1] === e && f[6] > 0 && heladoPorNombre(f[2])?.id === h.id);
+  const enLinea = (h, e) => e === 'pote' || h.rinde?.[e] > 0 || prodsValidas().some((p) => p.helado === h.id && p.envases?.[e] > 0) || medicionesPeso(h.id, e).length > 0 || histEnv(h, e);
+  const muestra = (n) => (!n ? ['sin pesadas', 'ip-m0'] : n < 10 ? ['poca muestra', 'ip-m1'] : n < 30 ? ['aceptable', 'ip-m2'] : ['buena', 'ip-m3']);
+  let totMed = 0;
+  const hojas = ENVASES.map((e, ie) => {
+    const t = promTara(e.id); const hs = todos.filter((h) => enLinea(h, e.id));
+    const filas = hs.map((h) => { const ms = medicionesPeso(h.id, e.id); totMed += ms.length; const pp = pesoPromedio(h.id, e.id); const vals = ms.filter((m) => m.neto != null).map((m) => m.neto);
+      const [mt, mc] = muestra(pp?.n || 0); const form = h.pesos?.[e.id] ?? e.gProv;
+      return `<tbody class="ip-grp"><tr class="ip-sab"><td><b>${esc(h.nombre)}</b></td><td class="n">${fNum(form)} g</td><td class="n"><b class="ip-prom">${pp?.n ? fNum(pp.g) + ' g' : '–'}</b></td><td class="n">${pp?.n ? `${pp.g >= form ? '+' : ''}${fNum(pp.g - form)} g` : ''}</td><td class="n">${fNum(pp?.n || 0)}</td><td class="n">${ms.length}</td><td class="n">${vals.length > 1 ? `${fNum(Math.min(...vals))} – ${fNum(Math.max(...vals))} g` : ''}</td><td class="c"><span class="ip-m ${mc}">${mt}</span></td></tr>
+        ${ms.length ? `<tr class="ip-med"><td colspan="8">${ms.map((m) => `<span class="ip-chip"><b>${fFecha(m.fecha).slice(0, 5)}</b> · ${m.n} ${m.n === 1 ? 'envase' : 'envases'}${m.bruto != null ? ` · ${fNum(m.bruto)} g con envase` : ''} → <b>${m.neto != null ? fNum(m.neto) + ' g c/u' : 'falta tara'}</b></span>`).join('')}</td></tr>` : ''}</tbody>`; }).join('');
+    return `<section class="ic-g${ie ? ' ip-nueva' : ''}"><header class="ic-gh"><span>${e.nombre}</span><small>tara (envase vacío): ${t ? fNum(t.g, 1) + ' g' : 'sin pesar: los llenos no se pueden descontar'} · ${hs.length} sabores</small></header><div class="ic-wrap"><table class="ic-t ipz-t">
+      <thead><tr><th>Sabor</th><th class="n">Fórmula</th><th class="n">Promedio real</th><th class="n">Diferencia</th><th class="n">Envases pesados</th><th class="n">Mediciones</th><th class="n">Rango</th><th class="c">Muestra</th></tr></thead>${filas}</table></div></section>`;
+  }).join('');
+  return { titulo: 'Pesos por sabor', html: `
+    <div class="no-print"><button class="btn primary wide" id="iz-pdf">Guardar PDF</button><p class="hint">Se abre la ventana de imprimir: elegí "Guardar como PDF". Sale en hoja horizontal.</p></div>
+    <article class="inf inf-h2">
+      <header class="inf-top"><img src="icon-192.png" alt="" onerror="this.remove()"><div><p class="inf-marca">Fatto in Casa · Chascomús</p><h2 class="inf-tit">Pesos promedio por sabor</h2><p class="inf-per">Todas las pesadas registradas hasta el ${fFecha(hoy())} · ${totMed} ${totMed === 1 ? 'medición' : 'mediciones'}</p></div></header>
+      ${hojas}
+      <p class="inf-nota">Promedio real = peso neto de helado por envase (peso con envase − tara), promediando todos los envases pesados del sabor. Fórmula = el peso que tiene cargado el helado hoy. Debajo de cada sabor, cada medición: fecha, cuántos envases se pesaron juntos, el peso con envase y el neto por envase. Muestra (criterio propuesto, a confirmar): menos de 10 envases pesados, poca; de 10 a 29, aceptable; 30 o más, buena.</p>
+      <p class="inf-pie">Generado el ${fFecha(hoy())} · ${esc(APP_VERSION)}</p>
+    </article>
+    <button class="btn ghost wide no-print" data-go="envases-peso">Cargar una pesada</button>`,
+    after() {
+      $('#iz-pdf').onclick = () => { const pg = document.createElement('style'); pg.textContent = '@page{size:A4 landscape;margin:9mm}'; document.head.appendChild(pg); const t0 = document.title; document.title = `Fatto in Casa - Pesos por sabor ${fFecha(hoy())}`.replace(/\//g, '-'); const fin = () => { document.title = t0; pg.remove(); window.removeEventListener('afterprint', fin); }; window.addEventListener('afterprint', fin); setTimeout(() => window.print(), 50); };
     } };
 };
 /* Carga rápida de "Cómo viene" (presentación de compra) para todas las materias primas juntas. */
