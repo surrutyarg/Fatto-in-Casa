@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v93';
+const APP_VERSION = '2.1 (etapa 3) · v94';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -3550,20 +3550,24 @@ function medicionesPeso(hId, env) {
   for (const p of prodsValidas()) if (p.helado === hId && (p.pesajes?.[env] || []).length) { const v = p.pesajes[env]; ms.push({ fecha: p.fecha, n: v.length, bruto: null, neto: v.reduce((a, b) => a + b, 0) / v.length, origen: 'producción (neto)', tanda: tandaDe(p.id, p.fecha) }); }
   return ms.sort((a, b) => a.fecha.localeCompare(b.fecha));
 }
-/* Muestra suficiente (criterio acordado con el usuario 8/12/2026): pote ½ kg 10 envases de 3 tandas distintas; potecito 10 de 2 tandas; balde 4 de 2 tandas;
+/* [Reemplazado en v94 por NIVEL_PESO] Muestra suficiente (criterio del 8/12/2026): pote ½ kg 10 envases de 3 tandas distintas; potecito 10 de 2 tandas; balde 4 de 2 tandas;
    y la última medición mueve el promedio menos de 15 g en el pote (3 % del envase: 90 g en el balde, 5 g en el potecito).
    Épocas por temperatura (definidas por el usuario 8/12/2026): cálida = diciembre a marzo, fría = abril a agosto, intermedia = septiembre a noviembre.
    Noviembre depende del año: si fue caluroso, se marca "Noviembre AAAA fue cálido" (S.config.noviembreCalido[AAAA]) y sus pesadas pasan a la época cálida. */
-const MUESTRA_MIN = { pote: { n: 10, t: 3, d: 15 }, potecito: { n: 10, t: 2, d: 5 }, balde: { n: 4, t: 2, d: 90 } };
+/* v94 (8/12/2026, pedido del usuario; reemplaza el criterio anterior de 10 envases/tandas/estabilidad): el promedio real se muestra siempre,
+   con 1 o 100 pesadas. Calidad del peso real por cantidad de envases pesados, igual para todos los envases:
+   30 o más = seguro (verde); 20 a 29 = aceptable (amarillo); menos de 20 = inaceptable (rojo). Pasar a la fórmula: desde "seguro". */
+const NIVEL_PESO = { seguro: 30, aceptable: 20 };
+const nivelPeso = (n) => (n >= NIVEL_PESO.seguro ? { k: 'seguro', txt: 'peso real seguro', cls: 'ip-m3' } : n >= NIVEL_PESO.aceptable ? { k: 'aceptable', txt: 'peso real aceptable', cls: 'ip-m1' } : { k: 'inaceptable', txt: 'peso real inaceptable', cls: 'ip-m4' });
 const epocaDe = (f) => { const m = +f.slice(5, 7); if (m === 11) return S.config.noviembreCalido?.[f.slice(0, 4)] ? 'calida' : 'templada'; return m >= 4 && m <= 8 ? 'fria' : m >= 9 && m <= 11 ? 'templada' : 'calida'; };
 function estadoMuestra(hId, env) {
-  const ms = medicionesPeso(hId, env).filter((m) => m.neto != null); const c = MUESTRA_MIN[env];
+  const ms = medicionesPeso(hId, env).filter((m) => m.neto != null);
   const prom = (xs) => { const n = xs.reduce((a, m) => a + m.n, 0); return n ? { g: xs.reduce((a, m) => a + m.neto * m.n, 0) / n, n } : null; };
   const tot = prom(ms), tandas = new Set(ms.map((m) => m.tanda)).size, sinUlt = prom(ms.slice(0, -1));
   const mov = tot && sinUlt ? Math.abs(tot.g - sinUlt.g) : null;
-  const ok = !!tot && tot.n >= c.n && tandas >= c.t && mov != null && mov < c.d;
+  const niv = nivelPeso(tot?.n || 0); const ok = niv.k === 'seguro';
   const ep = { calida: prom(ms.filter((m) => epocaDe(m.fecha) === 'calida')), fria: prom(ms.filter((m) => epocaDe(m.fecha) === 'fria')), templada: prom(ms.filter((m) => epocaDe(m.fecha) === 'templada')) };
-  return { tot, tandas, mov, ok, ep, ult: prom(ms.slice(-3)), c, falta: ok ? '' : [tot?.n >= c.n ? '' : `${c.n - (tot?.n || 0)} envases más`, tandas >= c.t ? '' : `${c.t - tandas} ${c.t - tandas === 1 ? 'tanda' : 'tandas'} más`, tot && tot.n >= c.n && tandas >= c.t && !(mov < c.d) ? 'que se estabilice' : ''].filter(Boolean).join(', ') };
+  return { tot, tandas, mov, ok, niv, ep, ult: prom(ms.slice(-3)), falta: ok ? '' : `${NIVEL_PESO.seguro - (tot?.n || 0)} envases más para seguro` };
 }
 V['informe-pesos'] = () => {
   const pos = posConteo(); const todos = S.helados.filter((h) => h.activa !== false).sort((a, b) => pos(a.id) - pos(b.id) || a.nombre.localeCompare(b.nombre));
@@ -3574,14 +3578,14 @@ V['informe-pesos'] = () => {
     const t = promTara(e.id); const hs = todos.filter((h) => enLinea(h, e.id));
     const filas = hs.map((h) => { const ms = medicionesPeso(h.id, e.id); totMed += ms.length; const pp = pesoPromedio(h.id, e.id); const vals = ms.filter((m) => m.neto != null).map((m) => m.neto);
       const em = estadoMuestra(h.id, e.id); const form = h.pesos?.[e.id] ?? e.gProv; const std = Math.round((em.tot?.g || 0) / 5) * 5;
-      const [mt, mc] = !pp?.n ? ['sin pesadas', 'ip-m0'] : em.ok ? (Math.abs(std - form) < 5 ? ['suficiente · en la fórmula', 'ip-m3'] : ['suficiente', 'ip-m3']) : [`falta: ${em.falta}`, 'ip-m1'];
+      const [mt, mc] = !em.tot?.n ? (pp?.n ? ['falta tara', 'ip-m0'] : ['sin pesadas', 'ip-m0']) : [em.niv.txt + (em.ok && Math.abs(std - form) < 5 ? ' · en la fórmula' : ''), em.niv.cls];
       if (em.ok && Math.abs(std - form) >= 5) listos.push({ h, e, std, form, n: em.tot.n, t: em.tandas });
-      return `<tbody class="ip-grp"><tr class="ip-sab"><td><b>${esc(h.nombre)}</b></td><td class="n">${fNum(form)} g</td><td class="n"><b class="ip-prom">${pp?.n ? fNum(pp.g) + ' g' : '–'}</b></td><td class="n">${pp?.n ? `${pp.g >= form ? '+' : ''}${fNum(pp.g - form)} g` : ''}</td><td class="n">${fNum(pp?.n || 0)}</td><td class="n">${em.tandas}</td><td class="n">${vals.length > 1 ? `${fNum(Math.min(...vals))} – ${fNum(Math.max(...vals))} g` : ''}</td><td class="n">${['calida', 'templada', 'fria'].map((k) => (em.ep[k] ? fNum(em.ep[k].g) : '–')).join(' / ')}</td><td class="c"><span class="ip-m ${mc}">${mt}</span></td></tr>
+      return `<tbody class="ip-grp"><tr class="ip-sab"><td><b>${esc(h.nombre)}</b></td><td class="n">${fNum(form)} g</td><td class="n"><b class="ip-prom ${em.tot?.n ? 'ip-pc-' + em.niv.k : ''}">${pp?.n ? fNum(pp.g) + ' g' : '–'}</b></td><td class="n">${pp?.n ? `${pp.g >= form ? '+' : ''}${fNum(pp.g - form)} g` : ''}</td><td class="n">${fNum(pp?.n || 0)}</td><td class="n">${em.tandas}</td><td class="n">${vals.length > 1 ? `${fNum(Math.min(...vals))} – ${fNum(Math.max(...vals))} g` : ''}</td><td class="n">${['calida', 'templada', 'fria'].map((k) => (em.ep[k] ? fNum(em.ep[k].g) : '–')).join(' / ')}</td><td class="c"><span class="ip-m ${mc}">${mt}</span></td></tr>
         ${ms.length ? `<tr class="ip-med"><td colspan="9">${ms.map((m) => `<span class="ip-chip"><b>${fFecha(m.fecha).slice(0, 5)}</b> · ${m.n} ${m.n === 1 ? 'envase' : 'envases'}${m.bruto != null ? ` · ${fNum(m.bruto)} g con envase` : ''} → <b>${m.neto != null ? fNum(m.neto) + ' g c/u' : 'falta tara'}</b></span>`).join('')}</td></tr>` : ''}</tbody>`; }).join('');
     return `<section class="ic-g${ie ? ' ip-nueva' : ''}"><header class="ic-gh"><span>${e.nombre}</span><small>tara (envase vacío): ${t ? fNum(t.g, 1) + ' g' : 'sin pesar: los llenos no se pueden descontar'} · ${hs.length} sabores</small></header><div class="ic-wrap"><table class="ic-t ipz-t">
-      <thead><tr><th>Sabor</th><th class="n">Fórmula</th><th class="n">Promedio real</th><th class="n">Diferencia</th><th class="n">Envases pesados</th><th class="n">Tandas</th><th class="n">Rango</th><th class="n">Cálida / intermedia / fría</th><th class="c">Muestra</th></tr></thead>${filas}</table></div></section>`;
+      <thead><tr><th>Sabor</th><th class="n">Fórmula</th><th class="n">Promedio real</th><th class="n">Diferencia</th><th class="n">Envases pesados</th><th class="n">Tandas</th><th class="n">Rango</th><th class="n">Cálida / intermedia / fría</th><th class="c">Peso real</th></tr></thead>${filas}</table></div></section>`;
   }).join('');
-  const listosHtml = listos.length ? `<div class="card no-print"><p class="lbl" style="margin-top:0">Muestra suficiente: pasar a la fórmula</p><div class="list">${listos.map((x, i) => `<div class="li static"><span><b>${esc(x.h.nombre)}</b> · ${x.e.nombre}<br><small class="mut">${fNum(x.form)} g → <b>${fNum(x.std)} g</b> (${x.n} envases, ${x.t} tandas)</small></span><button type="button" class="btn ghost iz-inc" data-i="${i}">Incorporar</button></div>`).join('')}</div><p class="hint">Se guarda como versión nueva del helado (la anterior queda en el historial). Cambian los kilos de stock y producción de ese sabor; el costo por envase sigue saliendo del rinde por tanda.</p></div>` : '';
+  const listosHtml = listos.length ? `<div class="card no-print"><p class="lbl" style="margin-top:0">Peso real seguro (30 o más envases): pasar a la fórmula</p><div class="list">${listos.map((x, i) => `<div class="li static"><span><b>${esc(x.h.nombre)}</b> · ${x.e.nombre}<br><small class="mut">${fNum(x.form)} g → <b>${fNum(x.std)} g</b> (${x.n} envases, ${x.t} tandas)</small></span><button type="button" class="btn ghost iz-inc" data-i="${i}">Incorporar</button></div>`).join('')}</div><p class="hint">Se guarda como versión nueva del helado (la anterior queda en el historial). Cambian los kilos de stock y producción de ese sabor; el costo por envase sigue saliendo del rinde por tanda.</p></div>` : '';
   return { titulo: 'Pesos por sabor', html: `${listosHtml}
     ${(() => { const ys = [...new Set([hoy().slice(0, 4), ...S.helados.flatMap((h) => ENVASES.flatMap((e) => medicionesPeso(h.id, e.id).filter((m) => m.fecha.slice(5, 7) === '11').map((m) => m.fecha.slice(0, 4))))])].sort(); return `<div class="card no-print"><p class="lbl" style="margin-top:0">Noviembre</p><p class="hint" style="margin-top:0">Va en la época intermedia. Si ese año fue caluroso, marcalo y sus pesadas pasan a la cálida (no cambia ninguna pesada, solo cómo se agrupan).</p>${ys.map((y) => `<label class="check"><input type="checkbox" class="iz-nov" data-y="${y}" ${S.config.noviembreCalido?.[y] ? 'checked' : ''}> Noviembre ${y} fue cálido</label>`).join('')}</div>`; })()}
     ${(() => { const sinT = ENVASES.filter((e) => !promTara(e.id)); const llenosSinT = sinT.filter((e) => S.helados.some((h) => pesadasLlenos(h.id, e.id).length)); return llenosSinT.length ? `<div class="note warn no-print"><b>Falta la tara de: ${llenosSinT.map((e) => e.nombre).join(', ')}.</b> Hay pesadas de envases llenos que no se pueden pasar a neto hasta pesar los vacíos.${llenosSinT.some((e) => e.id === 'pote') ? ' El 4/12 me pasaste: 10 potes ½ kg vacíos con tapa = 45 g. <button type="button" class="linkbtn" id="iz-tara">Cargar esa tara</button>' : ''}</div>` : ''; })()}
@@ -3589,7 +3593,7 @@ V['informe-pesos'] = () => {
     <article class="inf inf-h2">
       <header class="inf-top"><img src="icon-192.png" alt="" onerror="this.remove()"><div><p class="inf-marca">Fatto in Casa · Chascomús</p><h2 class="inf-tit">Pesos promedio por sabor</h2><p class="inf-per">Todas las pesadas registradas hasta el ${fFecha(hoy())} · ${totMed} ${totMed === 1 ? 'medición' : 'mediciones'}</p></div></header>
       ${hojas}
-      <p class="inf-nota">Promedio real = peso neto de helado por envase (peso con envase − tara), promediando todos los envases pesados del sabor. Fórmula = el peso que tiene cargado el helado hoy. Debajo de cada sabor, cada medición: fecha, cuántos envases se pesaron juntos, el peso con envase y el neto por envase. Muestra suficiente (criterio acordado): pote ½ kg, 10 envases de al menos 3 tandas; potecito, 10 de 2 tandas; balde, 4 de 2 tandas; y que la última medición mueva el promedio menos de 15 g en el pote (5 g en el potecito, 90 g en el balde). Ahí el promedio, redondeado a 5 g, pasa a la fórmula como peso estándar, con tu confirmación. Épocas por temperatura: cálida = diciembre a marzo, intermedia = septiembre a noviembre, fría = abril a agosto (el peso cambia con la estación; para comparar en las revisiones semestrales).${Object.entries(S.config.noviembreCalido || {}).filter(([, v]) => v).map(([y]) => ` Noviembre ${y} fue cálido: sus pesadas cuentan en la época cálida.`).join('')}</p>
+      <p class="inf-nota">Promedio real = peso neto de helado por envase (peso con envase − tara), promediando todos los envases pesados del sabor. Fórmula = el peso que tiene cargado el helado hoy. Debajo de cada sabor, cada medición: fecha, cuántos envases se pesaron juntos, el peso con envase y el neto por envase. El promedio real se usa siempre, con las pesadas que haya. Calidad del peso real según los envases pesados: 30 o más = seguro (verde); 20 a 29 = aceptable (amarillo); menos de 20 = inaceptable (rojo). Con peso real seguro, el promedio redondeado a 5 g puede pasar a la fórmula como peso estándar, con tu confirmación. Épocas por temperatura: cálida = diciembre a marzo, intermedia = septiembre a noviembre, fría = abril a agosto (el peso cambia con la estación; para comparar en las revisiones semestrales).${Object.entries(S.config.noviembreCalido || {}).filter(([, v]) => v).map(([y]) => ` Noviembre ${y} fue cálido: sus pesadas cuentan en la época cálida.`).join('')}</p>
       <p class="inf-pie">Generado el ${fFecha(hoy())} · ${esc(APP_VERSION)}</p>
     </article>
     <button class="btn ghost wide no-print" data-go="envases-peso">Cargar una pesada</button>`,
@@ -3599,7 +3603,7 @@ V['informe-pesos'] = () => {
       document.querySelectorAll('.iz-inc').forEach((b) => (b.onclick = () => { const x = listos[+b.dataset.i]; const h = x.h;
         confirmar('Peso estándar', `${esc(h.nombre)}, ${x.e.nombre.toLowerCase()}: ${fNum(x.form)} g → ${fNum(x.std)} g. Se crea la versión ${(h.version || 1) + 1} del helado.`, 'Incorporar', () => {
           h.historial = [...(h.historial || []), { ...JSON.parse(JSON.stringify(h)), historial: undefined, hasta: new Date().toISOString() }];
-          h.pesos = { ...(h.pesos || {}), [x.e.id]: x.std }; h.version = (h.version || 1) + 1; h.motivo = `Peso estándar ${x.e.nombre} con muestra suficiente (${x.n} envases, ${x.t} tandas)`; h.pesoEstandar = { ...(h.pesoEstandar || {}), [x.e.id]: { g: x.std, fecha: hoy(), n: x.n, tandas: x.t } };
+          h.pesos = { ...(h.pesos || {}), [x.e.id]: x.std }; h.version = (h.version || 1) + 1; h.motivo = `Peso estándar ${x.e.nombre} con peso real seguro (${x.n} envases, ${x.t} tandas)`; h.pesoEstandar = { ...(h.pesoEstandar || {}), [x.e.id]: { g: x.std, fecha: hoy(), n: x.n, tandas: x.t } };
           guardar(); toast(`${h.nombre}: ${fNum(x.std)} g por ${x.e.nombre.toLowerCase()}`, 'ok'); render(); }); }));
       $('#iz-pdf').onclick = () => { const pg = document.createElement('style'); pg.textContent = '@page{size:A4 landscape;margin:9mm}'; document.head.appendChild(pg); const t0 = document.title; document.title = `Fatto in Casa - Pesos por sabor ${fFecha(hoy())}`.replace(/\//g, '-'); const fin = () => { document.title = t0; pg.remove(); window.removeEventListener('afterprint', fin); }; window.addEventListener('afterprint', fin); setTimeout(() => window.print(), 50); };
     } };
