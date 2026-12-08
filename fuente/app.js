@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v89';
+const APP_VERSION = '2.1 (etapa 3) · v90';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -3541,16 +3541,16 @@ function medicionesPeso(hId, env) {
 }
 /* Muestra suficiente (criterio acordado con el usuario 8/12/2026): pote ½ kg 10 envases de 3 tandas distintas; potecito 10 de 2 tandas; balde 4 de 2 tandas;
    y la última medición mueve el promedio menos de 15 g en el pote (3 % del envase: 90 g en el balde, 5 g en el potecito).
-   Época (propuesta, el usuario dijo que el peso cambia con la estación por la potencia de la máquina): cálida = octubre a marzo, fría = abril a septiembre. */
+   Épocas por temperatura (definidas por el usuario 8/12/2026): cálida = noviembre a marzo, fría = abril a agosto, templada = septiembre y octubre. */
 const MUESTRA_MIN = { pote: { n: 10, t: 3, d: 15 }, potecito: { n: 10, t: 2, d: 5 }, balde: { n: 4, t: 2, d: 90 } };
-const epocaDe = (f) => { const m = +f.slice(5, 7); return m >= 4 && m <= 9 ? 'fria' : 'calida'; };
+const epocaDe = (f) => { const m = +f.slice(5, 7); return m >= 4 && m <= 8 ? 'fria' : m >= 9 && m <= 10 ? 'templada' : 'calida'; };
 function estadoMuestra(hId, env) {
   const ms = medicionesPeso(hId, env).filter((m) => m.neto != null); const c = MUESTRA_MIN[env];
   const prom = (xs) => { const n = xs.reduce((a, m) => a + m.n, 0); return n ? { g: xs.reduce((a, m) => a + m.neto * m.n, 0) / n, n } : null; };
   const tot = prom(ms), tandas = new Set(ms.map((m) => m.tanda)).size, sinUlt = prom(ms.slice(0, -1));
   const mov = tot && sinUlt ? Math.abs(tot.g - sinUlt.g) : null;
   const ok = !!tot && tot.n >= c.n && tandas >= c.t && mov != null && mov < c.d;
-  const ep = { calida: prom(ms.filter((m) => epocaDe(m.fecha) === 'calida')), fria: prom(ms.filter((m) => epocaDe(m.fecha) === 'fria')) };
+  const ep = { calida: prom(ms.filter((m) => epocaDe(m.fecha) === 'calida')), fria: prom(ms.filter((m) => epocaDe(m.fecha) === 'fria')), templada: prom(ms.filter((m) => epocaDe(m.fecha) === 'templada')) };
   return { tot, tandas, mov, ok, ep, ult: prom(ms.slice(-3)), c, falta: ok ? '' : [tot?.n >= c.n ? '' : `${c.n - (tot?.n || 0)} envases más`, tandas >= c.t ? '' : `${c.t - tandas} ${c.t - tandas === 1 ? 'tanda' : 'tandas'} más`, tot && tot.n >= c.n && tandas >= c.t && !(mov < c.d) ? 'que se estabilice' : ''].filter(Boolean).join(', ') };
 }
 V['informe-pesos'] = () => {
@@ -3564,10 +3564,10 @@ V['informe-pesos'] = () => {
       const em = estadoMuestra(h.id, e.id); const form = h.pesos?.[e.id] ?? e.gProv; const std = Math.round((em.tot?.g || 0) / 5) * 5;
       const [mt, mc] = !pp?.n ? ['sin pesadas', 'ip-m0'] : em.ok ? (Math.abs(std - form) < 5 ? ['suficiente · en la fórmula', 'ip-m3'] : ['suficiente', 'ip-m3']) : [`falta: ${em.falta}`, 'ip-m1'];
       if (em.ok && Math.abs(std - form) >= 5) listos.push({ h, e, std, form, n: em.tot.n, t: em.tandas });
-      return `<tbody class="ip-grp"><tr class="ip-sab"><td><b>${esc(h.nombre)}</b></td><td class="n">${fNum(form)} g</td><td class="n"><b class="ip-prom">${pp?.n ? fNum(pp.g) + ' g' : '–'}</b></td><td class="n">${pp?.n ? `${pp.g >= form ? '+' : ''}${fNum(pp.g - form)} g` : ''}</td><td class="n">${fNum(pp?.n || 0)}</td><td class="n">${em.tandas}</td><td class="n">${vals.length > 1 ? `${fNum(Math.min(...vals))} – ${fNum(Math.max(...vals))} g` : ''}</td><td class="n">${em.ep.calida ? fNum(em.ep.calida.g) + ' g' : '–'} / ${em.ep.fria ? fNum(em.ep.fria.g) + ' g' : '–'}</td><td class="c"><span class="ip-m ${mc}">${mt}</span></td></tr>
+      return `<tbody class="ip-grp"><tr class="ip-sab"><td><b>${esc(h.nombre)}</b></td><td class="n">${fNum(form)} g</td><td class="n"><b class="ip-prom">${pp?.n ? fNum(pp.g) + ' g' : '–'}</b></td><td class="n">${pp?.n ? `${pp.g >= form ? '+' : ''}${fNum(pp.g - form)} g` : ''}</td><td class="n">${fNum(pp?.n || 0)}</td><td class="n">${em.tandas}</td><td class="n">${vals.length > 1 ? `${fNum(Math.min(...vals))} – ${fNum(Math.max(...vals))} g` : ''}</td><td class="n">${['calida', 'templada', 'fria'].map((k) => (em.ep[k] ? fNum(em.ep[k].g) : '–')).join(' / ')}</td><td class="c"><span class="ip-m ${mc}">${mt}</span></td></tr>
         ${ms.length ? `<tr class="ip-med"><td colspan="9">${ms.map((m) => `<span class="ip-chip"><b>${fFecha(m.fecha).slice(0, 5)}</b> · ${m.n} ${m.n === 1 ? 'envase' : 'envases'}${m.bruto != null ? ` · ${fNum(m.bruto)} g con envase` : ''} → <b>${m.neto != null ? fNum(m.neto) + ' g c/u' : 'falta tara'}</b></span>`).join('')}</td></tr>` : ''}</tbody>`; }).join('');
     return `<section class="ic-g${ie ? ' ip-nueva' : ''}"><header class="ic-gh"><span>${e.nombre}</span><small>tara (envase vacío): ${t ? fNum(t.g, 1) + ' g' : 'sin pesar: los llenos no se pueden descontar'} · ${hs.length} sabores</small></header><div class="ic-wrap"><table class="ic-t ipz-t">
-      <thead><tr><th>Sabor</th><th class="n">Fórmula</th><th class="n">Promedio real</th><th class="n">Diferencia</th><th class="n">Envases pesados</th><th class="n">Tandas</th><th class="n">Rango</th><th class="n">Época cálida / fría</th><th class="c">Muestra</th></tr></thead>${filas}</table></div></section>`;
+      <thead><tr><th>Sabor</th><th class="n">Fórmula</th><th class="n">Promedio real</th><th class="n">Diferencia</th><th class="n">Envases pesados</th><th class="n">Tandas</th><th class="n">Rango</th><th class="n">Cálida / templada / fría</th><th class="c">Muestra</th></tr></thead>${filas}</table></div></section>`;
   }).join('');
   const listosHtml = listos.length ? `<div class="card no-print"><p class="lbl" style="margin-top:0">Muestra suficiente: pasar a la fórmula</p><div class="list">${listos.map((x, i) => `<div class="li static"><span><b>${esc(x.h.nombre)}</b> · ${x.e.nombre}<br><small class="mut">${fNum(x.form)} g → <b>${fNum(x.std)} g</b> (${x.n} envases, ${x.t} tandas)</small></span><button type="button" class="btn ghost iz-inc" data-i="${i}">Incorporar</button></div>`).join('')}</div><p class="hint">Se guarda como versión nueva del helado (la anterior queda en el historial). Cambian los kilos de stock y producción de ese sabor; el costo por envase sigue saliendo del rinde por tanda.</p></div>` : '';
   return { titulo: 'Pesos por sabor', html: `${listosHtml}
@@ -3575,7 +3575,7 @@ V['informe-pesos'] = () => {
     <article class="inf inf-h2">
       <header class="inf-top"><img src="icon-192.png" alt="" onerror="this.remove()"><div><p class="inf-marca">Fatto in Casa · Chascomús</p><h2 class="inf-tit">Pesos promedio por sabor</h2><p class="inf-per">Todas las pesadas registradas hasta el ${fFecha(hoy())} · ${totMed} ${totMed === 1 ? 'medición' : 'mediciones'}</p></div></header>
       ${hojas}
-      <p class="inf-nota">Promedio real = peso neto de helado por envase (peso con envase − tara), promediando todos los envases pesados del sabor. Fórmula = el peso que tiene cargado el helado hoy. Debajo de cada sabor, cada medición: fecha, cuántos envases se pesaron juntos, el peso con envase y el neto por envase. Muestra suficiente (criterio acordado): pote ½ kg, 10 envases de al menos 3 tandas; potecito, 10 de 2 tandas; balde, 4 de 2 tandas; y que la última medición mueva el promedio menos de 15 g en el pote (5 g en el potecito, 90 g en el balde). Ahí el promedio, redondeado a 5 g, pasa a la fórmula como peso estándar, con tu confirmación. Época cálida = octubre a marzo; fría = abril a septiembre: el peso cambia con la estación, para comparar en las revisiones semestrales.</p>
+      <p class="inf-nota">Promedio real = peso neto de helado por envase (peso con envase − tara), promediando todos los envases pesados del sabor. Fórmula = el peso que tiene cargado el helado hoy. Debajo de cada sabor, cada medición: fecha, cuántos envases se pesaron juntos, el peso con envase y el neto por envase. Muestra suficiente (criterio acordado): pote ½ kg, 10 envases de al menos 3 tandas; potecito, 10 de 2 tandas; balde, 4 de 2 tandas; y que la última medición mueva el promedio menos de 15 g en el pote (5 g en el potecito, 90 g en el balde). Ahí el promedio, redondeado a 5 g, pasa a la fórmula como peso estándar, con tu confirmación. Épocas por temperatura: cálida = noviembre a marzo, templada = septiembre y octubre, fría = abril a agosto (el peso cambia con la estación; para comparar en las revisiones semestrales).</p>
       <p class="inf-pie">Generado el ${fFecha(hoy())} · ${esc(APP_VERSION)}</p>
     </article>
     <button class="btn ghost wide no-print" data-go="envases-peso">Cargar una pesada</button>`,
