@@ -208,7 +208,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v91';
+const APP_VERSION = '2.1 (etapa 3) · v92';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -3773,6 +3773,7 @@ V['informe-pesos'] = () => {
   const listosHtml = listos.length ? `<div class="card no-print"><p class="lbl" style="margin-top:0">Muestra suficiente: pasar a la fórmula</p><div class="list">${listos.map((x, i) => `<div class="li static"><span><b>${esc(x.h.nombre)}</b> · ${x.e.nombre}<br><small class="mut">${fNum(x.form)} g → <b>${fNum(x.std)} g</b> (${x.n} envases, ${x.t} tandas)</small></span><button type="button" class="btn ghost iz-inc" data-i="${i}">Incorporar</button></div>`).join('')}</div><p class="hint">Se guarda como versión nueva del helado (la anterior queda en el historial). Cambian los kilos de stock y producción de ese sabor; el costo por envase sigue saliendo del rinde por tanda.</p></div>` : '';
   return { titulo: 'Pesos por sabor', html: `${listosHtml}
     ${(() => { const ys = [...new Set([hoy().slice(0, 4), ...S.helados.flatMap((h) => ENVASES.flatMap((e) => medicionesPeso(h.id, e.id).filter((m) => m.fecha.slice(5, 7) === '11').map((m) => m.fecha.slice(0, 4))))])].sort(); return `<div class="card no-print"><p class="lbl" style="margin-top:0">Noviembre</p><p class="hint" style="margin-top:0">Va en la época intermedia. Si ese año fue caluroso, marcalo y sus pesadas pasan a la cálida (no cambia ninguna pesada, solo cómo se agrupan).</p>${ys.map((y) => `<label class="check"><input type="checkbox" class="iz-nov" data-y="${y}" ${S.config.noviembreCalido?.[y] ? 'checked' : ''}> Noviembre ${y} fue cálido</label>`).join('')}</div>`; })()}
+    ${(() => { const sinT = ENVASES.filter((e) => !promTara(e.id)); const llenosSinT = sinT.filter((e) => S.helados.some((h) => pesadasLlenos(h.id, e.id).length)); return llenosSinT.length ? `<div class="note warn no-print"><b>Falta la tara de: ${llenosSinT.map((e) => e.nombre).join(', ')}.</b> Hay pesadas de envases llenos que no se pueden pasar a neto hasta pesar los vacíos.${llenosSinT.some((e) => e.id === 'pote') ? ' El 4/12 me pasaste: 10 potes ½ kg vacíos con tapa = 45 g. <button type="button" class="linkbtn" id="iz-tara">Cargar esa tara</button>' : ''}</div>` : ''; })()}
     <div class="no-print"><button class="btn primary wide" id="iz-pdf">Guardar PDF</button><p class="hint">Se abre la ventana de imprimir: elegí "Guardar como PDF". Sale en hoja horizontal.</p></div>
     <article class="inf inf-h2">
       <header class="inf-top"><img src="icon-192.png" alt="" onerror="this.remove()"><div><p class="inf-marca">Fatto in Casa · Chascomús</p><h2 class="inf-tit">Pesos promedio por sabor</h2><p class="inf-per">Todas las pesadas registradas hasta el ${fFecha(hoy())} · ${totMed} ${totMed === 1 ? 'medición' : 'mediciones'}</p></div></header>
@@ -3782,6 +3783,7 @@ V['informe-pesos'] = () => {
     </article>
     <button class="btn ghost wide no-print" data-go="envases-peso">Cargar una pesada</button>`,
     after() {
+      const tz = $('#iz-tara'); if (tz) tz.onclick = () => confirmar('Tara del pote ½ kg', 'Se carga un pesaje de envases vacíos: 10 potes ½ kg con tapa = 45 g (4,5 g cada uno), fecha 4/12/2026. Se descuenta de todas las pesadas de potes llenos.', 'Cargar', () => { S.pesajesEnv = S.pesajesEnv || []; S.pesajesEnv.push({ id: uid('pe'), clase: 'vacio', env: 'pote', unidades: 10, g: 45, fecha: '2026-12-04', nota: 'Dato del usuario (4/12/2026), cargado desde el informe de pesos', creado: new Date().toISOString() }); guardar(); toast('Tara cargada', 'ok'); render(); });
       document.querySelectorAll('.iz-nov').forEach((c) => (c.onchange = () => { S.config.noviembreCalido = { ...(S.config.noviembreCalido || {}), [c.dataset.y]: c.checked }; guardar(); render(); }));
       document.querySelectorAll('.iz-inc').forEach((b) => (b.onclick = () => { const x = listos[+b.dataset.i]; const h = x.h;
         confirmar('Peso estándar', `${esc(h.nombre)}, ${x.e.nombre.toLowerCase()}: ${fNum(x.form)} g → ${fNum(x.std)} g. Se crea la versión ${(h.version || 1) + 1} del helado.`, 'Incorporar', () => {
