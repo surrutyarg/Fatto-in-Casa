@@ -204,7 +204,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v86';
+const APP_VERSION = '2.1 (etapa 3) · v87';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -1802,6 +1802,13 @@ V['prod-ver'] = (st) => {
       <label for="rs-g">Gramos guardados</label><input id="rs-g" inputmode="decimal" autocomplete="off" value="${p.resto?.g || ''}" placeholder="ej.: 250">
       <button class="btn primary" id="rs-ok">Guardar</button>${p.resto ? ' <button class="btn ghost danger-t" id="rs-tirar">Se tiró (pasa a merma)</button>' : ''}`}</details>` : ''}
     ${p.tipo === 'helado' && !p.anulada ? (() => { const pend = prodsValidas().filter(baseAbierta); return pend.length ? `<div class="card"><p class="lbl">${basesDe(p).length ? 'Agregar otra base usada' : 'Vincular la base que se usó'}</p>${pend.map((x) => `<label class="check"><input type="checkbox" class="vb" value="${x.id}"> Lote ${loteDe(x)} · ${esc(prodTitulo(x))} <small class="mut">(${fG(kgBaseProd(x))})</small></label>`).join('')}<button class="btn primary" id="vb-ok">Vincular</button></div>` : ''; })() : ''}
+    ${p.tipo === 'helado' && (p.historial || []).length ? `<p class="lbl">Modificaciones</p><div class="list">${p.historial.slice().reverse().map((x) => `<div class="li static"><span>${fFecha(x.hasta.slice(0, 10))} · cambió ${esc(x.cambios.join(', '))}</span><span class="mut">antes: ${esc(ENVASES.filter((e) => x.envases?.[e.id]).map((e) => x.envases[e.id] + ' ' + e.corto.toLowerCase()).join(', ') || '0')}${x.cambios.includes('fecha') ? ' · ' + fFecha(x.fecha) : ''}</span></div>`).join('')}</div>` : ''}
+    ${p.tipo === 'helado' && !p.anulada ? `<details class="card"><summary><b>Modificar esta producción</b> <small class="mut">(envases, fecha o nota)</small></summary><div class="form">
+      <div class="three">${ENVASES.map((e) => `<div><label for="pm-e-${e.id}">${e.corto}</label><input id="pm-e-${e.id}" class="pm-e" data-e="${e.id}" inputmode="numeric" value="${p.envases?.[e.id] || 0}"></div>`).join('')}</div>
+      <label for="pm-f">Fecha</label><input id="pm-f" type="date" value="${esc(p.fecha)}" max="${hoy()}">
+      <label for="pm-n">Nota</label><input id="pm-n" value="${esc(p.nota || '')}" autocomplete="off">
+      <p class="hint">Corrige el stock de helado terminado y de envases, los kilos y la merma de la base. La versión anterior queda guardada en "Modificaciones". Los ingredientes extra no cambian. Si ya hiciste el cierre del lunes después de esta producción, la venta de ese cierre no se recalcula.</p>
+      <button type="button" class="btn primary" id="pm-ok">Guardar cambios</button></div></details>` : ''}
     ${p.anulada ? '<button class="btn ghost wide" id="rean">Volver a activar</button>' : '<button class="btn ghost danger-t wide" id="anular">Anular esta producción</button>'}`,
     after() {
       const a = $('#anular'); if (a) a.onclick = () => confirmar('Anular producción', 'Deja de contar: las materias primas vuelven al stock' + (p.tipo === 'helado' ? ' y los envases se restan' : '') + '. Queda en el historial como anulada y se puede volver a activar.', 'Anular', () => { p.anulada = true; if (p.tipo === 'exprimido') { const c = S.compras.find((x) => x.id === p.compraJugo); if (c) c.anulada = true; } if (p.tipo === 'helado' && p.reglaBase !== 2) { const prev = basesDe(p); vincularBases(p, []); const otro = p.grupo && S.producciones.find((x) => x.grupo === p.grupo && x.id !== p.id && !x.anulada); if (otro) prev.forEach((id) => { const pb = S.producciones.find((x) => x.id === id); if (pb && !pb.usadaEn) pb.usadaEn = otro.id; }); } if (p.tipo === 'base' && p.usadaEn) { const ph = S.producciones.find((x) => x.id === p.usadaEn); if (ph) vincularBases(ph, basesDe(ph).filter((id) => id !== p.id)); p.usadaEn = null; } guardar(); render(); }, true);
@@ -1810,6 +1817,26 @@ V['prod-ver'] = (st) => {
       const rvu = $('#rs-vuelve'); if (rvu) rvu.onclick = () => { delete p.resto.tirado; guardar(); render(); };
       const vb = $('#vb-ok'); if (vb) vb.onclick = () => { const ids = [...document.querySelectorAll('.vb')].filter((c) => c.checked).map((c) => c.value); if (!ids.length) { toast('Marcá la base', 'err'); return; } vincularBases(p, [...basesDe(p), ...ids]); const h = heladoPor(p.helado); if (h && !h.base) h.base = S.producciones.find((x) => x.id === ids[0]).base; guardar(); toast('Base vinculada', 'ok'); render(); };
       const cv = $('#cv-ok'); if (cv) cv.onclick = () => { const ver = +$('#cv-v').value; confirmar('Corregir la versión', `Esta tanda pasa a la versión ${ver}: se devuelven al stock los ingredientes de la v${p.baseVersion} y se descuentan los de la v${ver}. Cambian el peso de la base, lo que queda para los sabores y la merma. Lo anterior queda guardado en "Correcciones".`, 'Corregir', () => { corregirVersionBase(p, ver); guardar(); toast('Tanda corregida', 'ok'); render(); }); };
+      /* Modificar una producción de helado (pedido del usuario 8/12/2026): versión nueva, la anterior en p.historial. */
+      const pm = $('#pm-ok'); if (pm) pm.onclick = () => {
+        const env = Object.fromEntries([...document.querySelectorAll('.pm-e')].map((i) => [i.dataset.e, Math.max(0, Math.round(numIn(i.value)))]));
+        if (!Object.values(env).some((n) => n > 0)) { toast('Tiene que quedar al menos un envase. Si no se hizo, anulala.', 'err'); return; }
+        const fecha = $('#pm-f').value || p.fecha, nota = $('#pm-n').value.trim();
+        const cambios = [...(ENVASES.some((e) => (env[e.id] || 0) !== (p.envases?.[e.id] || 0)) ? ['envases'] : []), ...(fecha !== p.fecha ? ['fecha'] : []), ...(nota !== (p.nota || '') ? ['nota'] : [])];
+        if (!cambios.length) { toast('No cambiaste nada'); return; }
+        const txt = ENVASES.filter((e) => (env[e.id] || 0) !== (p.envases?.[e.id] || 0)).map((e) => `${e.corto}: ${p.envases?.[e.id] || 0} → ${env[e.id] || 0}`).join(', ');
+        verificarIdentidad('Modificar producción', () => {
+          const ant = JSON.parse(JSON.stringify(p)); delete ant.historial;
+          p.historial = [...(p.historial || []), { ...ant, hasta: new Date().toISOString(), cambios }];
+          if (cambios.includes('envases')) {
+            p.consumos = (p.consumos || []).filter((c) => !c.envase); /* se sacan antes de asignar lotes de envases de nuevo */
+            p.envases = env; p.consumos = [...p.consumos, ...consumosEnvases(env)];
+            const h = heladoPor(p.helado); p.kgEstimados = ENVASES.reduce((a, e) => a + (env[e.id] || 0) * (h ? pesoEnvase(h, e.id).g : e.gProv), 0);
+          }
+          p.fecha = fecha; p.nota = nota; p.modificada = new Date().toISOString();
+          guardar(); toast('Producción modificada' + (txt ? ': ' + txt : ''), 'ok'); render();
+        });
+      };
       const cb = $('#cerrar-b'); if (cb) cb.onclick = () => confirmarCierre(p.tipo === 'base' ? [p.id] : basesDe(p));
       const r = $('#rean'); if (r) r.onclick = () => { p.anulada = false; if (p.tipo === 'exprimido') { const c = S.compras.find((x) => x.id === p.compraJugo); if (c) c.anulada = false; } guardar(); toast('Producción activa de nuevo'); render(); };
     } };
