@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v94';
+const APP_VERSION = '2.1 (etapa 3) · v95';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -3826,7 +3826,12 @@ function bienvenida() {
   };
 }
 
+/* Pantalla de apertura con el logo (pedido del usuario 8/12/2026): se ve al menos 1,2 s y se va sola. */
+const T_SPLASH = Date.now();
+function sacarSplash() { const sp = document.getElementById('splash'); if (!sp) return; setTimeout(() => { sp.classList.add('fuera'); setTimeout(() => sp.remove(), 500); }, Math.max(0, 1200 - (Date.now() - T_SPLASH))); }
+setTimeout(sacarSplash, 6000);
 (async function iniciar() {
+  sacarSplash();
   S = await leer();
   if (!S && SEED) S = estadoInicial();
   if (!S) { bienvenida(); return; }

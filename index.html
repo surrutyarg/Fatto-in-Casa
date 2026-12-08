@@ -191,8 +191,10 @@ details summary{cursor:pointer;font-weight:600;padding:6px 0}
 .ip-m{display:inline-block;border-radius:999px;padding:1px 8px;font-size:.68rem;font-weight:700;white-space:nowrap}.ip-m0{background:#f3ece8;color:#8a7a72}.ip-m1{background:#fdf0d6;color:#9a5a00}.ip-m2{background:#e8f1fb;color:#2a4b6b}.ip-m3{background:#e3f3e8;color:#2e7d4f}.ip-m4{background:#fbe3e1;color:#b3261e}.ip-pc-seguro{color:#2e7d4f}.ip-pc-aceptable{color:#9a5a00}.ip-pc-inaceptable{color:#b3261e}
 @media print{.ipz-t tbody.ip-grp{break-inside:avoid}}
 @media print{@page{margin:12mm}html,body{background:#fff!important}.bar,.no-print,#toast,.toast{display:none!important}main{padding:0!important;max-width:none!important}.inf{box-shadow:none;margin:0;padding:0}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+#splash{position:fixed;inset:0;z-index:999;background:#120b09;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;transition:opacity .45s}#splash img{width:min(72vw,340px);height:auto;animation:spl .6s ease-out}#splash p{color:#c9b8ae;font-size:.8rem;letter-spacing:.18em;text-transform:uppercase;margin:0}#splash.fuera{opacity:0;pointer-events:none}@keyframes spl{from{opacity:0;transform:scale(.92)}to{opacity:1;transform:none}}@media print{#splash{display:none}}
 </style>
 </head><body>
+<div id="splash" aria-hidden="true"><img src="icon-512.png" alt=""><p>Chascomús</p></div>
 <header class="bar"><button id="back" aria-label="Volver" hidden>‹</button><h1 id="title">Fatto in Casa</h1><span id="brand"><span>Chascomús</span><img src="icon-192.png" alt="" onerror="this.remove()"></span></header>
 <main id="main" aria-live="polite"><p class="hint">Cargando…</p></main>
 <div id="toast" class="toast" role="status"></div>
@@ -208,7 +210,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v94';
+const APP_VERSION = '2.1 (etapa 3) · v95';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -4026,7 +4028,12 @@ function bienvenida() {
   };
 }
 
+/* Pantalla de apertura con el logo (pedido del usuario 8/12/2026): se ve al menos 1,2 s y se va sola. */
+const T_SPLASH = Date.now();
+function sacarSplash() { const sp = document.getElementById('splash'); if (!sp) return; setTimeout(() => { sp.classList.add('fuera'); setTimeout(() => sp.remove(), 500); }, Math.max(0, 1200 - (Date.now() - T_SPLASH))); }
+setTimeout(sacarSplash, 6000);
 (async function iniciar() {
+  sacarSplash();
   S = await leer();
   if (!S && SEED) S = estadoInicial();
   if (!S) { bienvenida(); return; }

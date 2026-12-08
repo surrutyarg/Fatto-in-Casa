@@ -190,7 +190,9 @@ details summary{cursor:pointer;font-weight:600;padding:6px 0}
 .ip-m{display:inline-block;border-radius:999px;padding:1px 8px;font-size:.68rem;font-weight:700;white-space:nowrap}.ip-m0{background:#f3ece8;color:#8a7a72}.ip-m1{background:#fdf0d6;color:#9a5a00}.ip-m2{background:#e8f1fb;color:#2a4b6b}.ip-m3{background:#e3f3e8;color:#2e7d4f}.ip-m4{background:#fbe3e1;color:#b3261e}.ip-pc-seguro{color:#2e7d4f}.ip-pc-aceptable{color:#9a5a00}.ip-pc-inaceptable{color:#b3261e}
 @media print{.ipz-t tbody.ip-grp{break-inside:avoid}}
 @media print{@page{margin:12mm}html,body{background:#fff!important}.bar,.no-print,#toast,.toast{display:none!important}main{padding:0!important;max-width:none!important}.inf{box-shadow:none;margin:0;padding:0}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+#splash{position:fixed;inset:0;z-index:999;background:#120b09;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;transition:opacity .45s}#splash img{width:min(72vw,340px);height:auto;animation:spl .6s ease-out}#splash p{color:#c9b8ae;font-size:.8rem;letter-spacing:.18em;text-transform:uppercase;margin:0}#splash.fuera{opacity:0;pointer-events:none}@keyframes spl{from{opacity:0;transform:scale(.92)}to{opacity:1;transform:none}}@media print{#splash{display:none}}
 </style>
+<div id="splash" aria-hidden="true"><img src="icon-512.png" alt=""><p>Chascomús</p></div>
 <header class="bar"><button id="back" aria-label="Volver" hidden>‹</button><h1 id="title">Fatto in Casa</h1><span id="brand"><span>Chascomús</span><img src="icon-192.png" alt="" onerror="this.remove()"></span></header>
 <main id="main" aria-live="polite"><p class="hint">Cargando…</p></main>
 <div id="toast" class="toast" role="status"></div>
