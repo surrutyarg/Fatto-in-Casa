@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v95';
+const APP_VERSION = '2.1 (etapa 3) · v96';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -3578,9 +3578,9 @@ V['informe-pesos'] = () => {
     const t = promTara(e.id); const hs = todos.filter((h) => enLinea(h, e.id));
     const filas = hs.map((h) => { const ms = medicionesPeso(h.id, e.id); totMed += ms.length; const pp = pesoPromedio(h.id, e.id); const vals = ms.filter((m) => m.neto != null).map((m) => m.neto);
       const em = estadoMuestra(h.id, e.id); const form = h.pesos?.[e.id] ?? e.gProv; const std = Math.round((em.tot?.g || 0) / 5) * 5;
-      const [mt, mc] = !em.tot?.n ? (pp?.n ? ['falta tara', 'ip-m0'] : ['sin pesadas', 'ip-m0']) : [em.niv.txt + (em.ok && Math.abs(std - form) < 5 ? ' · en la fórmula' : ''), em.niv.cls];
+      const [mt, mc] = !em.tot?.n ? (pp?.faltaTara ? ['falta tara', 'ip-m1'] : ['sin pesadas', 'ip-m0']) : [em.niv.txt + (em.ok && Math.abs(std - form) < 5 ? ' · en la fórmula' : ''), em.niv.cls];
       if (em.ok && Math.abs(std - form) >= 5) listos.push({ h, e, std, form, n: em.tot.n, t: em.tandas });
-      return `<tbody class="ip-grp"><tr class="ip-sab"><td><b>${esc(h.nombre)}</b></td><td class="n">${fNum(form)} g</td><td class="n"><b class="ip-prom ${em.tot?.n ? 'ip-pc-' + em.niv.k : ''}">${pp?.n ? fNum(pp.g) + ' g' : '–'}</b></td><td class="n">${pp?.n ? `${pp.g >= form ? '+' : ''}${fNum(pp.g - form)} g` : ''}</td><td class="n">${fNum(pp?.n || 0)}</td><td class="n">${em.tandas}</td><td class="n">${vals.length > 1 ? `${fNum(Math.min(...vals))} – ${fNum(Math.max(...vals))} g` : ''}</td><td class="n">${['calida', 'templada', 'fria'].map((k) => (em.ep[k] ? fNum(em.ep[k].g) : '–')).join(' / ')}</td><td class="c"><span class="ip-m ${mc}">${mt}</span></td></tr>
+      return `<tbody class="ip-grp"><tr class="ip-sab"><td><b>${esc(h.nombre)}</b></td><td class="n">${fNum(form)} g</td><td class="n"><b class="ip-prom ${em.tot?.n ? 'ip-pc-' + em.niv.k : ''}">${pp?.n ? fNum(pp.g) + ' g' : (() => { const ll = pesadasLlenos(h.id, e.id); const u = ll.reduce((a, x) => a + x.unidades, 0); return u ? `${fNum(ll.reduce((a, x) => a + x.g, 0) / u)} g <small class="mut">con envase (falta tara)</small>` : '–'; })()}</b></td><td class="n">${pp?.n ? `${pp.g >= form ? '+' : ''}${fNum(pp.g - form)} g` : ''}</td><td class="n">${fNum(pp?.n || pesadasLlenos(h.id, e.id).reduce((a, x) => a + x.unidades, 0))}</td><td class="n">${em.tandas}</td><td class="n">${vals.length > 1 ? `${fNum(Math.min(...vals))} – ${fNum(Math.max(...vals))} g` : ''}</td><td class="n">${['calida', 'templada', 'fria'].map((k) => (em.ep[k] ? fNum(em.ep[k].g) : '–')).join(' / ')}</td><td class="c"><span class="ip-m ${mc}">${mt}</span></td></tr>
         ${ms.length ? `<tr class="ip-med"><td colspan="9">${ms.map((m) => `<span class="ip-chip"><b>${fFecha(m.fecha).slice(0, 5)}</b> · ${m.n} ${m.n === 1 ? 'envase' : 'envases'}${m.bruto != null ? ` · ${fNum(m.bruto)} g con envase` : ''} → <b>${m.neto != null ? fNum(m.neto) + ' g c/u' : 'falta tara'}</b></span>`).join('')}</td></tr>` : ''}</tbody>`; }).join('');
     return `<section class="ic-g${ie ? ' ip-nueva' : ''}"><header class="ic-gh"><span>${e.nombre}</span><small>tara (envase vacío): ${t ? fNum(t.g, 1) + ' g' : 'sin pesar: los llenos no se pueden descontar'} · ${hs.length} sabores</small></header><div class="ic-wrap"><table class="ic-t ipz-t">
       <thead><tr><th>Sabor</th><th class="n">Fórmula</th><th class="n">Promedio real</th><th class="n">Diferencia</th><th class="n">Envases pesados</th><th class="n">Tandas</th><th class="n">Rango</th><th class="n">Cálida / intermedia / fría</th><th class="c">Peso real</th></tr></thead>${filas}</table></div></section>`;
