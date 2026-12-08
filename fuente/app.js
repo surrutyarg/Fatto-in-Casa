@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v84';
+const APP_VERSION = '2.1 (etapa 3) · v85';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -3416,23 +3416,31 @@ V['informe-plan'] = (st) => {
   const ids = [...new Set(vs.flatMap((v) => Object.keys(v.out)))].map(heladoPor).filter(Boolean).sort((a, b) => pos(a.id) - pos(b.id) || a.nombre.localeCompare(b.nombre));
   const u = (h, x, e) => Math.floor((x?.venv?.[e] || 0) * porVuelta(h, e) + 1e-9);
   const th = (l, k) => `<th class="c ${k ? '' : 'ip-w1'}">${k ? 'Semana' : 'Esta semana'}<br><b>${fS(l)}</b><br><span class="ic-st ${vs[k].confirmado ? 'ok' : ''}">${vs[k].confirmado ? 'fijo' : 'provisorio'}</span></th>`;
-  const celU = (h, x, e, k) => { const v = x?.venv?.[e] || 0; return `<td class="c ${k ? '' : 'ip-w1'}">${v > 0 ? `<span class="ic-pill ${k ? 'ip-p2' : ''}">${u(h, x, e)}</span><small>${v} ${v === 1 ? 'vuelta' : 'vueltas'}</small>` : '<span class="ic-nada">·</span>'}</td>`; };
+  const th2 = (l, k) => `<th class="c ${k ? '' : 'ip-w1'}">${k ? 'Sem.' : 'Esta sem.'} <b>${fS(l)}</b><br><span class="ic-st ${vs[k].confirmado ? 'ok' : ''}">${vs[k].confirmado ? 'fijo' : 'provisorio'}</span></th>`;
+  const celU = (h, x, e, k) => { const v = x?.venv?.[e] || 0; return `<td class="c ${k ? '' : 'ip-w1'}">${v > 0 ? `<span class="ic-pill ${k ? 'ip-p2' : ''}">${u(h, x, e)}</span><small class="ip-v">${v} v.</small>` : '<span class="ic-nada">·</span>'}</td>`; };
   const ENVN = { pote: ['Pote ½ kg', 'potes'], balde: ['Balde 3 kg', 'baldes'], potecito: ['Potecito 180 g', 'potecitos'] };
-  const bloques = ENVASES.map((e) => {
-    const hs = ids.filter((h) => vs.some((v) => v.out[h.id]?.venv?.[e.id] > 0));
-    if (!hs.length) return '';
-    const tot = vs.map((v) => hs.reduce((a, h) => a + u(h, v.out[h.id], e.id), 0)), totV = vs.map((v) => hs.reduce((a, h) => a + (v.out[h.id]?.venv?.[e.id] || 0), 0));
-    return `<section class="ic-g"><header class="ic-gh"><span>${ENVN[e.id][0]}</span><small>esta semana: ${fNum(tot[0])} ${ENVN[e.id][1]} (${totV[0]} ${totV[0] === 1 ? 'vuelta' : 'vueltas'})</small></header><div class="ic-wrap"><table class="ic-t"><colgroup><col class="ic-c1"><col>${sems.map(() => '<col class="ic-cw">').join('')}<col class="ic-ct"></colgroup>
-      <thead><tr><th>Sabor</th><th class="n">Stock hoy</th>${sems.map(th).join('')}<th class="c ic-tot">Total 4 semanas</th></tr></thead><tbody>
-      ${hs.map((h) => { const t = vs.reduce((a, v) => a + u(h, v.out[h.id], e.id), 0), tv = vs.reduce((a, v) => a + (v.out[h.id]?.venv?.[e.id] || 0), 0); return `<tr><td><b>${esc(h.nombre)}</b></td><td class="n">${fNum(stockHelado(h.id, e.id))}</td>${vs.map((v, k) => celU(h, v.out[h.id], e.id, k)).join('')}<td class="c ic-tot"><b>${fNum(t)}</b><small>${tv} ${tv === 1 ? 'vuelta' : 'vueltas'}</small></td></tr>`; }).join('')}
-      <tr class="ip-tot"><td>Total</td><td></td>${vs.map((_, k) => `<td class="c ${k ? '' : 'ip-w1'}"><b>${fNum(tot[k])}</b><small>${totV[k]} v.</small></td>`).join('')}<td class="c ic-tot"><b>${fNum(tot.reduce((a, b) => a + b, 0))}</b><small>${totV.reduce((a, b) => a + b, 0)} v.</small></td></tr></tbody></table></div></section>`;
+  /* Pedido del usuario 8/12/2026: una hoja por envase con TODOS los sabores de la línea (aunque no haya que fabricar),
+     y como referencia la venta de la misma semana de la temporada anterior y el promedio de las últimas 4 semanas; el stock a la derecha. */
+  const La = isoMas(lunes, -364); const vAnt = ventaSemanaReal(La); const p4 = promSemanas(lunes, 4);
+  const todos = S.helados.filter((h) => h.activa !== false).sort((a, b) => pos(a.id) - pos(b.id) || a.nombre.localeCompare(b.nombre));
+  const ref = (n) => (n == null ? '<span class="ic-nada">—</span>' : fNum(n, n % 1 && n < 10 ? 1 : 0));
+  const bloques = ENVASES.map((e, ie) => {
+    const lista = todos;
+    const tot = vs.map((v) => lista.reduce((a, h) => a + u(h, v.out[h.id], e.id), 0)), totV = vs.map((v) => lista.reduce((a, h) => a + (v.out[h.id]?.venv?.[e.id] || 0), 0));
+    const antOk = vAnt && !vAnt.cerrada && vAnt.env?.includes(e.id), p4Ok = p4.cnt[e.id] > 0;
+    const sumA = antOk ? lista.reduce((a, h) => a + (vAnt.res[h.id]?.[e.id] || 0), 0) : null, sumP = p4Ok ? lista.reduce((a, h) => a + (p4.res[h.id]?.[e.id] || 0), 0) : null, sumS = lista.reduce((a, h) => a + stockHelado(h.id, e.id), 0);
+    return `<section class="ic-g ip-hoja${ie ? ' ip-nueva' : ''}"><header class="ic-gh"><span>${ENVN[e.id][0]}</span><small>esta semana: ${fNum(tot[0])} ${ENVN[e.id][1]} (${totV[0]} ${totV[0] === 1 ? 'vuelta' : 'vueltas'})</small></header><div class="ic-wrap"><table class="ic-t ip-t"><colgroup><col class="ip-c1"><col class="ip-cr"><col class="ip-cr">${sems.map(() => '<col class="ip-cw">').join('')}<col class="ip-ct"><col class="ip-cs"></colgroup>
+      <thead><tr><th>Sabor</th><th class="c ip-ref">Misma sem. temp. ant.<br><small>${antOk ? fS(La) : 'sin dato'}</small></th><th class="c ip-ref">Prom. últimas 4 sem.<br><small>${p4Ok ? 'por semana' : 'sin dato'}</small></th>${sems.map(th2).join('')}<th class="c ic-tot">Total 4 sem.</th><th class="c ip-stk">Stock hoy</th></tr></thead><tbody>
+      ${lista.map((h) => { const x0 = vs.reduce((a, v) => a + u(h, v.out[h.id], e.id), 0), tv = vs.reduce((a, v) => a + (v.out[h.id]?.venv?.[e.id] || 0), 0); const st = stockHelado(h.id, e.id);
+        return `<tr><td><b>${esc(h.nombre)}</b></td><td class="c ip-ref">${ref(antOk ? vAnt.res[h.id]?.[e.id] || 0 : null)}</td><td class="c ip-ref">${ref(p4Ok ? p4.res[h.id]?.[e.id] || 0 : null)}</td>${vs.map((v, k) => celU(h, v.out[h.id], e.id, k)).join('')}<td class="c ic-tot">${x0 ? `<b>${fNum(x0)}</b> <small class="ip-v">${tv} v.</small>` : '<span class="ic-nada">·</span>'}</td><td class="c ip-stk"><b class="${st < 0 ? 'crit-t' : ''}">${fNum(st)}</b></td></tr>`; }).join('')}
+      <tr class="ip-tot"><td>Total</td><td class="c ip-ref">${ref(sumA)}</td><td class="c ip-ref">${ref(sumP)}</td>${vs.map((_, k) => `<td class="c ${k ? '' : 'ip-w1'}"><b>${fNum(tot[k])}</b> <small class="ip-v">${totV[k]} v.</small></td>`).join('')}<td class="c ic-tot"><b>${fNum(tot.reduce((a, b) => a + b, 0))}</b> <small class="ip-v">${totV.reduce((a, b) => a + b, 0)} v.</small></td><td class="c ip-stk"><b>${fNum(sumS)}</b></td></tr></tbody></table></div></section>`;
   }).join('');
   /* Semielaborados: vueltas por base (3 vueltas = 1 tanda), semana a semana */
   const bases = {}; vs.forEach((v, k) => { for (const h of ids) { const x = v.out[h.id]; if (!(x?.vueltas > 0)) continue; const id = h.base || '—'; (bases[id] = bases[id] || [0, 0, 0, 0])[k] += x.vueltas; } });
   const bIds = Object.keys(bases).sort();
-  const semi = bIds.length ? `<section class="ic-g"><header class="ic-gh"><span>Bases (semielaborados)</span><small>esta semana: ${fT(bIds.reduce((a, id) => a + bases[id][0], 0))} tandas</small></header><div class="ic-wrap"><table class="ic-t"><colgroup><col class="ic-c1"><col>${sems.map(() => '<col class="ic-cw">').join('')}<col class="ic-ct"></colgroup>
-    <thead><tr><th>Base</th><th class="n">Kg por tanda</th>${sems.map(th).join('')}<th class="c ic-tot">Total 4 semanas</th></tr></thead><tbody>
-    ${bIds.map((id) => { const b = baseActiva(id); const r = bases[id]; const t = r.reduce((a, x) => a + x, 0); return `<tr><td><b>${b ? esc(b.nombre) : 'Sin base asignada'}</b>${b ? `<small class="ic-nota">${esc(b.id)}</small>` : ''}</td><td class="n">${b ? fNum((b.rendimiento || b.suma || 0) / 1000, 2) : '—'}</td>${r.map((v, k) => `<td class="c ${k ? '' : 'ip-w1'}">${v > 0 ? `<span class="ic-pill ${k ? 'ip-p2' : ''}">${fT(v)} ${v > 3 ? 'tandas' : 'tanda'}</span><small>${v} vueltas</small>` : '<span class="ic-nada">·</span>'}</td>`).join('')}<td class="c ic-tot"><b>${fT(t)}</b><small>${t} vueltas</small></td></tr>`; }).join('')}</tbody></table></div></section>` : '';
+  const semi = bIds.length ? `<section class="ic-g ip-hoja ip-nueva"><header class="ic-gh"><span>Bases (semielaborados)</span><small>esta semana: ${fT(bIds.reduce((a, id) => a + bases[id][0], 0))} tandas</small></header><div class="ic-wrap"><table class="ic-t ip-t"><colgroup><col class="ic-c1"><col>${sems.map(() => '<col class="ic-cw">').join('')}<col class="ic-ct"></colgroup>
+    <thead><tr><th>Base</th><th class="n">Kg por tanda</th>${sems.map(th2).join('')}<th class="c ic-tot">Total 4 sem.</th></tr></thead><tbody>
+    ${bIds.map((id) => { const b = baseActiva(id); const r = bases[id]; const t = r.reduce((a, x) => a + x, 0); return `<tr><td><b>${b ? esc(b.nombre) : 'Sin base asignada'}</b>${b ? `<small class="ip-v">${esc(b.id)}</small>` : ''}</td><td class="n">${b ? fNum((b.rendimiento || b.suma || 0) / 1000, 2) : '—'}</td>${r.map((v, k) => `<td class="c ${k ? '' : 'ip-w1'}">${v > 0 ? `<span class="ic-pill ${k ? 'ip-p2' : ''}">${fT(v)} ${v > 3 ? 'tandas' : 'tanda'}</span><small class="ip-v">${v} v.</small>` : '<span class="ic-nada">·</span>'}</td>`).join('')}<td class="c ic-tot"><b>${fT(t)}</b> <small class="ip-v">${t} v.</small></td></tr>`; }).join('')}</tbody></table></div></section>` : '';
   const v0 = Object.values(vs[0].out).reduce((a, x) => a + (x.vueltas || 0), 0), v4 = vs.reduce((a, v) => a + Object.values(v.out).reduce((b, x) => b + (x.vueltas || 0), 0), 0);
   const uE = (e) => ids.reduce((a, h) => a + u(h, vs[0].out[h.id], e), 0);
   return { titulo: 'Informe del plan', html: `
@@ -3441,18 +3449,18 @@ V['informe-plan'] = (st) => {
       <button class="btn primary wide" id="ip-pdf">Guardar PDF</button>
       <p class="hint">Se abre la ventana de imprimir: elegí "Guardar como PDF". Sale en hoja horizontal.</p>
     </div>
-    <article class="inf inf-h2">
+    <article class="inf inf-h2 ip-art">
       <header class="inf-top"><img src="icon-192.png" alt="" onerror="this.remove()"><div><p class="inf-marca">Fatto in Casa · Chascomús</p><h2 class="inf-tit">Plan de producción</h2><p class="inf-per">4 semanas: del ${fFecha(lunes)} al ${fFecha(MAS(lunes, 27))} · <span class="ip-dest">esta semana destacada</span></p></div></header>
       <div class="inf-kpis">${infKpi('Esta semana', `${v0} vueltas`, `${fT(v0)} tandas`)}${infKpi('Potes ½ kg', fNum(uE('pote')), 'esta semana')}${infKpi('Baldes y potecitos', `${fNum(uE('balde'))} b. · ${fNum(uE('potecito'))} pc.`, 'esta semana')}${infKpi('4 semanas', `${v4} vueltas`, `${vs.filter((v) => v.confirmado).length} de 4 semanas confirmadas`)}</div>
-      ${bloques || '<p class="inf-vacio">No hay producción planeada para estas semanas.</p>'}${semi}
-      <p class="inf-nota">Cada casillero: unidades a fabricar y, abajo, las vueltas (1 vuelta = 3 potes, ½ balde o 10 potecitos, o el rinde propio del sabor). La semana en curso descuenta el stock contado; las otras 3 son provisorias y descuentan lo que se calcula que va a sobrar. Si adelantás un sabor, corregí el plan y las semanas siguientes se recalculan. 3 vueltas = 1 tanda de base.</p>
+      ${bloques}${semi}
+      <p class="inf-nota ip-nota">Referencias: "Misma semana temp. anterior" = lo que se vendió la semana del ${fFecha(La)} (un año antes de esta semana); "Promedio últimas 4 sem." = venta promedio por semana de las 4 semanas anteriores con datos${p4.semanas.length ? ` (${p4.semanas.map((l) => fS(l)).reverse().join(', ')})` : ''}. Cada casillero: unidades a fabricar y, abajo, las vueltas (1 vuelta = 3 potes, ½ balde o 10 potecitos, o el rinde propio del sabor). La semana en curso descuenta el stock contado; las otras 3 son provisorias y descuentan lo que se calcula que va a sobrar. Si adelantás un sabor, corregí el plan y las semanas siguientes se recalculan. 3 vueltas = 1 tanda de base.</p>
       <p class="inf-pie">Generado el ${fFecha(hoy())} · ${esc(APP_VERSION)}</p>
     </article>
     <button class="btn ghost wide no-print" data-go="plan" data-lunes="${lunes}" data-cuatro="1">Ver o corregir el plan</button>
     <button class="btn ghost wide no-print" data-go="informe-compras" data-lunes="${lunes}">PDF de compras de estas 4 semanas</button>`,
     after() {
       document.querySelectorAll('[data-ipl]').forEach((b) => (b.onclick = () => reemplazar('informe-plan', { lunes: b.dataset.ipl })));
-      $('#ip-pdf').onclick = () => { const pg = document.createElement('style'); pg.textContent = '@page{size:A4 landscape;margin:9mm}'; document.head.appendChild(pg); const t0 = document.title; document.title = `Fatto in Casa - Plan de produccion desde ${fFecha(lunes)}`.replace(/\//g, '-'); const fin = () => { document.title = t0; pg.remove(); window.removeEventListener('afterprint', fin); }; window.addEventListener('afterprint', fin); setTimeout(() => window.print(), 50); };
+      $('#ip-pdf').onclick = () => { const pg = document.createElement('style'); pg.textContent = '@page{size:A4 landscape;margin:7mm}'; document.head.appendChild(pg); const t0 = document.title; document.title = `Fatto in Casa - Plan de produccion desde ${fFecha(lunes)}`.replace(/\//g, '-'); const fin = () => { document.title = t0; pg.remove(); window.removeEventListener('afterprint', fin); }; window.addEventListener('afterprint', fin); setTimeout(() => window.print(), 50); };
     } };
 };
 /* Carga rápida de "Cómo viene" (presentación de compra) para todas las materias primas juntas. */
