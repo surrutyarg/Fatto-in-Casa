@@ -194,7 +194,7 @@ details summary{cursor:pointer;font-weight:600;padding:6px 0}
 #splash{position:fixed;inset:0;z-index:999;background:#120b09;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;transition:opacity .45s}#splash img{width:min(72vw,340px);height:auto;animation:spl .6s ease-out}#splash p{color:#c9b8ae;font-size:.8rem;letter-spacing:.18em;text-transform:uppercase;margin:0}#splash.fuera{opacity:0;pointer-events:none}@keyframes spl{from{opacity:0;transform:scale(.92)}to{opacity:1;transform:none}}@media print{#splash{display:none}}
 </style>
 </head><body>
-<div id="splash" aria-hidden="true"><img src="icon-512.png" alt=""><p>Chascomús</p></div>
+<div id="splash" aria-hidden="true"><img src="icon-512.png" alt=""><p>Chascomús</p><p id="splash-v" style="letter-spacing:.08em;opacity:.75;text-transform:none"></p></div>
 <header class="bar"><button id="back" aria-label="Volver" hidden>‹</button><h1 id="title">Fatto in Casa</h1><span id="brand"><span>Chascomús</span><img src="icon-192.png" alt="" onerror="this.remove()"></span></header>
 <main id="main" aria-live="polite"><p class="hint">Cargando…</p></main>
 <div id="toast" class="toast" role="status"></div>
@@ -210,7 +210,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v98';
+const APP_VERSION = '2.1 (etapa 3) · v99';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -4048,6 +4048,7 @@ function bienvenida() {
 
 /* Pantalla de apertura con el logo (pedido del usuario 8/12/2026): se ve al menos 1,2 s y se va sola. */
 const T_SPLASH = Date.now();
+{ const sv = document.getElementById('splash-v'); if (sv) sv.textContent = (APP_VERSION.match(/v\d+/) || [''])[0]; }
 function sacarSplash() { const sp = document.getElementById('splash'); if (!sp) return; setTimeout(() => { sp.classList.add('fuera'); setTimeout(() => sp.remove(), 500); }, Math.max(0, 1200 - (Date.now() - T_SPLASH))); }
 setTimeout(sacarSplash, 6000);
 (async function iniciar() {
