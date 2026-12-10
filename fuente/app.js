@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v100';
+const APP_VERSION = '2.1 (etapa 3) · v101';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -314,10 +314,41 @@ V.stock = (st) => {
     <p class="hint">Tocá uno para corregir con lo que pesaste.</p><div class="list">${FRUTAS.map((f) => { const m = mpPor(f.jugo.id); if (!m) return ''; const s = stockMP(m.id); const pr = ultimoPrecio(m.id); return `<button class="li" data-go="ajuste" data-tipo="mp" data-ref="${m.id}"><span>${esc(m.nombre)}<small class="mut"> · ${pr ? fPesos(pr.porKg) + '/kg' : 'sin costo todavía'}</small></span><span class="qty ${s < 0 ? 'crit' : ''}">${fCant(s, m.unidad)}</span></button>`; }).join('')}</div><button class="btn ghost wide" data-go="producir" data-tab="exprimido">Preparar fruta</button>`;
   }
   const nSemi = prodsValidas().filter(baseAbierta).length + restosDisponibles().length;
-  return { titulo: 'Stock', html: `<div class="seg seg3" role="tablist"><button role="tab" aria-selected="${tab === 'mp'}" data-tab-set="mp">Materias primas</button><button role="tab" aria-selected="${tab === 'semi'}" data-tab-set="semi">Semielaborados${nSemi ? ` (${nSemi})` : ''}</button><button role="tab" aria-selected="${tab === 'helado'}" data-tab-set="helado">Terminado</button></div>${body}`,
+  return { titulo: 'Stock', html: `<div class="seg seg3" role="tablist"><button role="tab" aria-selected="${tab === 'mp'}" data-tab-set="mp">Materias primas</button><button role="tab" aria-selected="${tab === 'semi'}" data-tab-set="semi">Semielaborados${nSemi ? ` (${nSemi})` : ''}</button><button role="tab" aria-selected="${tab === 'helado'}" data-tab-set="helado">Terminado</button></div>${body}<button class="btn ghost wide" data-go="cambios-stock" style="margin-top:12px">Resumen de cambios de stock y motivos</button>`,
     after() { document.querySelectorAll('.cb-semi').forEach((b) => (b.onclick = () => confirmarCierre([b.dataset.id]))); } };
 };
 
+/* Resumen de cambios de stock por motivo (pedido del usuario 10/12/2026): ajustes de materias primas, fruta preparada, bases y helado terminado.
+   No entra el stock inicial (es la carga de arranque, no un cambio). Valor en $ estimado al último precio (materias primas y jugos). */
+function cambiosStock(r) {
+  const xs = [];
+  for (const a of S.ajustes || []) { if (a.anulada || a.motivo === 'Stock inicial' || !enRango(a.fecha, r)) continue;
+    if (a.tipo === 'mp') { const m = mpPor(a.ref); const pr = ultimoPrecio(a.ref); const semi = JUGOS.includes(a.ref) || FRUTAS.some((f) => f.jugo.id === a.ref);
+      xs.push({ fecha: a.fecha, cat: semi ? 'Fruta preparada' : 'Materias primas', que: m?.nombre || '?', delta: a.delta, txt: fCant(a.delta, m?.unidad || 'g'), pesos: pr && m?.unidad !== 'u' ? (a.delta * pr.porKg) / 1000 : null, motivo: a.motivo || 'Sin motivo', nota: a.nota || '', calc: fCant(a.calculado, m?.unidad || 'g'), cont: fCant(a.contado, m?.unidad || 'g') }); }
+    else if (a.tipo === 'helado') { const e = ENVASES.find((x) => x.id === a.envase);
+      xs.push({ fecha: a.fecha, cat: 'Helado terminado', que: `${heladoPor(a.ref)?.nombre || '?'} · ${e?.corto || ''}`, delta: a.delta, txt: `${a.delta > 0 ? '+' : ''}${a.delta} u.`, pesos: null, motivo: a.motivo || 'Sin motivo', nota: a.nota || '', calc: a.calculado + ' u.', cont: a.contado + ' u.' }); } }
+  for (const p of prodsValidas()) for (const a of p.ajustesKg || []) { if (a.anulado || !enRango(a.fecha, r)) continue;
+    xs.push({ fecha: a.fecha, cat: 'Bases', que: `${baseActiva(p.base)?.nombre || prodTitulo(p)} · lote ${loteDe(p)}`, delta: a.delta, txt: `${a.delta > 0 ? '+' : ''}${fG(a.delta)}`, pesos: null, motivo: a.motivo, nota: a.nota || '', calc: fG(a.calculado), cont: fG(a.contado) }); }
+  return xs.sort((a, b) => b.fecha.localeCompare(a.fecha));
+}
+V['cambios-stock'] = (st) => {
+  const per = st.per || 'mes', ref = st.ref || hoy(); const r = rangoRep(per, ref); const xs = cambiosStock(r);
+  const porMot = {}; for (const x of xs) { const o = (porMot[x.motivo] = porMot[x.motivo] || { n: 0, menos: 0, mas: 0, pesos: 0 }); o.n++; if (x.delta < 0) o.menos++; else o.mas++; if (x.pesos != null) o.pesos += x.pesos; }
+  const CATS = ['Materias primas', 'Fruta preparada', 'Bases', 'Helado terminado'];
+  const sgn = (v) => (v > 0 ? '+' : v < 0 ? '−' : '') + fPesos(Math.abs(v));
+  return { titulo: 'Cambios de stock', html: `
+    <div class="chips" role="group" aria-label="Período">${[...REP_PER, ['todo', 'Todo']].map(([k, t]) => `<button type="button" class="chip" aria-pressed="${k === per}" data-cp="${k}">${t}</button>`).join('')}</div>
+    ${per === 'todo' ? '' : `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0"><button type="button" class="btn ghost" data-cr="${r.prev}" aria-label="Anterior">‹</button><b>${esc(r.txt)}</b><button type="button" class="btn ghost" data-cr="${r.next}" aria-label="Siguiente">›</button></div>`}
+    <p class="hint">Cada vez que corregiste el stock a mano (materias primas, fruta preparada, bases o helado), con su motivo. No incluye el stock inicial. El valor en $ es aproximado, al último precio de compra.</p>
+    ${xs.length ? `<p class="lbl">Por motivo</p><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Motivo</th><th class="n">Cambios</th><th class="n">Faltó</th><th class="n">Sobró</th><th class="n">Valor $</th></tr></thead><tbody>${Object.entries(porMot).sort((a, b) => b[1].n - a[1].n).map(([m, o]) => `<tr><td>${esc(m)}</td><td class="n">${o.n}</td><td class="n">${o.menos}</td><td class="n">${o.mas}</td><td class="n">${o.pesos ? sgn(o.pesos) : '–'}</td></tr>`).join('')}</tbody></table></div>
+    <p class="lbl">Por tipo</p><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Tipo</th><th class="n">Cambios</th><th class="n">Valor $</th></tr></thead><tbody>${CATS.map((c) => { const ys = xs.filter((x) => x.cat === c); const v = ys.reduce((a, x) => a + (x.pesos || 0), 0); return `<tr><td>${c}</td><td class="n">${ys.length}</td><td class="n">${v ? sgn(v) : '–'}</td></tr>`; }).join('')}</tbody></table></div>
+    ${CATS.filter((c) => xs.some((x) => x.cat === c)).map((c) => `<h2 class="sec">${c}</h2><div class="list">${xs.filter((x) => x.cat === c).map((x) => `<div class="li static"><span>${esc(x.que)}<small class="mut"> · ${fFecha(x.fecha)} · ${esc(x.motivo)}${x.nota ? ' · ' + esc(x.nota) : ''}<br>calculado ${x.calc} → contado ${x.cont}</small></span><span class="qty ${x.delta < 0 ? 'crit' : ''}">${x.txt}${x.pesos ? `<small>${sgn(x.pesos)}</small>` : ''}</span></div>`).join('')}</div>`).join('')}`
+    : '<div class="empty"><p>No hubo cambios de stock en este período.</p></div>'}`,
+    after() {
+      document.querySelectorAll('[data-cp]').forEach((b) => (b.onclick = () => reemplazar('cambios-stock', { per: b.dataset.cp, ref })));
+      document.querySelectorAll('[data-cr]').forEach((b) => (b.onclick = () => reemplazar('cambios-stock', { per, ref: b.dataset.cr })));
+    } };
+};
 V['ajuste-base'] = (st) => {
   const p = S.producciones.find((x) => x.id === st.id); if (!p) return { titulo: 'Corregir base', html: '<p>No encontrada.</p>' };
   const actual = quedaBase(p); const nom = baseActiva(p.base)?.nombre || prodTitulo(p);
@@ -326,7 +357,7 @@ V['ajuste-base'] = (st) => {
       <p>La app calcula que quedan <b>${fG(actual)}</b> (la tanda: ${fG(kgBaseProd(p))} según la fórmula${ajusteKgBase(p) ? ' y las correcciones' : ''}).</p>
       <label for="ab-c">Lo que quedó de verdad (kg)</label><input id="ab-c" inputmode="decimal" required autocomplete="off" placeholder="ej.: 4,8">
       <label for="ab-f">Fecha</label><input id="ab-f" type="date" value="${hoy()}" required>
-      <label for="ab-m">Motivo</label><select id="ab-m"><option>Pesé y rindió distinto</option><option>Jugo o fruta distinta a la fórmula</option><option>Error de carga</option><option>Otro</option></select>
+      <label for="ab-m">Motivo</label><select id="ab-m"><option>Ajuste de stock</option><option>Pesé y rindió distinto</option><option>Jugo o fruta distinta a la fórmula</option><option>Error de carga</option><option>Otro</option></select>
       <label for="ab-n">Nota (opcional)</label><input id="ab-n" autocomplete="off">
       <p class="hint">Cambia el rendimiento real de esta tanda: los sabores descuentan de lo que quedó y, al cerrar la base, lo que sobre es merma. Las materias primas usadas no cambian, así que el costo de la tanda se reparte sobre los kilos reales.</p>
       <button class="btn primary wide" type="submit">Guardar</button></form>
@@ -354,7 +385,7 @@ V.ajuste = (st) => {
       <input id="aj-c" inputmode="decimal" required autocomplete="off" placeholder="${enKg ? 'ej.: 12,5' : 'ej.: 8'}">
       <label for="aj-f">Fecha</label><input id="aj-f" type="date" value="${hoy()}" required>
       <label for="aj-m">Motivo</label>
-      <select id="aj-m"><option>Conteo físico</option><option>Merma o descarte</option><option>Error de carga</option><option>Stock inicial</option><option>Otro</option></select>
+      <select id="aj-m"><option>Ajuste de stock</option><option>Conteo físico</option><option>Merma o descarte</option><option>Error de carga</option><option>Stock inicial</option><option>Otro</option></select>
       <label for="aj-n">Nota (opcional)</label><input id="aj-n" autocomplete="off">
       <button class="btn primary wide" type="submit">Guardar conteo</button>
     </form>
@@ -3077,6 +3108,7 @@ V.respaldo = () => {
 /* ===================== Reportes (solo lectura) ===================== */
 const isoMas = (iso, d) => { const x = new Date(iso + 'T12:00:00'); x.setDate(x.getDate() + d); return x.toISOString().slice(0, 10); };
 function rangoRep(per, ref) {
+  if (per === 'todo') return { desde: '0000-01-01', hasta: '9999-12-31', txt: 'Todo', prev: ref, next: ref };
   const d = new Date(ref + 'T12:00:00');
   if (per === 'dia') return { desde: ref, hasta: ref, txt: fFecha(ref), prev: isoMas(ref, -1), next: isoMas(ref, 1) };
   if (per === 'semana') { const l = lunesDe(ref); return { desde: l, hasta: isoMas(l, 6), txt: `Semana del ${fFecha(l)} al ${fFecha(isoMas(l, 6))}`, prev: isoMas(l, -7), next: isoMas(l, 7) }; }
