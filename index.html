@@ -94,7 +94,7 @@ legend{font-size:.86rem;font-weight:650;padding:0 6px}
 .tbl-wrap{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--sh)}
 .card .tbl-wrap{border:0;border-radius:0;box-shadow:none}
 .tbl{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
-.tbl th,.tbl td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.tbl-mp th,.tbl-mp td{padding:7px 6px!important;font-size:.8rem}.tbl-mp th{font-size:.66rem!important}.tbl th,.tbl td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
 .tbl th{font-size:.74rem;color:var(--mut);font-weight:700;text-transform:uppercase;letter-spacing:.04em;background:var(--accent-2)}
 .tbl .n{text-align:right;white-space:nowrap}
 .tbl tfoot td{font-weight:650;border-bottom:0}
@@ -210,7 +210,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v103';
+const APP_VERSION = '2.1 (etapa 3) · v105';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -328,10 +328,10 @@ function stockHelado(hId, env) {
 }
 function ultimoPrecio(mpId) {
   const cs = S.compras.filter((c) => c.mp === mpId && !c.anulada && c.precio > 0 && c.cantidad > 0).sort((a, b) => (b.fecha + b.creado).localeCompare(a.fecha + a.creado));
-  const c = cs[0] ? { porKg: (cs[0].precio / cs[0].cantidad) * 1000, fecha: cs[0].fecha, marca: cs[0].marca } : null;
+  const c = cs[0] ? { porKg: (cs[0].precio / cs[0].cantidad) * 1000, fecha: cs[0].fecha, marca: cs[0].marca, compra: cs[0].id } : null;
   /* Precio de referencia (sin compra): vale hasta que haya una compra con precio de esa fecha o posterior */
   const r = mpPor(mpId)?.precioRef; const ref = r?.porKg > 0 ? { porKg: r.porKg, fecha: r.fecha, marca: '', ref: true } : null;
-  let best = c && ref ? (ref.fecha > c.fecha ? ref : c) : c || ref;
+  let best = c && ref ? (ref.fecha > c.fecha || (ref.fecha === c.fecha && r.creado && r.creado > (cs[0].creado || '')) ? ref : c) : c || ref;
   if (FRUTAS.some((x) => x.jugo.id === mpId)) { const d = precioDerivado(mpId); if (d) return d; }
   return best;
 }
@@ -494,12 +494,12 @@ V.stock = (st) => {
     filas.forEach((f) => { const pr = ultimoPrecio(f.m.id); f.pr = pr; f.val = pr && f.s > 0 ? (f.s * pr.porKg) / 1000 : 0; });
     const totVal = filas.reduce((a, f) => a + f.val, 0), sinPr = filas.filter((f) => f.s > 0 && !f.pr).length;
     body = `<div class="card"><div class="row-between"><span>Valor de las materias primas en stock</span><b style="white-space:nowrap">${fPesos(totVal)}</b></div><p class="hint" style="margin:4px 0 0">Al último precio de compra de cada una.${sinPr ? ` ${sinPr} con stock sin precio: no suman.` : ''} Lo que está en negativo no suma.</p></div>
-    <p class="hint">Calculado con compras, producciones y ajustes. Tocá una fila para corregir con lo que contaste.</p>
-    <div class="list">${filas.map(({ m, s, pr, val }) => {
-      const cls = s < 0 ? 'crit' : m.minimo > 0 && s < m.minimo ? 'warn' : '';
-      return `<button class="li" data-go="ajuste" data-tipo="mp" data-ref="${m.id}"><span>${esc(m.nombre)}${m.minimo ? `<small class="mut"> · mín. ${fCant(m.minimo, m.unidad)}</small>` : ''}</span>
-        <span class="qty ${cls}">${fCant(s, m.unidad)}${cls === 'crit' ? '<small>negativo</small>' : cls === 'warn' ? '<small>bajo mínimo</small>' : ''}<small class="mut">${s > 0 ? (pr ? fPesos(val) : 'sin precio') : fPesos(0)}</small></span></button>`;
-    }).join('')}</div>`;
+    <p class="hint">Calculado con compras, producciones y ajustes. Tocá una fila para corregir la cantidad o el precio.</p>
+    <div class="tbl-wrap"><table class="tbl tbl-mp"><thead><tr><th>Materia prima</th><th class="n">Stock</th><th class="n">Último precio</th><th class="n">Valor</th></tr></thead><tbody>${filas.map(({ m, s, pr, val }) => {
+      /* En tabla (pedido del usuario 11/12/2026): nombre, stock, último precio por kg/l/unidad y valor. */
+      const cls = s < 0 ? 'crit-t' : m.minimo > 0 && s < m.minimo ? 'warn-t' : ''; const uR = m.unidad === 'g' ? 'kg' : m.unidad === 'ml' ? 'l' : 'u.';
+      return `<tr data-go="ajuste" data-tipo="mp" data-ref="${m.id}" style="cursor:pointer"><td>${esc(m.nombre)}${cls ? `<br><small class="${cls}">${s < 0 ? 'negativo' : 'bajo mínimo'}</small>` : ''}</td><td class="n ${cls}" style="white-space:nowrap">${fCant(s, m.unidad)}</td><td class="n" style="white-space:nowrap">${pr ? `${fPesos(m.unidad === 'g' || m.unidad === 'ml' ? pr.porKg : pr.porKg / 1000)}<br><small class="mut">por ${uR}</small>` : '<small class="mut">sin precio</small>'}</td><td class="n" style="white-space:nowrap">${fPesos(val)}</td></tr>`;
+    }).join('')}</tbody><tfoot><tr><td>Total</td><td></td><td></td><td class="n" style="white-space:nowrap">${fPesos(totVal)}</td></tr></tfoot></table></div>`;
   } else {
     const hs = S.helados.filter((h) => h.activa !== false || ENVASES.some((e) => stockHelado(h.id, e.id) !== 0)).sort((a, b) => a.nombre.localeCompare(b.nombre));
     body = hs.length || S.helados.length ? `<p class="hint">Unidades por sabor y envase. Tocá un número para corregir con el conteo. Para un pote que sale sin venderse: <button class="linkbtn" data-go="baja">Baja de stock</button>.</p>
@@ -590,6 +590,11 @@ V.ajuste = (st) => {
     <form id="f-ajuste" class="form">
       <p class="big-name">${esc(nombre)}</p>
       <p>La app calcula <b>${esMp ? fCant(actual, unidad) : actual + ' unidades'}</b>.</p>
+      ${esMp ? (() => { const pr = ultimoPrecio(st.ref); const m = mpPor(st.ref); const uR = m.unidad === 'g' ? 'kg' : m.unidad === 'ml' ? 'l' : 'unidad'; const v = pr ? (m.unidad === 'g' || m.unidad === 'ml' ? pr.porKg : pr.porKg / 1000) : null;
+        /* Corregir el precio (pedido del usuario 11/12/2026): sale de la última compra con precio o del precio de referencia, el más nuevo. */
+        return `<div class="card"><p class="lbl" style="margin-top:0">Precio</p><p style="margin:0"><b>${v != null ? fPesos(v) + ' por ' + uR : 'sin precio'}</b>${pr ? `<br><small class="mut">${pr.compra ? `de la compra del ${fFecha(pr.fecha)}${pr.marca ? ' (' + esc(pr.marca) + ')' : ''}` : pr.ref ? `precio de referencia del ${fFecha(pr.fecha)}` : 'calculado de la fruta'}</small>` : ''}</p>
+          <p class="hint">Si está mal: ${pr?.compra ? 'si la compra se cargó mal, corregila (pide huella o PIN). Si la compra está bien pero querés usar otro precio, poné un precio de referencia: vale desde hoy hasta la próxima compra.' : 'poné un precio de referencia: vale desde hoy hasta la próxima compra con precio.'}</p>
+          <div class="chips">${pr?.compra ? `<button type="button" class="chip" data-go="compra-ver" data-id="${pr.compra}">Corregir esa compra</button>` : ''}<button type="button" class="chip" data-go="mp-edit" data-id="${st.ref}">Poner precio de referencia</button></div></div>`; })() : ''}
       <label for="aj-c">Cantidad contada ${enKg ? '(kg)' : esMp ? `(${unidad})` : '(unidades)'}</label>
       <input id="aj-c" inputmode="decimal" required autocomplete="off" placeholder="${enKg ? 'ej.: 12,5' : 'ej.: 8'}">
       <label for="aj-f">Fecha</label><input id="aj-f" type="date" value="${hoy()}" required>
@@ -1031,7 +1036,7 @@ V['mp-edit'] = (st) => {
         const u = $('#mp-u').value;
         const datos = { nombre: $('#mp-n').value.trim(), alias: $('#mp-a').value.split(',').map((s) => s.trim()).filter(Boolean), unidad: u, controlStock: $('#mp-cs').checked, minimo: numIn($('#mp-min').value) * (m.unidad === 'g' ? 1000 : 1), nota: $('#mp-nota').value.trim() };
         if (!datos.nombre) return;
-        datos.presentaciones = leerPres($('#mp-pres').value, u); const pr = numIn($('#mp-pr').value); const ant = m.precioRef; datos.precioRef = pr > 0 ? { porKg: u === 'unidad' ? pr * 1000 : pr, fecha: ant && Math.abs(ant.porKg - (u === 'unidad' ? pr * 1000 : pr)) < 1e-6 ? ant.fecha : hoy() } : null;
+        datos.presentaciones = leerPres($('#mp-pres').value, u); const pr = numIn($('#mp-pr').value); const ant = m.precioRef; datos.precioRef = pr > 0 ? { porKg: u === 'unidad' ? pr * 1000 : pr, ...(ant && Math.abs(ant.porKg - (u === 'unidad' ? pr * 1000 : pr)) < 1e-6 ? { fecha: ant.fecha, ...(ant.creado ? { creado: ant.creado } : {}) } : { fecha: hoy(), creado: new Date().toISOString() }) } : null;
         let obj = m; if (st.id) Object.assign(m, datos); else { obj = { id: uid('mp'), unificado: false, ...datos }; S.mps.push(obj); }
         leerNutriMP(obj);
         guardar(); toast('Guardado', 'ok'); atras();
