@@ -6,3 +6,5 @@ App web instalable (funciona sin conexión) para la heladería Fatto in Casa, Ch
 - Las recetas **no** están en este repositorio: la app las carga desde un archivo la primera vez y quedan solo en el dispositivo.
 
 `index.html` es la app ya armada. `fuente/` tiene el código (`app.js`, `shell.html`).
+
+Versión publicada: ver `APP_VERSION` en `fuente/app.js` (v108 al 13/12/2026).
