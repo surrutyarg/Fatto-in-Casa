@@ -210,7 +210,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v106';
+const APP_VERSION = '2.1 (etapa 3) · v107';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -4058,7 +4058,7 @@ function migrar3() {
   migrarNutri(); migrarNutriWeb();
   for (const e of ENVASES) if (!mpPor(ENV_MP[e.id].id)) S.mps.push({ ...ENV_MP[e.id], alias: [], unidad: 'unidad', controlStock: true, minimo: 0, unificado: false, nota: 'Envase: se descuenta al producir helado' });
   migrarChocAmargo();
-  migrarBanoGranizado(); migrarNeutroEstEmu();
+  migrarBanoGranizado(); migrarNeutroEstEmu(); migrarNeutroFruta();
 }
 /* Chocolate amargo separado del semiamargo (decisión del usuario 7/12/2026: "son distintas materias primas"; el semiamargo va al helado de chocolate,
    el amargo al de chocolate amargo). Crea la MP, renombra la existente a "Chocolate semiamargo" y BAS-013 pasa a una versión nueva con el amargo.
@@ -4076,6 +4076,14 @@ function migrarNeutroEstEmu() {
     m.nombreHist = [...(m.nombreHist || []), { nombre: ant, hasta: new Date().toISOString(), motivo: 'Renombrado a pedido del usuario (13/12/2026)' }];
   }
   S.migraciones.push('neutro-est-emu-1'); guardar();
+}
+/* "Neutro fruta" (pedido del usuario 13/12/2026): materia prima nueva, stock en cero, sin uso en fórmulas hasta que haya stock
+   (después reemplaza al Neutro est/emu en las bases de fruta). El alias "Estabilizante frutas" pasa del neutro est/emu a este. */
+function migrarNeutroFruta() {
+  S.migraciones = S.migraciones || []; if (S.migraciones.includes('neutro-fruta-1')) return;
+  if (!mpPor('mp-neutro-fruta')) S.mps.push({ id: 'mp-neutro-fruta', nombre: 'Neutro fruta', alias: ['Neutro frutas', 'Neutro agua', 'Estabilizante frutas'], unidad: 'g', controlStock: true, minimo: 0, nota: 'Agregada el 13/12/2026 a pedido del usuario. Todavía no se usa en fórmulas: cuando haya stock, reemplaza al Neutro est/emu en las bases de fruta.', nutri: { v: {}, estab: true }, creado: new Date().toISOString() });
+  const n = mpPor('mp-neutro'); if (n) n.alias = (n.alias || []).filter((a) => a !== 'Estabilizante frutas');
+  S.migraciones.push('neutro-fruta-1'); guardar();
 }
 function migrarBanoGranizado() {
   S.migraciones = S.migraciones || []; if (S.migraciones.includes('bano-granizado-1')) return;
