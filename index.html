@@ -94,7 +94,7 @@ legend{font-size:.86rem;font-weight:650;padding:0 6px}
 .tbl-wrap{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--sh)}
 .card .tbl-wrap{border:0;border-radius:0;box-shadow:none}
 .tbl{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
-.tbl-mp th,.tbl-mp td{padding:7px 6px!important;font-size:.8rem}.tbl-mp th{font-size:.66rem!important}.tbl th,.tbl td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.tbl-mp th,.tbl-mp td{padding:7px 6px!important;font-size:.8rem}.tbl-mp th{font-size:.66rem!important}.tbl td:first-child{overflow-wrap:anywhere}.tbl th,.tbl td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
 .tbl th{font-size:.74rem;color:var(--mut);font-weight:700;text-transform:uppercase;letter-spacing:.04em;background:var(--accent-2)}
 .tbl .n{text-align:right;white-space:nowrap}
 .tbl tfoot td{font-weight:650;border-bottom:0}
@@ -210,7 +210,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v107';
+const APP_VERSION = '2.1 (etapa 3) · v108';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -1535,7 +1535,8 @@ function promHuevo(tipo) {
 function equivHuevo(mpId, g) {
   const t = Object.keys(HUEVOS).find((k) => HUEVOS[k].mp === mpId); if (!t || !(g > 0)) return '';
   const p = promHuevo(t); const n = g / p.g;
-  return ` <small class="mut">≈ ${fNum(n, n < 10 ? 1 : 0)} ${HUEVOS[t].plural} (${fNum(p.g, 1)} g c/u${p.ref ? ', pesaje 21/10/2026' : ', promedio real'})</small>`;
+  /* En bloque y con corte de línea: si no, en el celular ensanchaba la columna y las demás cantidades quedaban fuera de la pantalla (arreglo 13/12/2026). */
+  return `<small class="mut" style="display:block;white-space:normal;min-width:7em">≈ ${fNum(n, n < 10 ? 1 : 0)} ${HUEVOS[t].plural} (${fNum(p.g, 1)} g c/u${p.ref ? ', pesaje 21/10/2026' : ', promedio real'})</small>`;
 }
 V.huevos = (st) => {
   const tipo = st.tipo || 'yema';

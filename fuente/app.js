@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v107';
+const APP_VERSION = '2.1 (etapa 3) · v108';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -1333,7 +1333,8 @@ function promHuevo(tipo) {
 function equivHuevo(mpId, g) {
   const t = Object.keys(HUEVOS).find((k) => HUEVOS[k].mp === mpId); if (!t || !(g > 0)) return '';
   const p = promHuevo(t); const n = g / p.g;
-  return ` <small class="mut">≈ ${fNum(n, n < 10 ? 1 : 0)} ${HUEVOS[t].plural} (${fNum(p.g, 1)} g c/u${p.ref ? ', pesaje 21/10/2026' : ', promedio real'})</small>`;
+  /* En bloque y con corte de línea: si no, en el celular ensanchaba la columna y las demás cantidades quedaban fuera de la pantalla (arreglo 13/12/2026). */
+  return `<small class="mut" style="display:block;white-space:normal;min-width:7em">≈ ${fNum(n, n < 10 ? 1 : 0)} ${HUEVOS[t].plural} (${fNum(p.g, 1)} g c/u${p.ref ? ', pesaje 21/10/2026' : ', promedio real'})</small>`;
 }
 V.huevos = (st) => {
   const tipo = st.tipo || 'yema';
