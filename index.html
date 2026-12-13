@@ -210,7 +210,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v105';
+const APP_VERSION = '2.1 (etapa 3) · v106';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -4058,13 +4058,25 @@ function migrar3() {
   migrarNutri(); migrarNutriWeb();
   for (const e of ENVASES) if (!mpPor(ENV_MP[e.id].id)) S.mps.push({ ...ENV_MP[e.id], alias: [], unidad: 'unidad', controlStock: true, minimo: 0, unificado: false, nota: 'Envase: se descuenta al producir helado' });
   migrarChocAmargo();
-  migrarBanoGranizado();
+  migrarBanoGranizado(); migrarNeutroEstEmu();
 }
 /* Chocolate amargo separado del semiamargo (decisión del usuario 7/12/2026: "son distintas materias primas"; el semiamargo va al helado de chocolate,
    el amargo al de chocolate amargo). Crea la MP, renombra la existente a "Chocolate semiamargo" y BAS-013 pasa a una versión nueva con el amargo.
    No toca producciones, compras ni stock ya registrados. */
 /* 7/12/2026, aclaración del usuario: lo que figuraba como "Chocolate para granizado" es un baño de repostería para granizar.
    Solo cambia el nombre (mismo id, stock, compras y fórmulas); el nombre anterior queda como alias para cargas de archivos y compras. */
+/* Renombre pedido por el usuario 13/12/2026: el neutro (Main Fusion Neutro 5) pasa a llamarse "Neutro est/emu" (estabilizante/emulsionante).
+   Mismo ítem (mismo id): compras, stock, lotes, costos y fórmulas no cambian. Más adelante se sumará "Neutro fruta" como materia prima aparte. */
+function migrarNeutroEstEmu() {
+  S.migraciones = S.migraciones || []; if (S.migraciones.includes('neutro-est-emu-1')) return;
+  const m = mpPor('mp-neutro'); if (!m) return;
+  if (m.nombre !== 'Neutro est/emu') {
+    const ant = m.nombre; m.nombre = 'Neutro est/emu';
+    m.alias = [...new Set([...(m.alias || []), ant, 'Neutro Fusión', 'Main Fusion Neutro 5', 'Neutro', 'Estabilizante', 'Emulsionante', 'Neutro estabilizante emulsionante'])];
+    m.nombreHist = [...(m.nombreHist || []), { nombre: ant, hasta: new Date().toISOString(), motivo: 'Renombrado a pedido del usuario (13/12/2026)' }];
+  }
+  S.migraciones.push('neutro-est-emu-1'); guardar();
+}
 function migrarBanoGranizado() {
   S.migraciones = S.migraciones || []; if (S.migraciones.includes('bano-granizado-1')) return;
   const m = mpPor('mp-chocolate-para-granizado') || S.mps.find((x) => norm(x.nombre) === 'chocolate para granizado');
