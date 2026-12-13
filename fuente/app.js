@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v108';
+const APP_VERSION = '2.1 (etapa 3) · v109';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -2353,7 +2353,7 @@ V.costos = () => {
   return { titulo: 'Costos y márgenes', html: `
     <p class="hint">Costo de cada presentación <b>con su envase</b>: costo de la tanda (base + agregados) ÷ envases que salen por tanda + envase. Así incluye la merma. Usa el último precio de compra de cada materia prima (o el precio de referencia si no hay compra). Abajo de cada costo, lo que sale el kilo en esa presentación (envase incluido). Se recalcula solo cuando cargás una compra nueva. No incluye energía, mano de obra ni gastos fijos (esos están en la Hoja de resultados).</p>
     <div class="card"><p class="lbl" style="margin-top:0">Envases</p>${ENVASES.map((e) => `<div class="row-between"><span>${e.nombre}</span><span class="strong">${cEnv[e.id] != null ? fPesos(cEnv[e.id]) + ' c/u' : '<span class="warn-t">falta cargar la compra con precio</span>'}</span></div>`).join('')}</div>
-    ${filas.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Sabor</th><th class="n">Helado solo $/kg</th>${ENVASES.map((e) => `<th class="n">${e.col} con envase</th>`).join('')}</tr></thead><tbody>
+    ${filas.length ? `<div class="tbl-wrap"><table class="tbl tbl-costos"><thead><tr><th>Sabor</th><th class="n">Helado solo $/kg</th>${ENVASES.map((e) => `<th class="n">${e.col} con envase</th>`).join('')}</tr></thead><tbody>
     ${filas.map(({ h, c }) => `<tr><td>${esc(h.nombre)}${c.faltan.length ? '<br><small class="warn-t">incompleto: faltan precios</small>' : ''}</td><td class="n">${fPesos(c.porKg)}</td>${ENVASES.map((e) => {
       if (h.rinde && Object.keys(h.rinde).length && !(h.rinde[e.id] > 0)) return '<td class="n mut">—</td>';
       const pe = pesoEnvase(h, e.id); const ce = cEnv[e.id] || 0; const rin = h.rinde?.[e.id] > 0 ? h.rinde[e.id] : 0; const costo = rin ? c.total / rin + ce : (c.porKg * pe.g) / 1000 + ce; const pv = precioVigente(e.id, hoy());
