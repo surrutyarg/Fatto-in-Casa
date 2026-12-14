@@ -210,7 +210,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v113';
+const APP_VERSION = '2.1 (etapa 3) · v114';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -2310,6 +2310,7 @@ V.vender = () => {
       <button class="tile t-prod" data-go="venta-gastro"><span class="tile-k">Gastronomía</span><span class="tile-s">Venta facturada: cliente y factura</span></button>
       <button class="tile" data-go="cierre"><span class="tile-k">Cierre del lunes</span><span class="tile-s">${ultCierre ? 'Último: ' + fFecha(ultCierre.fecha) : 'Contar stock y calcular la venta del local'}</span></button>
     </div>
+    <button class="li" data-go="facturas-venta"><span>Facturas de gastronomía</span><span class="mut">todas las cargadas, con sus ítems ›</span></button>
     <button class="li" data-go="baja"><span>Baja de stock</span><span class="mut">consumo propio, regalo, rotura ›</span></button>
     <button class="li" data-go="informe" data-tipo="ventas" data-per="semana"><span>Informe de ventas</span><span class="mut">día, semana, mes, temporada · PDF ›</span></button>
     <h2 class="sec">Últimas ventas</h2>
@@ -2389,6 +2390,8 @@ V['venta-gastro'] = (st) => {
         if (!ls.length) { toast('Elegí al menos un sabor con cantidad', 'err'); return; }
         const grupo = st.grupo || uid('vg');
         const guardarV = () => {
+          /* Registro de la carga tal como se hizo (pedido del usuario 14/12/2026): todas las líneas del formulario, aunque alguna quede vacía. */
+          S.cargasVenta = S.cargasVenta || []; S.cargasVenta.push({ id: uid('cv'), grupo, fecha: n.fecha, cliente: n.cliente.trim(), factura: n.factura.trim(), lineas: n.lineas.map((l) => ({ helado: l.helado, envase: l.envase, cantidad: l.cantidad })), guardadas: ls.length, creado: new Date().toISOString() });
           for (const l of ls) S.ventas.push({ id: uid('ve'), grupo, tipo: 'gastro', fecha: n.fecha, cliente: n.cliente.trim(), factura: n.factura.trim(), helado: l.helado, envase: l.envase, cantidad: l.cantidad, precioUnit: precioVigente(l.envase, n.fecha)?.precio || 0, creado: new Date().toISOString() });
           guardar(); toast(`Venta registrada: ${ls.length} ${ls.length === 1 ? 'ítem' : 'ítems'}. Stock descontado.`, 'ok'); reemplazar('vender');
         };
@@ -2397,6 +2400,29 @@ V['venta-gastro'] = (st) => {
         const totF = ls.reduce((a, l) => a + (precioVigente(l.envase, n.fecha)?.precio || 0) * l.cantidad, 0);
         confirmar('Revisá la factura', `${esc(n.cliente.trim())}${n.factura.trim() ? ' · factura ' + esc(n.factura.trim()) : ''} · ${fFecha(n.fecha)}<br>${ls.map((l) => `• ${l.cantidad} ${esc(ENVASES.find((e) => e.id === l.envase).col)} ${esc(heladoPor(l.helado).nombre)}`).join('<br>')}<br><b>${ls.length} ${ls.length === 1 ? 'ítem' : 'ítems'}${totF ? ' · ' + fPesos(totF) : ''}</b>`, 'Registrar', () => setTimeout(hacer, 50));
       };
+    } };
+};
+/* Listado de todas las facturas de gastronomía cargadas (pedido del usuario 14/12/2026), agrupadas por carga, con anuladas marcadas
+   y el control de que cada carga guardó todas sus líneas. */
+V['facturas-venta'] = (st) => {
+  const per = st.per || 'mes', ref = st.ref || hoy(); const r = rangoRep(per, ref);
+  const vs = (S.ventas || []).filter((v) => v.tipo === 'gastro' && enRango(v.fecha, r));
+  const g = {}; for (const v of vs) { const k = v.grupo || v.factura + '|' + v.cliente + '|' + v.fecha; (g[k] = g[k] || []).push(v); }
+  const cargas = Object.fromEntries((S.cargasVenta || []).map((c) => [c.grupo, c]));
+  const fs = Object.entries(g).map(([k, xs]) => ({ k, xs, v: xs[0], ok: xs.filter((x) => !x.anulada), carga: cargas[k] })).sort((a, b) => (b.v.fecha + b.v.creado).localeCompare(a.v.fecha + a.v.creado));
+  const tot = fs.reduce((a, f) => a + f.ok.reduce((b, x) => b + x.cantidad * (x.precioUnit || 0), 0), 0);
+  const nomE = (id, n) => ({ pote: ['pote ½ kg', 'potes ½ kg'], balde: ['balde 3 kg', 'baldes 3 kg'], potecito: ['potecito', 'potecitos'] }[id] || [id, id])[n === 1 ? 0 : 1];
+  return { titulo: 'Facturas de gastronomía', html: `
+    <div class="chips" role="group">${[...REP_PER, ['todo', 'Todo']].map(([k, t]) => `<button type="button" class="chip" aria-pressed="${k === per}" data-fp="${k}">${t}</button>`).join('')}</div>
+    ${per === 'todo' ? '' : `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0"><button type="button" class="btn ghost" data-fr="${r.prev}" aria-label="Anterior">‹</button><b>${esc(r.txt)}</b><button type="button" class="btn ghost" data-fr="${r.next}" aria-label="Siguiente">›</button></div>`}
+    <div class="card"><div class="row-between"><span>${fs.length} ${fs.length === 1 ? 'factura' : 'facturas'}</span><b>${fPesos(tot)}</b></div></div>
+    ${fs.length ? fs.map((f) => { const imp = f.ok.reduce((a, x) => a + x.cantidad * (x.precioUnit || 0), 0); const vac = f.carga ? f.carga.lineas.filter((l) => !(l.helado && parseInt(l.cantidad) > 0) && (l.helado || String(l.cantidad || '').trim())).length : 0;
+      return `<div class="card"><div class="row-between"><span><b>${esc(f.v.cliente || 'Sin cliente')}</b><br><small class="mut">${fFecha(f.v.fecha)} · ${f.v.factura ? 'factura ' + esc(f.v.factura) : 'sin número'}</small></span><b style="white-space:nowrap">${fPesos(imp)}</b></div>
+      <div class="list" style="margin-top:6px">${f.xs.map((x) => `<button class="li" data-go="venta-ver" data-id="${x.id}"><span>${x.cantidad} ${nomE(x.envase, x.cantidad)} · ${esc(heladoPor(x.helado)?.nombre || '?')}${x.anulada ? ' <small class="crit-t">anulada</small>' : ''}</span><span class="qty">${fPesos(x.cantidad * (x.precioUnit || 0))}</span></button>`).join('')}</div>
+      ${vac ? `<p class="note warn">Al cargarla quedaron ${vac} ${vac === 1 ? 'línea a medias que no se guardó' : 'líneas a medias que no se guardaron'}. Revisá y agregá lo que falte.</p>` : ''}</div>`; }).join('') : '<div class="empty"><p>No hay facturas de gastronomía en este período.</p></div>'}`,
+    after() {
+      document.querySelectorAll('[data-fp]').forEach((b) => (b.onclick = () => reemplazar('facturas-venta', { per: b.dataset.fp, ref })));
+      document.querySelectorAll('[data-fr]').forEach((b) => (b.onclick = () => reemplazar('facturas-venta', { per, ref: b.dataset.fr })));
     } };
 };
 V['venta-ver'] = (st) => {
