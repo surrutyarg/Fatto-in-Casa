@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v110';
+const APP_VERSION = '2.1 (etapa 3) · v111';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -2306,7 +2306,7 @@ V.cierre = (st) => {
         const totVenta = venta.reduce((a, f) => a + f.dif, 0);
         const pv = precioVigente('pote', fecha);
         const faltan = LUGARES.filter(([l]) => !B.listo[l]).map(([l]) => lugarNom(l));
-        const resumen = `${totVenta} potes vendidos en el local${pv ? ' (' + fPesos(totVenta * pv.precio) + ')' : ''}.<br>${resumenCierreEnv(fs, fecha).map((x) => `${x.e.nombre}: contados ${x.cont}${x.e.id === 'pote' ? '' : `, gastronomía ${x.gas}${x.falta ? `, faltan ${x.falta}` : ''}`}${x.sobra ? `, sobran ${x.sobra}` : ''}`).join('<br>')}${ajustes.length ? '<br>Ajustes: ' + ajustes.map((f) => `${esc(heladoPor(f.helado).nombre)} ${ENVASES.find((x) => x.id === f.envase).col}: ${f.dif > 0 ? '−' : '+'}${Math.abs(f.dif)}`).join(', ') : ''}${faltan.length ? `<br><b>Sin terminar:</b> ${esc(faltan.join(', '))}.` : ''}`;
+        const resumen = `${totVenta} potes vendidos en el local${pv ? ' (' + fPesos(totVenta * pv.precio) + ')' : ''}.<br>${resumenCierreEnv(fs, fecha).map((x) => `${x.e.nombre}: <b>vendidos ${x.vendido}</b> (local ${x.local}, gastronomía ${x.gas}) · contados ${x.cont}${x.falta ? ` · faltan ${x.falta}` : ''}${x.sobra ? ` · sobran ${x.sobra}` : ''}`).join('<br>')}${ajustes.length ? '<br>Ajustes: ' + ajustes.map((f) => `${esc(heladoPor(f.helado).nombre)} ${ENVASES.find((x) => x.id === f.envase).col}: ${f.dif > 0 ? '−' : '+'}${Math.abs(f.dif)}`).join(', ') : ''}${faltan.length ? `<br><b>Sin terminar:</b> ${esc(faltan.join(', '))}.` : ''}`;
         confirmar('Confirmar cierre del ' + fFecha(fecha), resumen, 'Guardar cierre', () => {
           const id = uid('ci');
           for (const f of venta) S.ventas.push({ id: uid('ve'), tipo: 'local', cierre: id, fecha, helado: f.helado, envase: 'pote', cantidad: f.dif, precioUnit: pv?.precio || 0, creado: new Date().toISOString() });
@@ -2324,19 +2324,26 @@ V.cierre = (st) => {
 function resumenCierreEnv(fs, fecha) {
   const d = isoMas(fecha, -7), h = isoMas(fecha, -1);
   return ENVASES.map((e) => { const xs = fs.filter((f) => f.envase === e.id);
-    const gas = ventasValidas().filter((v) => v.tipo !== 'local' && v.envase === e.id && v.fecha >= d && v.fecha <= h).reduce((a, v) => a + v.cantidad, 0);
+    const vg = ventasValidas().filter((v) => v.tipo !== 'local' && v.envase === e.id && v.fecha >= d && v.fecha <= h); const gas = vg.reduce((a, v) => a + v.cantidad, 0), gasImp = vg.reduce((a, v) => a + v.cantidad * (v.precioUnit || 0), 0);
+    const pv = precioVigente(e.id, fecha);
     return { e, calc: xs.reduce((a, f) => a + f.calculado, 0), cont: xs.reduce((a, f) => a + f.contado, 0), local: e.id === 'pote' ? xs.filter((f) => f.dif > 0).reduce((a, f) => a + f.dif, 0) : 0,
-      falta: xs.filter((f) => f.dif > 0 && e.id !== 'pote').reduce((a, f) => a + f.dif, 0), sobra: xs.filter((f) => f.dif < 0).reduce((a, f) => a - f.dif, 0), gas, sab: xs.filter((f) => f.contado > 0).length }; });
+      falta: xs.filter((f) => f.dif > 0 && e.id !== 'pote').reduce((a, f) => a + f.dif, 0), sobra: xs.filter((f) => f.dif < 0).reduce((a, f) => a - f.dif, 0), gas, gasImp, pv, sab: xs.filter((f) => f.contado > 0).length }; })
+    .map((x) => ({ ...x, vendido: x.local + x.gas, imp: x.local * (x.pv?.precio || 0) + x.gasImp }));
 }
 function tablaResumenCierre(fs, fecha) {
   const r = resumenCierreEnv(fs, fecha);
-  return `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Presentación</th><th class="n">Contado</th><th class="n">Calculado</th><th class="n">Vendido local</th><th class="n">Gastronomía (semana)</th><th class="n">Faltan</th><th class="n">Sobran</th></tr></thead><tbody>${r.map((x) => `<tr><td>${x.e.nombre}<br><small class="mut">${x.sab} ${x.sab === 1 ? 'sabor' : 'sabores'} con stock</small></td><td class="n"><b>${x.cont}</b></td><td class="n">${x.calc}</td><td class="n">${x.e.id === 'pote' ? x.local : '–'}</td><td class="n">${x.gas}</td><td class="n">${x.e.id === 'pote' ? '–' : x.falta}</td><td class="n">${x.sobra}</td></tr>`).join('')}</tbody></table></div><p class="hint">Vendido local = potes que faltan en el conteo. Gastronomía = facturas cargadas del ${fFecha(isoMas(fecha, -7))} al ${fFecha(isoMas(fecha, -1))}. En baldes y potecitos, lo que falta o sobra en el conteo queda como ajuste de stock.</p>`;
+  /* Vendido = local + gastronomía facturada (pedido del usuario 14/12/2026: la venta gastronómica se suma como venta). */
+  const tv = r.reduce((a, x) => a + x.imp, 0);
+  return `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Presentación</th><th class="n">Vendido</th><th class="n">Local</th><th class="n">Gastronomía</th><th class="n">Contado (stock)</th><th class="n">Calculado</th><th class="n">Faltan</th><th class="n">Sobran</th></tr></thead><tbody>${r.map((x) => `<tr><td>${x.e.nombre}<br><small class="mut">${x.sab} ${x.sab === 1 ? 'sabor' : 'sabores'} con stock</small></td><td class="n"><b>${x.vendido}</b>${x.imp ? `<br><small class="mut">${fPesos(x.imp)}</small>` : ''}</td><td class="n">${x.e.id === 'pote' ? x.local : '–'}</td><td class="n">${x.gas}</td><td class="n">${x.cont}</td><td class="n">${x.calc}</td><td class="n">${x.e.id === 'pote' ? '–' : x.falta}</td><td class="n">${x.sobra}</td></tr>`).join('')}</tbody><tfoot><tr><td>Total</td><td class="n"><b>${r.reduce((a, x) => a + x.vendido, 0)}</b>${tv ? `<br><small>${fPesos(tv)}</small>` : ''}</td><td class="n">${r.reduce((a, x) => a + x.local, 0)}</td><td class="n">${r.reduce((a, x) => a + x.gas, 0)}</td><td class="n">${r.reduce((a, x) => a + x.cont, 0)}</td><td class="n">${r.reduce((a, x) => a + x.calc, 0)}</td><td class="n">${r.reduce((a, x) => a + x.falta, 0)}</td><td class="n">${r.reduce((a, x) => a + x.sobra, 0)}</td></tr></tfoot></table></div><p class="hint">Vendido = local + gastronomía. Local = potes que faltan en el conteo. Gastronomía = facturas cargadas del ${fFecha(isoMas(fecha, -7))} al ${fFecha(isoMas(fecha, -1))}. En baldes y potecitos, lo que falta o sobra en el conteo sin factura queda como ajuste de stock.</p>`;
 }
 V['cierre-ver'] = (st) => {
   const c = S.cierres.find((x) => x.id === st.id); if (!c) return V.vender();
   const pv = precioVigente('pote', c.fecha);
-  return { titulo: 'Cierre ' + fFecha(c.fecha), html: `<div class="card"><p class="big-name">${c.ventaLocal} potes vendidos en el local${pv ? ' · ' + fPesos(c.ventaLocal * pv.precio) : ''}</p>${c.anulado ? '<p class="note crit">Anulado</p>' : ''}
+  return { titulo: 'Cierre ' + fFecha(c.fecha), html: `<div class="card"><p class="big-name">${(() => { const r = resumenCierreEnv(c.filas, c.fecha); const n = r.reduce((a, x) => a + x.vendido, 0), imp = r.reduce((a, x) => a + x.imp, 0); return `${n} vendidos en la semana${imp ? ' · ' + fPesos(imp) : ''}`; })()}</p><p class="mut" style="margin-top:-4px">${c.ventaLocal} potes en el local${pv ? ' (' + fPesos(c.ventaLocal * pv.precio) + ')' : ''} + gastronomía</p>${c.anulado ? '<p class="note crit">Anulado</p>' : ''}
     <p class="lbl">Resumen por presentación</p>${tablaResumenCierre(c.filas, c.fecha)}
+    ${(() => { const d = isoMas(c.fecha, -7), h = isoMas(c.fecha, -1); const vg = ventasValidas().filter((v) => v.tipo !== 'local' && v.fecha >= d && v.fecha <= h).sort((a, b) => a.fecha.localeCompare(b.fecha));
+      /* Facturas de gastronomía de la semana, en el mismo resumen (pedido del usuario 14/12/2026). */
+      return `<p class="lbl">Facturas de gastronomía de la semana</p>${vg.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Fecha</th><th>Cliente · factura</th><th>Sabor</th><th>Envase</th><th class="n">Cant.</th><th class="n">Importe</th></tr></thead><tbody>${vg.map((v) => `<tr><td>${fFecha(v.fecha).slice(0, 5)}</td><td>${esc(v.cliente || '–')}${v.factura ? `<br><small class="mut">${esc(v.factura)}</small>` : ''}</td><td>${esc(heladoPor(v.helado)?.nombre || '?')}</td><td>${ENVASES.find((x) => x.id === v.envase)?.col || ''}</td><td class="n">${v.cantidad}</td><td class="n" style="white-space:nowrap">${fPesos(v.cantidad * (v.precioUnit || 0))}</td></tr>`).join('')}</tbody><tfoot><tr><td colspan="4">Total</td><td class="n">${vg.reduce((a, v) => a + v.cantidad, 0)}</td><td class="n" style="white-space:nowrap">${fPesos(vg.reduce((a, v) => a + v.cantidad * (v.precioUnit || 0), 0))}</td></tr></tfoot></table></div>` : '<p class="hint">No hay facturas de gastronomía cargadas esa semana.</p>'}`; })()}
     <p class="lbl">Sabor por sabor</p>
     <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Sabor</th><th>Envase</th><th class="n">Calc.</th><th class="n">Contado</th><th class="n">Dif.</th></tr></thead><tbody>
     ${c.filas.map((f) => `<tr><td>${esc(heladoPor(f.helado)?.nombre || '')}${f.por && Object.keys(f.por).length ? `<br><small class="mut">${Object.entries(f.por).map(([l, n]) => lugarNom(l) + ' ' + n).join(' · ')}</small>` : ''}</td><td>${ENVASES.find((x) => x.id === f.envase).col}</td><td class="n">${f.calculado}</td><td class="n">${f.contado}</td><td class="n ${f.dif ? 'strong' : 'mut'}">${f.dif > 0 ? '−' + f.dif : f.dif < 0 ? '+' + -f.dif : '0'}</td></tr>`).join('')}
