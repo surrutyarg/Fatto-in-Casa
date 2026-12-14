@@ -210,7 +210,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v112';
+const APP_VERSION = '2.1 (etapa 3) · v113';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -2376,21 +2376,26 @@ V['venta-gastro'] = (st) => {
       const leer = () => ({ fecha: $('#vg-f').value, cliente: $('#vg-c').value, factura: $('#vg-fa').value, lineas: d.lineas.map((l, k) => ({ helado: $(`[data-k="${k}"][data-f="helado"]`).value, envase: $(`[data-k="${k}"][data-f="envase"]`).value, cantidad: $(`[data-k="${k}"][data-f="cantidad"]`).value })) });
       const tot = () => { const n = leer(); const t = n.lineas.reduce((a, l) => a + (precioVigente(l.envase, n.fecha)?.precio || 0) * (parseInt(l.cantidad) || 0), 0); $('#vg-tot').textContent = t ? 'Total: ' + fPesos(t) : ''; };
       $('#f-vg').addEventListener('input', tot); tot();
-      document.querySelectorAll('#f-vg select, #vg-f').forEach((x) => x.addEventListener('change', () => reemplazar('venta-gastro', { d: leer() })));
-      $('#vg-add').onclick = () => { const n = leer(); n.lineas.push({ helado: '', envase: n.lineas.at(-1)?.envase || 'balde', cantidad: '' }); reemplazar('venta-gastro', { d: n }); };
-      document.querySelectorAll('[data-del]').forEach((x) => (x.onclick = () => { const n = leer(); n.lineas.splice(+x.dataset.del, 1); if (!n.lineas.length) n.lineas.push({ helado: '', envase: 'balde', cantidad: '' }); reemplazar('venta-gastro', { d: n }); }));
+      document.querySelectorAll('#f-vg select, #vg-f').forEach((x) => x.addEventListener('change', () => reemplazar('venta-gastro', { grupo: st.grupo, d: leer() })));
+      $('#vg-add').onclick = () => { const n = leer(); n.lineas.push({ helado: '', envase: n.lineas.at(-1)?.envase || 'balde', cantidad: '' }); reemplazar('venta-gastro', { grupo: st.grupo, d: n }); };
+      document.querySelectorAll('[data-del]').forEach((x) => (x.onclick = () => { const n = leer(); n.lineas.splice(+x.dataset.del, 1); if (!n.lineas.length) n.lineas.push({ helado: '', envase: 'balde', cantidad: '' }); reemplazar('venta-gastro', { grupo: st.grupo, d: n }); }));
       $('#f-vg').onsubmit = (e) => {
         e.preventDefault();
         const n = leer(); const ls = n.lineas.map((l) => ({ ...l, cantidad: parseInt(l.cantidad) || 0 })).filter((l) => l.helado && l.cantidad > 0);
         if (!n.cliente.trim()) { toast('Anotá el cliente', 'err'); return; }
+        /* Ninguna línea se descarta en silencio (error reportado por el usuario 14/12/2026): si una está a medias, se avisa. */
+        const mal = n.lineas.map((l, k) => ({ l, k })).filter(({ l }) => (l.helado && !(parseInt(l.cantidad) > 0)) || (!l.helado && String(l.cantidad).trim() !== ''));
+        if (mal.length) { toast(`Línea ${mal.map((x) => x.k + 1).join(', ')}: falta ${mal[0].l.helado ? 'la cantidad' : 'el sabor'}`, 'err'); return; }
         if (!ls.length) { toast('Elegí al menos un sabor con cantidad', 'err'); return; }
-        const grupo = uid('vg');
-        const hacer = () => {
+        const grupo = st.grupo || uid('vg');
+        const guardarV = () => {
           for (const l of ls) S.ventas.push({ id: uid('ve'), grupo, tipo: 'gastro', fecha: n.fecha, cliente: n.cliente.trim(), factura: n.factura.trim(), helado: l.helado, envase: l.envase, cantidad: l.cantidad, precioUnit: precioVigente(l.envase, n.fecha)?.precio || 0, creado: new Date().toISOString() });
-          guardar(); toast('Venta registrada. Stock descontado.', 'ok'); reemplazar('vender');
+          guardar(); toast(`Venta registrada: ${ls.length} ${ls.length === 1 ? 'ítem' : 'ítems'}. Stock descontado.`, 'ok'); reemplazar('vender');
         };
         const faltan = ls.filter((l) => stockHelado(l.helado, l.envase) - l.cantidad < 0).map((l) => heladoPor(l.helado).nombre + ' ' + ENVASES.find((e) => e.id === l.envase).col);
-        if (faltan.length) confirmar('Stock insuficiente', `Según la app no alcanza: ${esc(faltan.join(', '))}. Puede faltar registrar una producción. Si registrás igual, ese stock queda negativo.`, 'Registrar igual', hacer); else hacer();
+        const hacer = () => (faltan.length ? confirmar('Stock insuficiente', `Según la app no alcanza: ${esc(faltan.join(', '))}. Puede faltar registrar una producción. Si registrás igual, ese stock queda negativo.`, 'Registrar igual', guardarV) : guardarV());
+        const totF = ls.reduce((a, l) => a + (precioVigente(l.envase, n.fecha)?.precio || 0) * l.cantidad, 0);
+        confirmar('Revisá la factura', `${esc(n.cliente.trim())}${n.factura.trim() ? ' · factura ' + esc(n.factura.trim()) : ''} · ${fFecha(n.fecha)}<br>${ls.map((l) => `• ${l.cantidad} ${esc(ENVASES.find((e) => e.id === l.envase).col)} ${esc(heladoPor(l.helado).nombre)}`).join('<br>')}<br><b>${ls.length} ${ls.length === 1 ? 'ítem' : 'ítems'}${totF ? ' · ' + fPesos(totF) : ''}</b>`, 'Registrar', () => setTimeout(hacer, 50));
       };
     } };
 };
@@ -2401,8 +2406,10 @@ V['venta-ver'] = (st) => {
     <dl class="dl"><dt>Tipo</dt><dd>${v.tipo === 'gastro' ? 'Gastronomía' : 'Local (calculada en el cierre)'}</dd><dt>Fecha</dt><dd>${fFecha(v.fecha)}</dd>
     ${v.cliente ? `<dt>Cliente</dt><dd>${esc(v.cliente)}</dd>` : ''}${v.factura ? `<dt>Factura</dt><dd>${esc(v.factura)}</dd>` : ''}
     <dt>Precio</dt><dd>${v.precioUnit ? fPesos(v.precioUnit) + ' c/u · total ' + fPesos(v.precioUnit * v.cantidad) : 'sin precio'}</dd></dl></div>
+    ${v.tipo === 'gastro' ? (() => { const xs = ventasValidas().filter((x) => x.tipo === 'gastro' && ((v.grupo && x.grupo === v.grupo) || (v.factura && x.factura === v.factura && x.cliente === v.cliente))); return `<p class="lbl">Toda la factura${v.factura ? ' ' + esc(v.factura) : ''}</p><div class="list">${xs.map((x) => `<button class="li" data-go="venta-ver" data-id="${x.id}"><span>${x.cantidad} ${esc(ENVASES.find((e) => e.id === x.envase)?.col || '')} ${esc(heladoPor(x.helado)?.nombre || '')}${x.id === v.id ? ' <small class="mut">(esta)</small>' : ''}</span><span class="qty">${fPesos(x.cantidad * (x.precioUnit || 0))}</span></button>`).join('')}</div><p class="foot">${xs.length} ${xs.length === 1 ? 'ítem' : 'ítems'} · ${fPesos(xs.reduce((a, x) => a + x.cantidad * (x.precioUnit || 0), 0))}</p><button class="btn ghost wide" id="vv-add">Agregar ítems a esta factura</button>`; })() : ''}
     ${v.anulada ? '<p class="note crit">Anulada</p>' : v.tipo === 'gastro' ? '<button class="btn ghost danger-t wide" id="an">Anular esta venta</button>' : '<p class="hint">Para corregir una venta del local, anulá el cierre desde "Cierre del lunes".</p>'}`,
-    after() { const a = $('#an'); if (a) a.onclick = () => confirmar('Anular venta', 'Los envases vuelven al stock. Queda registrada como anulada.', 'Anular', () => { v.anulada = true; guardar(); toast('Venta anulada'); atras(); }, true); } };
+    after() { const va = $('#vv-add'); if (va) va.onclick = () => ir('venta-gastro', { grupo: v.grupo, d: { fecha: v.fecha, cliente: v.cliente || '', factura: v.factura || '', lineas: [{ helado: '', envase: v.envase, cantidad: '' }] } });
+      const a = $('#an'); if (a) a.onclick = () => confirmar('Anular venta', 'Los envases vuelven al stock. Queda registrada como anulada.', 'Anular', () => { v.anulada = true; guardar(); toast('Venta anulada'); atras(); }, true); } };
 };
 
 /* ----- Cierre del lunes ----- */
