@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v115';
+const APP_VERSION = '2.1 (etapa 3) · v116';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -3560,11 +3560,14 @@ function informeVentas(r) {
   const impL = det.filter((f) => f[1] === 'Local').reduce((a, f) => a + f[8], 0), impG = det.filter((f) => f[1] !== 'Local').reduce((a, f) => a + f[8], 0);
   const hayHist = !!tb('Historial (planilla)');
   let h = `<div class="inf-kpis">${infKpi('Vendido', fPesos(impL + impG), hayHist ? 'semanas del historial sin importe' : '')}${infKpi('Local (cierres)', fPesos(impL))}${infKpi('Gastronomía', fPesos(impG), cli.length ? `${cli.length} ${cli.length === 1 ? 'cliente' : 'clientes'}` : '')}${ENVASES.map((e, i) => infKpi(e.corto, fNum(tot(ps, i + 1)))).join('')}</div>`;
-  if (!ps.length) return h + `<p class="inf-vacio">Sin ventas en este período.${r.desde === r.hasta ? ' La venta del local aparece en el domingo anterior a cada cierre del lunes.' : ''}</p>`;
-  h += `<h3 class="inf-h">Potes ½ kg por sabor</h3>${infBarras(ps.filter((f) => f[1] > 0).map((f) => ({ n: f[0], v: f[1] })), (x) => fNum(x.v))}`;
-  if (ps.some((f) => f[2] > 0 || f[3] > 0)) h += `<h3 class="inf-h">Baldes y potecitos por sabor</h3>${infBarras(ps.filter((f) => f[2] > 0 || f[3] > 0).map((f) => ({ n: f[0], v: f[2] * 6 + f[3] * 0.36, b: f[2], c: f[3] })), (x) => [x.b ? `${x.b} b.` : '', x.c ? `${x.c} pc.` : ''].filter(Boolean).join(' · '), 'b')}`;
-  if (sem.length > 1) h += `<h3 class="inf-h">Potes ½ kg por semana</h3>${infColumnas(sem.map((f) => ({ n: f[0].slice(0, 5), v: f[1] })), (v) => fNum(v))}`;
-  h += `<h3 class="inf-h">Ventas por sabor</h3>${infTabla(['Sabor', ...ENVASES.map((e) => e.col), 'Importe'], ps.map((f) => [esc(f[0]), f[1], f[2], f[3], f[4] ? fPesos(f[4]) : '—']), ['Total', tot(ps, 1), tot(ps, 2), tot(ps, 3), fPesos(tot(ps, 4))])}`;
+  /* Pedido del usuario 14/12/2026: cada presentación en su propia sección (potes, abajo baldes, abajo potecitos), nunca juntas;
+     si una no tiene ventas en el período dice "No se registró venta". */
+  const vacio = r.desde === r.hasta && !ps.length ? ' La venta del local aparece en el domingo anterior a cada cierre del lunes.' : '';
+  const titEnv = { pote: 'Potes ½ kg por sabor', balde: 'Baldes 3 kg por sabor', potecito: 'Potecitos 180 g por sabor' };
+  ENVASES.forEach((e, i) => { const xs = ps.filter((f) => f[i + 1] > 0).sort((a, b) => b[i + 1] - a[i + 1]);
+    h += `<section class="inf-env"><h3 class="inf-h">${titEnv[e.id] || e.corto + ' por sabor'}</h3>${xs.length ? infBarras(xs.map((f) => ({ n: f[0], v: f[i + 1] })), (x) => fNum(x.v), i ? 'b' : '') + `<p class="inf-nota">Total: ${fNum(tot(xs, i + 1))} ${tot(xs, i + 1) === 1 ? e.nombre.toLowerCase() : e.corto.toLowerCase()}</p>` : `<p class="inf-vacio">No se registró venta.${vacio}</p>`}</section>`;
+    if (e.id === 'pote' && sem.length > 1) h += `<h3 class="inf-h">Potes ½ kg por semana</h3>${infColumnas(sem.map((f) => ({ n: f[0].slice(0, 5), v: f[1] })), (v) => fNum(v))}`; });
+  if (ps.length) h += `<h3 class="inf-h">Ventas por sabor</h3>${infTabla(['Sabor', ...ENVASES.map((e) => e.corto), 'Importe'], ps.map((f) => [esc(f[0]), f[1], f[2], f[3], f[4] ? fPesos(f[4]) : '—']), ['Total', tot(ps, 1), tot(ps, 2), tot(ps, 3), fPesos(tot(ps, 4))])}`;
   if (cli.length) h += `<h3 class="inf-h">Gastronomía por cliente</h3>${infTabla(['Cliente', 'Facturas', 'Envases', 'Importe'], cli.map((f) => [esc(f[0]), esc(f[1]), f[2], fPesos(f[3])]))}`;
   if (bj.length) h += `<h3 class="inf-h">Bajas de stock (no son venta)</h3>${infTabla(['Motivo', 'Sabor', ...ENVASES.map((e) => e.col)], bj.map((f) => [esc(f[0]), esc(f[1]), f[2], f[3], f[4]]))}`;
   return h + `<p class="inf-nota">${esc(T.nota.replace(' El detalle de cada venta está en el Excel.', ''))}</p>`;
@@ -3594,8 +3597,9 @@ V.informe = (st) => {
       $('#if-f').onchange = (e) => { if (e.target.value) reemplazar('informe', { tipo, per, ref: e.target.value }); };
       $('#if-xls').onclick = () => { if (tipo === 'prod') excelResumen(per, ref); else reemplazar('reportes', { tipo: 'ventas', per, ref, f: {} }); };
       $('#if-pdf').onclick = () => {
+        const pg = document.createElement('style'); pg.textContent = '@page{size:A4 landscape;margin:9mm}'; document.head.appendChild(pg); /* hoja horizontal (pedido del usuario 14/12/2026) */
         const t0 = document.title; document.title = `Fatto in Casa - ${nom} - ${r.txt}`.replace(/\//g, '-');
-        const fin = () => { document.title = t0; window.removeEventListener('afterprint', fin); };
+        const fin = () => { document.title = t0; pg.remove(); window.removeEventListener('afterprint', fin); };
         window.addEventListener('afterprint', fin); setTimeout(() => window.print(), 50);
       };
     } };
