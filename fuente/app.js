@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v126';
+const APP_VERSION = '2.1 (etapa 3) · v127';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -3715,7 +3715,8 @@ V.reportes = (st) => {
     <div class="chips no-print" role="group" aria-label="Reporte">${REP_TIPOS.map(([k, t]) => `<button type="button" class="chip" aria-pressed="${k === tipo}" data-rt="${k}">${t}</button>`).join('')}</div>
     <div class="chips no-print" role="group" aria-label="Período">${REP_PER.map(([k, t]) => `<button type="button" class="chip" aria-pressed="${k === per}" data-rp="${k}">${t}</button>`).join('')}</div>
     <div class="no-print" style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0"><button type="button" class="btn ghost" data-rr="${r.prev}" aria-label="Período anterior">‹</button><div style="text-align:center"><b>${esc(r.txt)}</b>${r.sub ? `<br><small class="mut">${esc(r.sub)}</small>` : ''}</div><button type="button" class="btn ghost" data-rr="${r.next}" aria-label="Período siguiente" ${r.hasta >= hoy() ? 'disabled' : ''}>›</button></div>
-    <div class="no-print" style="display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end;margin-bottom:8px"><div><label for="rp-f">Ir a la fecha</label><input id="rp-f" type="date" value="${esc(ref)}" max="${hoy()}"></div><button type="button" class="btn ghost" id="rep-xls2">Bajar a Excel</button></div>
+    <div class="no-print" style="display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end;margin-bottom:8px"><div><label for="rp-f">Ir a la fecha</label><input id="rp-f" type="date" value="${esc(ref)}" max="${hoy()}"></div><button type="button" class="btn ghost" id="rep-xls2">Excel</button></div>
+    <button type="button" class="btn primary wide no-print" id="rep-pdf2" style="margin-bottom:8px">Guardar PDF (hoja horizontal)</button>
     ${conFiltro ? `<p class="solo-print"><b>Filtro:</b> ${esc(Object.entries(F).filter(([, v]) => v).map(([k, v]) => k === 'sabor' ? heladoPor(v)?.nombre : k === 'mp' ? mpNombre(v) : k === 'envase' ? ENVASES.find((e) => e.id === v)?.nombre : v).join(', '))}</p>` : ''}
     <details class="card no-print" ${conFiltro ? 'open' : ''}><summary>Filtros${conFiltro ? ' (activos)' : ''}</summary><div class="form">${filtrosHtml}${conFiltro ? '<button type="button" class="linkbtn" id="rf-clear">Quitar filtros</button>' : ''}</div></details>
     <div class="card"><dl class="dl">${T.resumen.map(([k, v]) => `<dt>${esc(k)}</dt><dd><b>${esc(v)}</b></dd>`).join('')}</dl></div>
@@ -3733,6 +3734,7 @@ V.reportes = (st) => {
       document.querySelectorAll('[data-rr]').forEach((b) => (b.onclick = () => reemplazar('reportes', { tipo, per, ref: b.dataset.rr, f: F })));
       $('#rp-f').onchange = (e) => { if (e.target.value) reemplazar('reportes', { tipo, per, ref: e.target.value, f: F }); };
       $('#rep-xls2').onclick = () => $('#rep-xls').click();
+      $('#rep-pdf2').onclick = () => $('#rep-pdf').click();
       $('#rep-pdf').onclick = () => imprimirHorizontal(`Fatto in Casa - Reporte ${REP_TIPOS.find(([k]) => k === tipo)[1]} ${r.txt}`);
       document.querySelectorAll('.rf').forEach((x) => (x.onchange = () => reemplazar('reportes', { tipo, per, ref, f: { ...F, [x.dataset.k]: x.value || undefined } })));
       const pim = $('#pi-m'); if (pim) pim.onchange = () => { S.config.mezcla = pim.value; guardar(); render(); };
