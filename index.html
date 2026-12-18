@@ -214,7 +214,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v123';
+const APP_VERSION = '2.1 (etapa 3) · v124';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -2803,6 +2803,7 @@ function htmlCostoUnico(cu) {
   if (!cu) return '<div class="note warn">Para el costo único por envase hace falta el historial de ventas (Inicio → Historial de ventas) o ventas cargadas en la app.</div>';
   const ts = temporadasHist();
   return `<h2 class="sec">Costo único por envase (promedio ponderado)</h2>
+    <div class="inf-kpis">${cu.out.map((x) => infKpi(`${x.e.nombre}: costo promedio ponderado`, x.costo != null ? fPesos(x.costo) : '–', x.pv && x.costo != null ? `precio ${fPesos(x.pv)} · margen ${fPct((x.pv - x.costo) / x.pv)}` : x.tot ? '' : 'sin ventas en la mezcla')).join('')}</div>
     <p class="hint">Un solo costo por presentación: el costo con envase de cada sabor, pesado por cuánto se vende de cada uno (${esc(cu.mz.txt)}). No incluye gastos fijos (están en la Hoja de resultados).</p>
     <div class="form no-print" style="margin-bottom:8px"><label for="cu-m">Mezcla de sabores</label><select id="cu-m"><option value="movil" ${cu.mz.fuente === 'movil' ? 'selected' : ''}>Últimas 52 semanas (se actualiza con cada venta)</option>${ts.map((t) => `<option value="${t}" ${cu.mz.fuente === t ? 'selected' : ''}>Temporada ${t}${t === ts.slice(-1)[0] ? ' (en curso)' : ''}</option>`).join('')}<option value="periodo" ${cu.mz.fuente === 'periodo' ? 'selected' : ''}>Ventas cargadas en la app en esta temporada</option></select></div>
     <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Envase</th><th class="n">Costo único con envase</th><th class="n">Precio de venta</th><th class="n">Margen</th><th class="n">Ventas con costo</th></tr></thead><tbody>${cu.out.map((x) => `<tr><td>${x.e.nombre}</td>${!x.tot ? '<td class="n mut" colspan="4">sin ventas en la mezcla</td>' : `<td class="n"><b>${x.costo != null ? fPesos(x.costo) : '–'}</b></td><td class="n">${x.pv ? fPesos(x.pv) : '<small class="warn-t">sin precio</small>'}</td><td class="n ${x.pv && x.costo != null && x.costo >= x.pv ? 'crit-t' : ''}">${x.pv && x.costo != null ? fPct((x.pv - x.costo) / x.pv) + `<br><small class="mut">${fPesos(x.pv - x.costo)} por unidad</small>` : '–'}</td><td class="n">${fPct(x.u / x.tot)}${x.u < x.tot ? '<br><small class="warn-t">hay sabores sin costo</small>' : ''}</td>`}</tr>`).join('')}</tbody></table></div>
@@ -2838,7 +2839,7 @@ V.costos = () => {
     ${htmlCostoUnico(cu)}
     <h2 class="sec">Costo por sabor</h2>
     <p class="hint">Costo de cada presentación <b>con su envase</b>: costo de la tanda (base + agregados) ÷ envases que salen por tanda + envase. Así incluye la merma. Usa el último precio de compra de cada materia prima (o el precio de referencia si no hay compra). Abajo de cada costo, lo que sale el kilo en esa presentación (envase incluido). Se recalcula solo cuando cargás una compra nueva. No incluye energía, mano de obra ni gastos fijos (esos están en la Hoja de resultados).</p>
-    <div class="card"><p class="lbl" style="margin-top:0">Envases</p>${ENVASES.map((e) => `<div class="row-between"><span>${e.nombre}</span><span class="strong">${cEnv[e.id] != null ? fPesos(cEnv[e.id]) + ' c/u' : '<span class="warn-t">falta cargar la compra con precio</span>'}</span></div>`).join('')}</div>
+    <div class="card"><p class="lbl" style="margin-top:0">Precio de compra de los envases vacíos</p>${ENVASES.map((e) => `<div class="row-between"><span>${e.nombre}</span><span class="strong">${cEnv[e.id] != null ? fPesos(cEnv[e.id]) + ' c/u' : '<span class="warn-t">falta cargar la compra con precio</span>'}</span></div>`).join('')}</div>
     ${filas.length ? `<div class="tbl-wrap"><table class="tbl tbl-costos"><thead><tr><th>Sabor</th><th class="n">Helado solo $/kg</th>${ENVASES.map((e) => `<th class="n">${e.col} con envase</th>`).join('')}</tr></thead><tbody>
     ${filas.map(({ h, c }) => `<tr><td>${esc(h.nombre)}${c.faltan.length ? '<br><small class="warn-t">incompleto: faltan precios</small>' : ''}</td><td class="n">${fPesos(c.porKg)}</td>${ENVASES.map((e) => {
       if (h.rinde && Object.keys(h.rinde).length && !(h.rinde[e.id] > 0)) return '<td class="n mut">—</td>';
