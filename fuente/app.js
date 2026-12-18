@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v121';
+const APP_VERSION = '2.1 (etapa 3) · v122';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -2598,7 +2598,10 @@ V.costos = () => {
   const filas = hs.map((h) => ({ h, c: costoTeoricoHelado(h) })).filter((x) => x.c);
   const cEnv = Object.fromEntries(ENVASES.map((e) => [e.id, precioUnitUltimo(ENV_MP[e.id].id)]));
   const faltaEnv = ENVASES.filter((e) => cEnv[e.id] == null);
-  return { titulo: 'Costos y márgenes', html: `
+  /* Reporte para ver o imprimir (pedido del usuario 18/12/2026): "Guardar PDF" en hoja horizontal, con encabezado y fecha. */
+  return { titulo: 'Costos y márgenes', after() { $('#co-pdf').onclick = () => imprimirHorizontal(`Fatto in Casa - Costos y margenes ${fFecha(hoy())}`); }, html: `
+    <button class="btn primary wide no-print" id="co-pdf">Guardar PDF (reporte de costos y márgenes)</button>
+    <header class="inf-top solo-print"><img src="icon-192.png" alt="" onerror="this.remove()"><div><p class="inf-marca">Fatto in Casa · Chascomús</p><h2 class="inf-tit">Costos y márgenes</h2><p class="inf-per">Al ${fFecha(hoy())} · precios de venta: ${ENVASES.map((e) => { const pv = precioVigente(e.id, hoy()); return e.col + ' ' + (pv ? fPesos(pv.precio) : 'sin precio'); }).join(' · ')}</p></div></header>
     <p class="hint">Costo de cada presentación <b>con su envase</b>: costo de la tanda (base + agregados) ÷ envases que salen por tanda + envase. Así incluye la merma. Usa el último precio de compra de cada materia prima (o el precio de referencia si no hay compra). Abajo de cada costo, lo que sale el kilo en esa presentación (envase incluido). Se recalcula solo cuando cargás una compra nueva. No incluye energía, mano de obra ni gastos fijos (esos están en la Hoja de resultados).</p>
     <div class="card"><p class="lbl" style="margin-top:0">Envases</p>${ENVASES.map((e) => `<div class="row-between"><span>${e.nombre}</span><span class="strong">${cEnv[e.id] != null ? fPesos(cEnv[e.id]) + ' c/u' : '<span class="warn-t">falta cargar la compra con precio</span>'}</span></div>`).join('')}</div>
     ${filas.length ? `<div class="tbl-wrap"><table class="tbl tbl-costos"><thead><tr><th>Sabor</th><th class="n">Helado solo $/kg</th>${ENVASES.map((e) => `<th class="n">${e.col} con envase</th>`).join('')}</tr></thead><tbody>
