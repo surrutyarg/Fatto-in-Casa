@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v124';
+const APP_VERSION = '2.1 (etapa 3) · v125';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -3758,7 +3758,10 @@ function informeVentas(r) {
   const tot = (rows, i) => rows.reduce((a, f) => a + (f[i] || 0), 0);
   const impL = det.filter((f) => f[1] === 'Local').reduce((a, f) => a + f[8], 0), impG = det.filter((f) => f[1] !== 'Local').reduce((a, f) => a + f[8], 0);
   const hayHist = !!tb('Historial (planilla)');
-  let h = `<div class="inf-kpis">${infKpi('Vendido', fPesos(impL + impG), hayHist ? 'semanas del historial sin importe' : '')}${infKpi('Local (cierres)', fPesos(impL))}${infKpi('Gastronomía', fPesos(impG), cli.length ? `${cli.length} ${cli.length === 1 ? 'cliente' : 'clientes'}` : '')}${ENVASES.map((e, i) => infKpi(e.corto, fNum(tot(ps, i + 1)))).join('')}</div>`;
+  /* Aviso (consulta del usuario 18/12/2026, "no salen los potes vendidos"): los potes del local se cuentan recién en el cierre del lunes. */
+  const ultC = S.cierres.filter((c) => !c.anulado).sort((a, b) => b.fecha.localeCompare(a.fecha))[0]; const cubre = ultC ? isoMas(ultC.fecha, -1) : null;
+  const avisoLocal = r.hasta > (cubre || '') && r.hasta >= '2026-12-01' ? `<p class="note warn no-print">Los potes ½ kg del local se cuentan en el cierre del lunes. ${cubre ? `El último cierre (${fFecha(ultC.fecha)}) cubre hasta el domingo ${fFecha(cubre)}` : 'Todavía no hay cierres del lunes'}; lo vendido en el local después de esa fecha aparece cuando hagas el cierre del lunes ${fFecha(isoMas(lunesDe(r.hasta > hoy() ? hoy() : r.hasta), 7))}.${r.desde > (cubre || '') && cubre ? ` Para ver la semana cerrada, tocá ‹.` : ''}</p>` : '';
+  let h = avisoLocal + `<div class="inf-kpis">${infKpi('Vendido', fPesos(impL + impG), hayHist ? 'semanas del historial sin importe' : '')}${infKpi('Local (cierres)', fPesos(impL))}${infKpi('Gastronomía', fPesos(impG), cli.length ? `${cli.length} ${cli.length === 1 ? 'cliente' : 'clientes'}` : '')}${ENVASES.map((e, i) => infKpi(e.corto, fNum(tot(ps, i + 1)))).join('')}</div>`;
   /* Pedido del usuario 14/12/2026: cada presentación en su propia sección (potes, abajo baldes, abajo potecitos), nunca juntas;
      si una no tiene ventas en el período dice "No se registró venta". */
   const vacio = r.desde === r.hasta && !ps.length ? ' La venta del local aparece en el domingo anterior a cada cierre del lunes.' : '';
