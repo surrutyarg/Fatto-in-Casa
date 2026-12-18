@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v125';
+const APP_VERSION = '2.1 (etapa 3) · v126';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -1615,7 +1615,7 @@ function excelResumen(modo, f) {
     ['Producciones', ['Fecha', 'Lote', 'Tipo', 'Producto', 'Tandas', ...ENVASES.map((e) => e.corto), 'Kg', 'Nota'], [...r.ps].sort((a, b) => (a.fecha + (a.creado || '')).localeCompare(b.fecha + (b.creado || ''))).map((p) => [fFecha(p.fecha), loteDe(p), p.tipo === 'base' ? 'Base' : p.tipo === 'exprimido' ? 'Fruta' : 'Helado', prodTitulo(p), p.tipo === 'base' ? p.mult || 1 : '', ...ENVASES.map((e) => p.envases?.[e.id] || 0), (p.tipo === 'base' ? kgBaseProd(p) : p.tipo === 'helado' ? kgHelado(p) : p.jugoG || 0) / 1000, p.nota || ''])],
   ];
   const sufijo = modo === 'dia' ? per.desde : modo === 'semana' ? 'semana-' + per.desde : modo === 'mes' ? per.desde.slice(0, 7) : 'temporada-' + (per.t?.id || per.desde);
-  descargar(`produccion-${sufijo}.xls`, xmlLibro(hojas), 'application/vnd.ms-excel'); toast('Planilla bajada', 'ok');
+  bajarXlsx(`produccion-${sufijo}.xlsx`, hojas); toast('Planilla bajada', 'ok');
 }
 /* ----- Resumen de compras (pedido del usuario 6/12/2026): día, semana, mes, temporada y general; bajable a Excel. Sin stock inicial ni jugos internos. ----- */
 function periodoCompras(modo, f) { return modo === 'general' ? { desde: '0000-01-01', hasta: '9999-12-31', nom: 'Todas las compras' } : periodoDe(modo, f); }
@@ -1635,7 +1635,7 @@ function excelCompras(modo, f) {
     ['Compras', ['Fecha', 'Proveedor', 'Comprobante', 'Número', 'Materia prima', 'Marca', 'Cantidad', 'Unidad', 'Total $', 'Nota'], [...r.cs].sort((a, b) => (a.fecha + (a.creado || '')).localeCompare(b.fecha + (b.creado || ''))).map((c) => { const m = mpPor(c.mp); return [fFecha(c.fecha), c.proveedor || '', c.compTipo ? TIPO_COMP[c.compTipo] : '', c.compNro || '', m?.nombre || c.mp, c.marca || '', m?.unidad === 'unidad' ? c.cantidad : c.cantidad / 1000, m?.unidad === 'unidad' ? 'unidades' : m?.unidad === 'ml' ? 'litros' : 'kg', c.precio || 0, c.nota || '']; })],
   ];
   const suf = modo === 'general' ? 'todas-' + hoy() : modo === 'dia' ? per.desde : modo === 'semana' ? 'semana-' + per.desde : modo === 'mes' ? per.desde.slice(0, 7) : 'temporada-' + (per.t?.id || per.desde);
-  descargar(`compras-${suf}.xls`, xmlLibro(hojas), 'application/vnd.ms-excel'); toast('Planilla bajada', 'ok');
+  bajarXlsx(`compras-${suf}.xlsx`, hojas); toast('Planilla bajada', 'ok');
 }
 V['compras-resumen'] = (st) => {
   const tab = st.tab || 'semana', f = st.f || hoy(); const per = periodoCompras(tab, f); const r = resumenCompras(per.desde, per.hasta);
@@ -3192,6 +3192,50 @@ function importarRecetas(f) {
 }
 
 /* ----- Respaldo ----- */
+/* ===== Excel .xlsx real (pedido del usuario 18/12/2026: los .xls XML no abrían en su Excel 2019 de la PC).
+   Arma un .xlsx (Office Open XML) sin librerías: un ZIP sin compresión con las hojas en XML. hojas = [[nombre, cabecera[], filas[][]], ...].
+   Números quedan como números (sumables en Excel); importes con 2 decimales de formato. ===== */
+const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(b) { let c = 0xffffffff; for (let i = 0; i < b.length; i++) c = CRC_T[(c ^ b[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
+function zipStore(files) { /* files: [[nombre, Uint8Array]] → ZIP sin compresión */
+  const enc = new TextEncoder(); const partes = []; const central = []; let off = 0;
+  const u16 = (v) => [v & 255, (v >>> 8) & 255], u32 = (v) => [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255];
+  for (const [nombre, data] of files) {
+    const n = enc.encode(nombre); const crc = crc32(data);
+    const loc = new Uint8Array([...u32(0x04034b50), ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(data.length), ...u32(data.length), ...u16(n.length), ...u16(0)]);
+    partes.push(loc, n, data);
+    central.push(new Uint8Array([...u32(0x02014b50), ...u16(20), ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(data.length), ...u32(data.length), ...u16(n.length), ...u16(0), ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(off)]), n);
+    off += loc.length + n.length + data.length;
+  }
+  const cLen = central.reduce((a, x) => a + x.length, 0);
+  const fin = new Uint8Array([...u32(0x06054b50), ...u16(0), ...u16(0), ...u16(files.length), ...u16(files.length), ...u32(cLen), ...u32(off), ...u16(0)]);
+  return new Blob([...partes, ...central, fin], { type: 'application/zip' });
+}
+function xlsxLibro(hojas) {
+  const enc = new TextEncoder(); const x = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '');
+  const col = (i) => { let s = ''; i++; while (i) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
+  const usados = new Set(); const nombreHoja = (n) => { let b = String(n || 'Hoja').replace(/[\\/?*[\]:]/g, ' ').slice(0, 31) || 'Hoja'; let k = 2; let r = b; while (usados.has(r.toLowerCase())) r = b.slice(0, 28) + ' ' + k++; usados.add(r.toLowerCase()); return r; };
+  const esPesos = (h) => /\$|importe|precio|valor|total \$|costo/i.test(String(h || ''));
+  const hs = hojas.map(([nombre, cab, filas]) => {
+    const fila = (f, r, cabecera) => `<row r="${r}">${f.map((c, i) => { const ref = col(i) + r;
+      if (typeof c === 'number' && isFinite(c) && !cabecera) return `<c r="${ref}"${esPesos(cab?.[i]) ? ' s="2"' : ''}><v>${c}</v></c>`;
+      return `<c r="${ref}" t="inlineStr"${cabecera ? ' s="1"' : ''}><is><t xml:space="preserve">${x(c)}</t></is></c>`; }).join('')}</row>`;
+    const anchos = (cab || []).map((h, i) => Math.min(60, Math.max(10, String(h || '').length + 2, ...filas.slice(0, 300).map((f) => String(f[i] ?? '').length + 2))));
+    const xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${cab?.length ? '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' : ''}${anchos.length ? `<cols>${anchos.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols>` : ''}<sheetData>${cab?.length ? fila(cab, 1, true) : ''}${filas.map((f, j) => fila(f, j + (cab?.length ? 2 : 1))).join('')}</sheetData><pageSetup orientation="landscape"/></worksheet>`;
+    return { nombre: nombreHoja(nombre), xml };
+  });
+  const files = [
+    ['[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${hs.map((h, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`],
+    ['_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+    ['xl/workbook.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${hs.map((h, i) => `<sheet name="${x(h.nombre)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`],
+    ['xl/_rels/workbook.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${hs.map((h, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${hs.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],
+    ['xl/styles.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.00"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs></styleSheet>`],
+    ...hs.map((h, i) => [`xl/worksheets/sheet${i + 1}.xml`, h.xml]),
+  ].map(([n, s]) => [n, enc.encode(s)]);
+  return zipStore(files);
+}
+const XLSX_TIPO = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+function bajarXlsx(nombre, hojas) { descargar(nombre.replace(/\.xls$/, '') + (nombre.endsWith('.xlsx') ? '' : '.xlsx'), xlsxLibro(hojas), XLSX_TIPO); }
 function descargar(nombre, contenido, tipo) {
   const blob = new Blob([contenido], { type: tipo });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nombre; document.body.appendChild(a); a.click();
@@ -3205,7 +3249,7 @@ function xmlLibro(hojas) {
 }
 function xmlExcel() {
   const x = (v) => esc(v).replace(/\n/g, '&#10;');
-  const hoja = (nombre, cab, filas) => `<Worksheet ss:Name="${x(nombre)}"><Table><Row>${cab.map((c) => `<Cell ss:StyleID="h"><Data ss:Type="String">${x(c)}</Data></Cell>`).join('')}</Row>${filas.map((f) => `<Row>${f.map((c) => typeof c === 'number' ? `<Cell><Data ss:Type="Number">${c}</Data></Cell>` : `<Cell><Data ss:Type="String">${x(c ?? '')}</Data></Cell>`).join('')}</Row>`).join('')}</Table></Worksheet>`;
+  const hoja = (nombre, cab, filas) => [nombre, cab, filas];
   const sheets = [
     hoja('Stock materias primas', ['Materia prima', 'Unidad', 'Stock', 'Mínimo', 'Último precio por kg/l', 'Fecha precio'], S.mps.filter((m) => m.controlStock).map((m) => { const p = ultimoPrecio(m.id); return [m.nombre, m.unidad, stockMP(m.id), m.minimo || 0, p ? Math.round(p.porKg) : '', p ? fFecha(p.fecha) : '']; })),
     hoja('Stock helado', ['Sabor', ...ENVASES.map((e) => e.nombre)], S.helados.filter((h) => h.activa !== false).map((h) => [h.nombre, ...ENVASES.map((e) => stockHelado(h.id, e.id))])),
@@ -3216,7 +3260,7 @@ function xmlExcel() {
     hoja('Bases', ['ID', 'Versión', 'Activa', 'Nombre', 'Estado', 'Ingrediente', 'Nombre en receta', 'Cantidad', 'Unidad', 'Rendimiento declarado'], S.bases.flatMap((b) => b.ingredientes.map((i) => [b.id, b.version, b.activa ? 'sí' : 'histórica', b.nombre, ESTADO_BASE[b.estado]?.txt, mpNombre(i.mp), i.nombreOriginal || '', i.cant, i.unidad, b.rendimiento ?? 'sin dato']))),
     hoja('Helados', ['Sabor', 'Base', 'Extra', 'Gramos', ...ENVASES.map((e) => 'Peso ' + e.nombre)], S.helados.flatMap((h) => (h.extras.length ? h.extras : [{}]).map((x) => [h.nombre, h.base, x.mp ? mpNombre(x.mp) : '', x.cant || '', ...ENVASES.map((e) => Math.round(pesoEnvase(h, e.id).g))]))),
   ];
-  return `<?xml version="1.0" encoding="UTF-8"?><?mso-application progid="Excel.Sheet"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Styles><Style ss:ID="h"><Font ss:Bold="1"/></Style></Styles>${sheets.join('')}</Workbook>`;
+  return sheets;
 }
 /* ===================== Respaldo automático en Google Drive =====================
    Permiso drive.file: la app solo ve los archivos que ella misma crea. Un solo archivo, que se reemplaza en cada copia. */
@@ -3376,7 +3420,7 @@ V.respaldo = () => {
         try { if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: 'Respaldo Fatto in Casa' }); marcar(); toast('Copia enviada. Revisá que haya quedado en Drive.', 'ok'); setTimeout(render, 400); return; } } catch (e) { if (e.name === 'AbortError') return; }
         descargar(f.name, JSON.stringify({ ...sinBloqueo(S), historial: HIST || undefined }), 'application/json'); marcar(); toast('Este equipo no deja compartir archivos: se bajó la copia. Subila a Drive desde Descargas.', 'ok'); setTimeout(render, 400);
       };
-      $('#r-xls').onclick = () => { descargar(nombre('xls'), xmlExcel(), 'application/vnd.ms-excel'); toast('Planilla bajada', 'ok'); };
+      $('#r-xls').onclick = () => { bajarXlsx(nombre('xlsx'), xmlExcel()); toast('Planilla bajada', 'ok'); };
       $('#r-copy').onclick = async () => { try { await navigator.clipboard.writeText(JSON.stringify({ ...sinBloqueo(S), historial: HIST || undefined })); marcar(); toast('Copiado. Pegalo en un archivo o en un mail a vos mismo.', 'ok'); render(); } catch (e) { toast('Este navegador no deja copiar. Usá "Bajar copia completa".', 'err'); } };
       $('#r-rec').onchange = (e) => importarRecetas(e.target.files[0]);
       $('#r-file').onchange = (e) => {
@@ -3667,18 +3711,21 @@ V.reportes = (st) => {
       <p class="hint">Precio = (costo promedio con envase + parte de los gastos fijos) ÷ (1 − ganancia). Los gastos fijos se reparten por kilo vendido en el período${T.ideal.gKg != null ? ` (${fPesos(T.ideal.gKg)} por kg)` : ': todavía no hay ventas, así que no se suman'}. Mirá el mes o la temporada para que sea representativo.</p></div>` : '';
   const celda = (c, h) => (typeof c === 'number' ? (esColPesos(h) ? fNum(c, 2) : /%/.test(h || '') ? fNum(c, 0) : fNum(c, c % 1 ? (Math.abs(c) < 10 ? 2 : 1) : 0)) : esc(c));
   return { titulo: 'Reportes', html: `
-    <div class="chips" role="group" aria-label="Reporte">${REP_TIPOS.map(([k, t]) => `<button type="button" class="chip" aria-pressed="${k === tipo}" data-rt="${k}">${t}</button>`).join('')}</div>
-    <div class="chips" role="group" aria-label="Período">${REP_PER.map(([k, t]) => `<button type="button" class="chip" aria-pressed="${k === per}" data-rp="${k}">${t}</button>`).join('')}</div>
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0"><button type="button" class="btn ghost" data-rr="${r.prev}" aria-label="Período anterior">‹</button><div style="text-align:center"><b>${esc(r.txt)}</b>${r.sub ? `<br><small class="mut">${esc(r.sub)}</small>` : ''}</div><button type="button" class="btn ghost" data-rr="${r.next}" aria-label="Período siguiente" ${r.hasta >= hoy() ? 'disabled' : ''}>›</button></div>
-    <div style="display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end;margin-bottom:8px"><div><label for="rp-f">Ir a la fecha</label><input id="rp-f" type="date" value="${esc(ref)}" max="${hoy()}"></div><button type="button" class="btn ghost" id="rep-xls2">Bajar a Excel</button></div>
-    <details class="card" ${conFiltro ? 'open' : ''}><summary>Filtros${conFiltro ? ' (activos)' : ''}</summary><div class="form">${filtrosHtml}${conFiltro ? '<button type="button" class="linkbtn" id="rf-clear">Quitar filtros</button>' : ''}</div></details>
+    <header class="inf-top solo-print"><img src="icon-192.png" alt="" onerror="this.remove()"><div><p class="inf-marca">Fatto in Casa · Chascomús</p><h2 class="inf-tit">Reporte de ${esc(REP_TIPOS.find(([k]) => k === tipo)[1].toLowerCase())}</h2><p class="inf-per">${esc(r.txt)}${r.sub ? ' (' + esc(r.sub) + ')' : ''} · generado el ${fFecha(hoy())}</p></div></header>
+    <div class="chips no-print" role="group" aria-label="Reporte">${REP_TIPOS.map(([k, t]) => `<button type="button" class="chip" aria-pressed="${k === tipo}" data-rt="${k}">${t}</button>`).join('')}</div>
+    <div class="chips no-print" role="group" aria-label="Período">${REP_PER.map(([k, t]) => `<button type="button" class="chip" aria-pressed="${k === per}" data-rp="${k}">${t}</button>`).join('')}</div>
+    <div class="no-print" style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0"><button type="button" class="btn ghost" data-rr="${r.prev}" aria-label="Período anterior">‹</button><div style="text-align:center"><b>${esc(r.txt)}</b>${r.sub ? `<br><small class="mut">${esc(r.sub)}</small>` : ''}</div><button type="button" class="btn ghost" data-rr="${r.next}" aria-label="Período siguiente" ${r.hasta >= hoy() ? 'disabled' : ''}>›</button></div>
+    <div class="no-print" style="display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end;margin-bottom:8px"><div><label for="rp-f">Ir a la fecha</label><input id="rp-f" type="date" value="${esc(ref)}" max="${hoy()}"></div><button type="button" class="btn ghost" id="rep-xls2">Bajar a Excel</button></div>
+    ${conFiltro ? `<p class="solo-print"><b>Filtro:</b> ${esc(Object.entries(F).filter(([, v]) => v).map(([k, v]) => k === 'sabor' ? heladoPor(v)?.nombre : k === 'mp' ? mpNombre(v) : k === 'envase' ? ENVASES.find((e) => e.id === v)?.nombre : v).join(', '))}</p>` : ''}
+    <details class="card no-print" ${conFiltro ? 'open' : ''}><summary>Filtros${conFiltro ? ' (activos)' : ''}</summary><div class="form">${filtrosHtml}${conFiltro ? '<button type="button" class="linkbtn" id="rf-clear">Quitar filtros</button>' : ''}</div></details>
     <div class="card"><dl class="dl">${T.resumen.map(([k, v]) => `<dt>${esc(k)}</dt><dd><b>${esc(v)}</b></dd>`).join('')}</dl></div>
     ${T.tablas.filter((t) => !t.soloExcel).map((t) => `${t.nombre === 'Precio ideal' ? cardIdeal : ''}<p class="lbl">${esc(t.nombre)}</p>${t.filas.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr>${t.cab.map((c, i) => `<th${i ? ' class="n"' : ''}>${esc(c)}</th>`).join('')}</tr></thead><tbody>${t.filas.map((f) => `<tr>${f.map((c, i) => `<td${i ? ' class="n"' : ''}>${celda(c, t.cab[i])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '<p class="hint">Sin datos en este período.</p>'}`).join('')}
     ${(T.avisos || []).map((x) => `<p class="note warn">${esc(x)}</p>`).join('')}
     ${T.nota ? `<p class="hint">${esc(T.nota)}</p>` : ''}
     ${tipo === 'resultados' ? '<button class="btn ghost wide" data-go="gastos">Cargar gastos fijos</button>' : ''}
     ${tipo === 'prod' || tipo === 'ventas' ? `<button class="btn primary wide" data-go="informe" data-tipo="${tipo}" data-per="${per}" data-ref="${ref}">Ver informe visual (PDF)</button>` : ''}
-    <button class="btn ${tipo === 'prod' || tipo === 'ventas' ? 'ghost' : 'primary'} wide" id="rep-xls">Bajar este reporte (Excel)</button>
+    <button class="btn primary wide no-print" id="rep-pdf">Guardar PDF (este reporte, hoja horizontal)</button>
+    <button class="btn ghost wide" id="rep-xls">Bajar este reporte (Excel)</button>
     <button class="btn ghost wide" id="rep-share">Compartir resumen</button>`,
     after() {
       document.querySelectorAll('[data-rt]').forEach((b) => (b.onclick = () => reemplazar('reportes', { tipo: b.dataset.rt, per, ref, f: {} })));
@@ -3686,6 +3733,7 @@ V.reportes = (st) => {
       document.querySelectorAll('[data-rr]').forEach((b) => (b.onclick = () => reemplazar('reportes', { tipo, per, ref: b.dataset.rr, f: F })));
       $('#rp-f').onchange = (e) => { if (e.target.value) reemplazar('reportes', { tipo, per, ref: e.target.value, f: F }); };
       $('#rep-xls2').onclick = () => $('#rep-xls').click();
+      $('#rep-pdf').onclick = () => imprimirHorizontal(`Fatto in Casa - Reporte ${REP_TIPOS.find(([k]) => k === tipo)[1]} ${r.txt}`);
       document.querySelectorAll('.rf').forEach((x) => (x.onchange = () => reemplazar('reportes', { tipo, per, ref, f: { ...F, [x.dataset.k]: x.value || undefined } })));
       const pim = $('#pi-m'); if (pim) pim.onchange = () => { S.config.mezcla = pim.value; guardar(); render(); };
       const pig = $('#pi-g'); if (pig) pig.onchange = () => { const v = numIn(pig.value); if (!(v >= 0 && v < 90)) { toast('Poné un porcentaje entre 0 y 89', 'err'); return; } S.config.gananciaObj = v; guardar(); render(); };
@@ -3693,11 +3741,8 @@ V.reportes = (st) => {
       const filtTxt = () => Object.entries(F).filter(([, v]) => v).map(([k, v]) => k === 'sabor' ? heladoPor(v)?.nombre : k === 'mp' ? mpNombre(v) : k === 'envase' ? ENVASES.find((e) => e.id === v)?.nombre : k === 'canal' ? (v === 'local' ? 'Local' : 'Gastronomía') : k === 'clase' ? (v === 'envases' ? 'Envases' : 'Materias primas') : v).join(', ');
       const nombreT = REP_TIPOS.find(([k]) => k === tipo)[1];
       $('#rep-xls').onclick = () => {
-        const x = (v) => esc(String(v ?? '')).replace(/\n/g, '&#10;');
-        const fila = (f, h) => `<Row>${f.map((c) => typeof c === 'number' && !h ? `<Cell><Data ss:Type="Number">${c}</Data></Cell>` : `<Cell${h ? ' ss:StyleID="h"' : ''}><Data ss:Type="String">${x(c)}</Data></Cell>`).join('')}</Row>`;
-        const res = `<Worksheet ss:Name="Resumen"><Table>${fila([`${nombreT} · ${r.txt}${r.sub ? ' (' + r.sub + ')' : ''}${conFiltro ? ' · filtro: ' + filtTxt() : ''}`], true)}${T.resumen.map((f) => fila(f)).join('')}${(T.avisos || []).map((x) => fila([x])).join('')}${T.nota ? fila([T.nota]) : ''}</Table></Worksheet>`;
-        const hojas = T.tablas.map((t) => `<Worksheet ss:Name="${x(t.nombre.slice(0, 31))}"><Table>${fila(t.cab, true)}${t.filas.map((f) => fila(f)).join('')}</Table></Worksheet>`).join('');
-        descargar(`fatto-reporte-${tipo}-${per}-${r.desde}.xls`, `<?xml version="1.0" encoding="UTF-8"?><?mso-application progid="Excel.Sheet"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Styles><Style ss:ID="h"><Font ss:Bold="1"/></Style></Styles>${res}${hojas}</Workbook>`, 'application/vnd.ms-excel');
+        const res = ['Resumen', [`${nombreT} · ${r.txt}${r.sub ? ' (' + r.sub + ')' : ''}${conFiltro ? ' · filtro: ' + filtTxt() : ''}`, ''], [...T.resumen, ...(T.avisos || []).map((a) => [a, '']), ...(T.nota ? [[T.nota, '']] : [])]];
+        bajarXlsx(`fatto-reporte-${tipo}-${per}-${r.desde < "2000" ? hoy() : r.desde}.xlsx`, [res, ...T.tablas.map((t) => [t.nombre, t.cab, t.filas])]);
         toast('Reporte bajado', 'ok');
       };
       $('#rep-share').onclick = async () => {
