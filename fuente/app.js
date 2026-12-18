@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v119';
+const APP_VERSION = '2.1 (etapa 3) · v120';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -72,7 +72,9 @@ async function comprimirFoto(file) {
   c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(img.src);
   return await new Promise((ok) => c.toBlob((b) => ok(b || file), 'image/jpeg', 0.72));
 }
+let NO_PERSIST = false; /* bienvenida: mientras se conecta Drive no se guarda un estado vacío */
 function guardar() {
+  if (NO_PERSIST) return;
   KGH = new Map();
   S.actualizado = new Date().toISOString();
   const copia = JSON.parse(JSON.stringify(S));
@@ -4166,21 +4168,42 @@ function consumosEnvases(envases) {
 
 /* Primera vez sin recetario incluido: se carga desde un archivo (las recetas no van en el código público) */
 function bienvenida() {
+  /* Pedido del usuario 18/12/2026 (instalando en la PC): la primera pantalla tiene que dejar traer TODOS los datos del otro equipo,
+     no solo el recetario. Opciones: Drive automático, archivo de respaldo completo, o recetario inicial (equipo nuevo desde cero). */
   $('#title').textContent = 'Fatto in Casa'; $('#back').hidden = true;
   $('#main').innerHTML = `<div class="card"><p class="big-name">Bienvenido</p>
-    <p>Para empezar, cargá el archivo del recetario inicial (<b>recetario-inicial.json</b>) o una copia completa bajada de esta app.</p>
-    <div class="form"><label for="w-file">Archivo</label><input type="file" id="w-file" accept=".json,application/json"></div>
+    <p><b>¿Ya usás la app en otro equipo (por ejemplo el celular)?</b> Traé todos tus datos: recetas, stock, compras, producciones, ventas y cierres.</p>
+    <button class="btn primary wide" id="w-drive">Traer mis datos desde Drive</button>
+    <p class="hint">Usa la copia automática que guarda el celular en tu Drive. Entrá con la misma cuenta de Google y marcá el permiso de Drive.</p>
+    <div class="form"><label for="w-resp">O elegí un archivo de respaldo completo (fatto-in-casa_….json)</label><input type="file" id="w-resp" accept=".json,application/json"></div></div>
+    <div class="card"><p><b>¿Es la primera vez y no tenés datos en otro equipo?</b> Cargá el recetario inicial (<b>recetario-inicial.json</b>).</p>
+    <div class="form"><label for="w-file">Recetario inicial</label><input type="file" id="w-file" accept=".json,application/json"></div>
     <p class="hint">Las recetas quedan solo en este dispositivo y en tus copias de respaldo.</p></div>`;
-  $('#w-file').onchange = (e) => {
-    const f = e.target.files[0]; if (!f) return;
-    const r = new FileReader();
-    r.onload = () => {
+  const listo = (msg) => { migrar(); migrar2(); migrar3(); guardar(); toast(msg, 'ok'); pila = [{ v: 'inicio' }]; render(); };
+  const cargar = (f, completo) => {
+    if (!f) return; const r = new FileReader();
+    r.onload = async () => {
       let d; try { d = JSON.parse(r.result); } catch (er) { toast('El archivo no es válido', 'err'); return; }
-      if (!d || !Array.isArray(d.bases) || !Array.isArray(d.mps)) { toast('El archivo no tiene recetas de esta app', 'err'); return; }
+      if (!d || !Array.isArray(d.bases) || !Array.isArray(d.mps)) { toast('El archivo no tiene datos de esta app', 'err'); return; }
+      if (completo && !d.esquema) { toast('Ese archivo es el recetario, no un respaldo completo: cargalo abajo', 'err'); return; }
+      if (d.historial) { HIST = d.historial; await guardarHist(); delete d.historial; }
       S = d.esquema ? d : estadoInicial(d); S.config = S.config || {}; delete S.config.bloqueo; S.migraciones = S.migraciones || [];
-      migrar(); migrar2(); migrar3(); guardar(); toast(`Cargadas ${new Set(S.bases.map((b) => b.id)).size} bases`, 'ok'); pila = [{ v: 'inicio' }]; render();
+      if (!HIST) HIST = await leerHist();
+      listo(d.esquema ? `Datos recuperados: ${S.compras?.length || 0} compras, ${S.producciones?.length || 0} producciones` : `Cargadas ${new Set(S.bases.map((b) => b.id)).size} bases`);
     };
     r.readAsText(f);
+  };
+  $('#w-file').onchange = (e) => cargar(e.target.files[0], false);
+  $('#w-resp').onchange = (e) => cargar(e.target.files[0], true);
+  $('#w-drive').onclick = async () => {
+    NO_PERSIST = true; S = { config: {} };
+    try {
+      await conectarDrive(); toast('Conectado. Buscando tu copia…');
+      const d = await bajarDrive();
+      if (!d || !Array.isArray(d.bases)) { NO_PERSIST = false; S = null; toast('No encontré la copia en tu Drive. En el celular: Respaldo → Conectar Drive, y probá de nuevo.', 'err'); return; }
+      NO_PERSIST = false; aplicarRespaldo(d); if (!HIST) HIST = await leerHist();
+      listo(`Datos traídos de Drive: ${S.compras?.length || 0} compras, ${S.producciones?.length || 0} producciones`);
+    } catch (e) { NO_PERSIST = false; S = null; toast(e.message || 'No se pudo conectar con Drive', 'err'); }
   };
 }
 
