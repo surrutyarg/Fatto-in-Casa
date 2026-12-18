@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v122';
+const APP_VERSION = '2.1 (etapa 3) · v123';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -2577,6 +2577,32 @@ V['cierre-ver'] = (st) => {
     after() { const cr = $('#cv-rep'); if (cr) cr.onclick = () => { const rp = reporteSemanal(c); guardar(); ir('reporte-ver', { id: rp.id, auto: 1 }); }; $('#cv-pdf').onclick = () => imprimirHorizontal(`Fatto in Casa - Cierre ${fFecha(c.fecha)}`); const a = $('#an'); if (a) a.onclick = () => confirmar('Anular cierre', 'Se anulan la venta del local y los ajustes de este cierre. El stock vuelve a lo calculado antes del conteo.', 'Anular', () => { c.anulado = true; S.ventas.forEach((v) => { if (v.cierre === c.id) v.anulada = true; }); S.ajustes.forEach((x) => { if (x.cierre === c.id) x.anulada = true; }); guardar(); render(); }, true); } };
 };
 
+/* Costo único por envase (pedido del usuario 18/12/2026): un solo costo por presentación para todos los sabores,
+   promedio ponderado por la mezcla de ventas de cada sabor en esa presentación (por defecto la temporada 25-26 del historial,
+   la misma que usa la Hoja de resultados para el precio ideal). Costo de cada sabor = el mismo de la tabla por sabor
+   (real de las producciones si hay, si no el teórico de la fórmula con el último precio), con envase. Sin gastos fijos. */
+function costoUnicoEnvase() {
+  if (!HIST && !ventasValidas().length) return null;
+  const r = rangoRep('temporada', hoy()); const fu = S.config?.mezclaCU || 'movil'; const mz = mezclaVentas(r, fu === 'movil' || fu === 'periodo' || temporadasHist().includes(fu) ? fu : 'movil'); const out = [];
+  for (const e of ENVASES) {
+    const m = mz.porEnv[e.id] || {}; const tot = Object.values(m).reduce((a, x) => a + x, 0); if (!tot) { out.push({ e, tot: 0 }); continue; }
+    let u = 0, c = 0; const det = [];
+    for (const [hid, n] of Object.entries(m)) { const h = heladoPor(hid); const ck = costoKgSabor(hid, hoy()); const x = ck ? costoUnidad(h, e.id, ck) : null; if (x != null) { u += n; c += n * x; } det.push({ nom: h.nombre, n, share: n / tot, cu: x, teor: ck && !ck.real }); }
+    const pv = precioVigente(e.id, hoy());
+    out.push({ e, tot, u, costo: u ? c / u : null, pv: pv?.precio || null, det: det.sort((a, b) => b.share - a.share) });
+  }
+  return { mz, out };
+}
+function htmlCostoUnico(cu) {
+  if (!cu) return '<div class="note warn">Para el costo único por envase hace falta el historial de ventas (Inicio → Historial de ventas) o ventas cargadas en la app.</div>';
+  const ts = temporadasHist();
+  return `<h2 class="sec">Costo único por envase (promedio ponderado)</h2>
+    <p class="hint">Un solo costo por presentación: el costo con envase de cada sabor, pesado por cuánto se vende de cada uno (${esc(cu.mz.txt)}). No incluye gastos fijos (están en la Hoja de resultados).</p>
+    <div class="form no-print" style="margin-bottom:8px"><label for="cu-m">Mezcla de sabores</label><select id="cu-m"><option value="movil" ${cu.mz.fuente === 'movil' ? 'selected' : ''}>Últimas 52 semanas (se actualiza con cada venta)</option>${ts.map((t) => `<option value="${t}" ${cu.mz.fuente === t ? 'selected' : ''}>Temporada ${t}${t === ts.slice(-1)[0] ? ' (en curso)' : ''}</option>`).join('')}<option value="periodo" ${cu.mz.fuente === 'periodo' ? 'selected' : ''}>Ventas cargadas en la app en esta temporada</option></select></div>
+    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Envase</th><th class="n">Costo único con envase</th><th class="n">Precio de venta</th><th class="n">Margen</th><th class="n">Ventas con costo</th></tr></thead><tbody>${cu.out.map((x) => `<tr><td>${x.e.nombre}</td>${!x.tot ? '<td class="n mut" colspan="4">sin ventas en la mezcla</td>' : `<td class="n"><b>${x.costo != null ? fPesos(x.costo) : '–'}</b></td><td class="n">${x.pv ? fPesos(x.pv) : '<small class="warn-t">sin precio</small>'}</td><td class="n ${x.pv && x.costo != null && x.costo >= x.pv ? 'crit-t' : ''}">${x.pv && x.costo != null ? fPct((x.pv - x.costo) / x.pv) + `<br><small class="mut">${fPesos(x.pv - x.costo)} por unidad</small>` : '–'}</td><td class="n">${fPct(x.u / x.tot)}${x.u < x.tot ? '<br><small class="warn-t">hay sabores sin costo</small>' : ''}</td>`}</tr>`).join('')}</tbody></table></div>
+    ${cu.out.filter((x) => x.tot).map((x) => `<details class="no-print-open"><summary class="lbl" style="cursor:pointer">${x.e.nombre}: cómo se arma (sabor por sabor)</summary><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Sabor</th><th class="n">% de las ventas</th><th class="n">Costo con envase</th><th class="n">Aporta al costo único</th></tr></thead><tbody>${x.det.map((d) => `<tr><td>${esc(d.nom)}${d.teor ? ' <small class="mut">(teórico)</small>' : ''}${d.cu == null ? ' <small class="warn-t">(sin costo: no entra)</small>' : ''}</td><td class="n">${fNum(d.share * 100, 1)} %</td><td class="n">${d.cu != null ? fPesos(d.cu) : '–'}</td><td class="n">${d.cu != null && x.u ? fPesos((d.cu * d.n) / x.u) : '–'}</td></tr>`).join('')}</tbody><tfoot><tr><td>Costo único</td><td></td><td></td><td class="n"><b>${x.costo != null ? fPesos(x.costo) : '–'}</b></td></tr></tfoot></table></div></details>`).join('')}
+    ${cu.mz.fuera.length ? `<p class="hint">No entran en la mezcla (fuera de producción o sin receta en la app): ${esc(cu.mz.fuera.join(', '))}.</p>` : ''}`;
+}
 /* ----- Precios de venta ----- */
 V.precios = () => ({ titulo: 'Precios de venta', html: `
   <div class="card">${ENVASES.map((e) => { const p = precioVigente(e.id, hoy()); return `<div class="row-between"><span>${e.nombre}</span><span class="strong">${p ? fPesos(p.precio) + ` <small class="mut">desde ${fFecha(p.desde)}</small>` : '<span class="warn-t">sin precio</span>'}</span></div>`; }).join('')}</div>
@@ -2599,9 +2625,12 @@ V.costos = () => {
   const cEnv = Object.fromEntries(ENVASES.map((e) => [e.id, precioUnitUltimo(ENV_MP[e.id].id)]));
   const faltaEnv = ENVASES.filter((e) => cEnv[e.id] == null);
   /* Reporte para ver o imprimir (pedido del usuario 18/12/2026): "Guardar PDF" en hoja horizontal, con encabezado y fecha. */
-  return { titulo: 'Costos y márgenes', after() { $('#co-pdf').onclick = () => imprimirHorizontal(`Fatto in Casa - Costos y margenes ${fFecha(hoy())}`); }, html: `
+  const cu = costoUnicoEnvase();
+  return { titulo: 'Costos y márgenes', after() { $('#co-pdf').onclick = () => imprimirHorizontal(`Fatto in Casa - Costos y margenes ${fFecha(hoy())}`); const cm = $('#cu-m'); if (cm) cm.onchange = () => { S.config.mezclaCU = cm.value; guardar(); render(); }; }, html: `
     <button class="btn primary wide no-print" id="co-pdf">Guardar PDF (reporte de costos y márgenes)</button>
     <header class="inf-top solo-print"><img src="icon-192.png" alt="" onerror="this.remove()"><div><p class="inf-marca">Fatto in Casa · Chascomús</p><h2 class="inf-tit">Costos y márgenes</h2><p class="inf-per">Al ${fFecha(hoy())} · precios de venta: ${ENVASES.map((e) => { const pv = precioVigente(e.id, hoy()); return e.col + ' ' + (pv ? fPesos(pv.precio) : 'sin precio'); }).join(' · ')}</p></div></header>
+    ${htmlCostoUnico(cu)}
+    <h2 class="sec">Costo por sabor</h2>
     <p class="hint">Costo de cada presentación <b>con su envase</b>: costo de la tanda (base + agregados) ÷ envases que salen por tanda + envase. Así incluye la merma. Usa el último precio de compra de cada materia prima (o el precio de referencia si no hay compra). Abajo de cada costo, lo que sale el kilo en esa presentación (envase incluido). Se recalcula solo cuando cargás una compra nueva. No incluye energía, mano de obra ni gastos fijos (esos están en la Hoja de resultados).</p>
     <div class="card"><p class="lbl" style="margin-top:0">Envases</p>${ENVASES.map((e) => `<div class="row-between"><span>${e.nombre}</span><span class="strong">${cEnv[e.id] != null ? fPesos(cEnv[e.id]) + ' c/u' : '<span class="warn-t">falta cargar la compra con precio</span>'}</span></div>`).join('')}</div>
     ${filas.length ? `<div class="tbl-wrap"><table class="tbl tbl-costos"><thead><tr><th>Sabor</th><th class="n">Helado solo $/kg</th>${ENVASES.map((e) => `<th class="n">${e.col} con envase</th>`).join('')}</tr></thead><tbody>
@@ -3492,9 +3521,12 @@ function costoKgSabor(hid, hasta) {
 const temporadasHist = () => (HIST ? [...new Set(HIST.filas.map((f) => f[0]))].sort() : []);
 function fuenteMezcla() { const ts = temporadasHist(); const f = S.config?.mezcla; if (f === 'periodo' || ts.includes(f)) return f; return ts.length > 1 ? ts[ts.length - 2] : ts[0] || 'periodo'; }
 /* Unidades vendidas por sabor y presentación según la fuente elegida (temporada del historial o ventas de la app en el período). */
-function mezclaVentas(r) {
-  const fuente = fuenteMezcla(); const porEnv = {}; const fuera = new Set();
+function mezclaVentas(r, fuenteForzada) {
+  const fuente = fuenteForzada || fuenteMezcla(); const porEnv = {}; const fuera = new Set();
   const sumar = (nombreOId, env, n, esId) => { if (!(n > 0)) return; const h = esId ? heladoPor(nombreOId) : heladoPorNombre(nombreOId); if (!h || h.activa === false) { fuera.add(esId ? h?.nombre || '?' : nombreOId); return; } const o = (porEnv[env] = porEnv[env] || {}); o[h.id] = (o[h.id] || 0) + n; };
+  /* 'movil' (pedido del usuario 18/12/2026, "andá actualizando con las ventas que vamos recolectando"): últimas 52 semanas,
+     historial de planillas hasta el 30/11/2026 + ventas cargadas en la app desde el 1/12/2026. Se actualiza sola con cada venta y cierre. */
+  if (fuente === 'movil') { const d = isoMas(hoy(), -364); (HIST?.filas || []).filter((f) => f[3] >= d && f[3] < '2026-12-01').forEach((f) => sumar(f[2], f[1], f[6], false)); ventasValidas().filter((v) => fechaVenta(v) >= d && fechaVenta(v) >= '2026-12-01').forEach((v) => sumar(v.helado, v.envase, v.cantidad, true)); return { fuente, txt: `últimas 52 semanas: del ${fFecha(d)} al ${fFecha(hoy())}, historial + ventas de la app`, porEnv, fuera: [...fuera] }; }
   if (fuente === 'periodo') ventasValidas().filter((v) => enRango(fechaVenta(v), r)).forEach((v) => sumar(v.helado, v.envase, v.cantidad, true));
   else HIST.filas.filter((f) => f[0] === fuente).forEach((f) => sumar(f[2], f[1], f[6], false));
   return { fuente, txt: fuente === 'periodo' ? 'ventas cargadas en la app en este período' : `temporada ${fuente} del historial`, porEnv, fuera: [...fuera] };
