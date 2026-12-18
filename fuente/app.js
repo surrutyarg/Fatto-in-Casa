@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v120';
+const APP_VERSION = '2.1 (etapa 3) · v121';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -4216,12 +4216,13 @@ setTimeout(sacarSplash, 6000);
   sacarSplash();
   S = await leer();
   if (!S && SEED) S = estadoInicial();
+  /* El service worker se registra siempre, también en la primera pantalla: sin él la PC no ofrece instalar la app (error del 18/12/2026). */
+  if ('serviceWorker' in navigator && location.protocol === 'https:' && !/claude|claudeusercontent/.test(location.hostname)) {
+    try { navigator.serviceWorker.register('sw.js'); } catch (e) {}
+  }
   if (!S) { bienvenida(); return; }
   migrar(); migrar2(); migrar3();
   HIST = await leerHist();
   if (!S.actualizado) guardar();
   render();
-  if ('serviceWorker' in navigator && location.protocol === 'https:' && !/claude|claudeusercontent/.test(location.hostname)) {
-    try { navigator.serviceWorker.register('sw.js'); } catch (e) {}
-  }
 })();
