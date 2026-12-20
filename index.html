@@ -214,7 +214,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v128';
+const APP_VERSION = '2.1 (etapa 3) · v129';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -3018,9 +3018,14 @@ function promSemanas(L, n) {
 }
 const PESOS_DEF = { p4: 40, ant: 30, anio: 30 };
 const pesosPlan = () => ({ ...PESOS_DEF, ...(S.config.pesosPlan || {}) });
+/* Semana de referencia de la temporada anterior: normalmente la misma semana (L − 364 días). Se puede fijar otra a mano
+   (S.config.refAnt[L] = lunes de referencia). Pedido del usuario 20/12/2026: para la semana del 21/12/2026 usar la del 15/12/2025,
+   porque en 2025 Navidad y Año Nuevo se juntaron y no hubo un conteo normal. */
+const REF_ANT_FIJA = { '2026-12-21': '2025-12-15' };
+function refAnt(L) { return S.config?.refAnt?.[L] || REF_ANT_FIJA[L] || isoMas(L, -364); }
 function ventaEstimada(L) {
   const p4 = promSemanas(L, 4), ant = promSemanas(L, 1);
-  const La = isoMas(L, -364); const anio = promSemanas(La, 4); const proxA = ventaSemanaReal(La);
+  const La = refAnt(L); const anio = promSemanas(La, 4); const proxA = ventaSemanaReal(La);
   const W = pesosPlan();
   const tot = (r, e) => Object.values(r).reduce((a, o) => a + (o[e] || 0), 0);
   const tend = proxA && !proxA.cerrada && anio.semanas.length && tot(anio.res, 'pote') > 0 ? tot(proxA.res, 'pote') / tot(anio.res, 'pote') : null;
@@ -4131,7 +4136,7 @@ V['informe-plan'] = (st) => {
   /* Pedido del usuario 8/12/2026: una hoja por envase con TODOS los sabores de la línea (aunque no haya que fabricar),
      y como referencia la venta de la misma semana de la temporada anterior y el promedio de las últimas 4 semanas.
      20/12/2026 (pedido suyo): stock hoy y total a fabricar en 4 semanas en las primeras columnas, al lado del sabor; las referencias al final. */
-  const La = isoMas(lunes, -364); const vAnt = ventaSemanaReal(La); const p4 = promSemanas(lunes, 4);
+  const La = refAnt(lunes); const vAnt = ventaSemanaReal(La); const p4 = promSemanas(lunes, 4);
   const todos = S.helados.filter((h) => h.activa !== false).sort((a, b) => pos(a.id) - pos(b.id) || a.nombre.localeCompare(b.nombre));
   const ref = (n) => (n == null ? '<span class="ic-nada">—</span>' : fNum(n, n % 1 && n < 10 ? 1 : 0));
   const bloques = ENVASES.map((e, ie) => {
