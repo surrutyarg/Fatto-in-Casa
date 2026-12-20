@@ -185,7 +185,7 @@ details summary{cursor:pointer;font-weight:600;padding:6px 0}
 .ip-dest{background:#fff4d6;border:1px solid #e9a62b;border-radius:6px;padding:0 6px;font-weight:800;color:#4a1d12}
 .ip-c1{width:22%}.ip-cr{width:8.5%}.ip-cw{width:9.5%}.ip-ct{width:9%}.ip-cs{width:7%}
 .ic-t th.ip-ref{background:#eef3f8;color:#2a4b6b}.ic-t td.ip-ref{background:#f6f9fc;color:#2a4b6b;font-weight:700;font-variant-numeric:tabular-nums}
-.ic-t th.ip-stk{background:#4a1d12;color:#fff}.ic-t td.ip-stk{background:#faf6f4;font-size:.95rem;border-left:2px solid #4a1d12}
+.ic-t th.ip-stk{background:#4a1d12;color:#fff}.ic-t td.ip-stk{background:#faf6f4;font-size:.95rem;border-left:2px solid #4a1d12;border-right:2px solid #4a1d12}
 .ip-t td{padding:4px 6px}.ip-t td small{font-size:.62rem}
 @media print{.ip-nueva{break-before:page}.ip-t{font-size:.74rem}.ip-t td{padding:3px 5px}}
 .ip-t td small.ip-v{display:inline;margin:0 0 0 3px;font-size:.62rem}.ip-t .ic-pill{padding:0 7px;font-size:.72rem}.ip-t td{padding:3px 6px;line-height:1.2}
@@ -214,7 +214,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v127';
+const APP_VERSION = '2.1 (etapa 3) · v128';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -4129,7 +4129,8 @@ V['informe-plan'] = (st) => {
   const celU = (h, x, e, k) => { const v = x?.venv?.[e] || 0; return `<td class="c ${k ? '' : 'ip-w1'}">${v > 0 ? `<span class="ic-pill ${k ? 'ip-p2' : ''}">${u(h, x, e)}</span><small class="ip-v">${v} v.</small>` : '<span class="ic-nada">·</span>'}</td>`; };
   const ENVN = { pote: ['Pote ½ kg', 'potes'], balde: ['Balde 3 kg', 'baldes'], potecito: ['Potecito 180 g', 'potecitos'] };
   /* Pedido del usuario 8/12/2026: una hoja por envase con TODOS los sabores de la línea (aunque no haya que fabricar),
-     y como referencia la venta de la misma semana de la temporada anterior y el promedio de las últimas 4 semanas; el stock a la derecha. */
+     y como referencia la venta de la misma semana de la temporada anterior y el promedio de las últimas 4 semanas.
+     20/12/2026 (pedido suyo): stock hoy y total a fabricar en 4 semanas en las primeras columnas, al lado del sabor; las referencias al final. */
   const La = isoMas(lunes, -364); const vAnt = ventaSemanaReal(La); const p4 = promSemanas(lunes, 4);
   const todos = S.helados.filter((h) => h.activa !== false).sort((a, b) => pos(a.id) - pos(b.id) || a.nombre.localeCompare(b.nombre));
   const ref = (n) => (n == null ? '<span class="ic-nada">—</span>' : fNum(n, n % 1 && n < 10 ? 1 : 0));
@@ -4138,18 +4139,18 @@ V['informe-plan'] = (st) => {
     const tot = vs.map((v) => lista.reduce((a, h) => a + u(h, v.out[h.id], e.id), 0)), totV = vs.map((v) => lista.reduce((a, h) => a + (v.out[h.id]?.venv?.[e.id] || 0), 0));
     const antOk = vAnt && !vAnt.cerrada && vAnt.env?.includes(e.id), p4Ok = p4.cnt[e.id] > 0;
     const sumA = antOk ? lista.reduce((a, h) => a + (vAnt.res[h.id]?.[e.id] || 0), 0) : null, sumP = p4Ok ? lista.reduce((a, h) => a + (p4.res[h.id]?.[e.id] || 0), 0) : null, sumS = lista.reduce((a, h) => a + stockHelado(h.id, e.id), 0);
-    return `<section class="ic-g ip-hoja${ie ? ' ip-nueva' : ''}"><header class="ic-gh"><span>${ENVN[e.id][0]}</span><small>esta semana: ${fNum(tot[0])} ${ENVN[e.id][1]} (${totV[0]} ${totV[0] === 1 ? 'vuelta' : 'vueltas'})</small></header><div class="ic-wrap"><table class="ic-t ip-t"><colgroup><col class="ip-c1"><col class="ip-cr"><col class="ip-cr">${sems.map(() => '<col class="ip-cw">').join('')}<col class="ip-ct"><col class="ip-cs"></colgroup>
-      <thead><tr><th>Sabor</th><th class="c ip-ref">Misma sem. temp. ant.<br><small>${antOk ? fS(La) : 'sin dato'}</small></th><th class="c ip-ref">Prom. últimas 4 sem.<br><small>${p4Ok ? 'por semana' : 'sin dato'}</small></th>${sems.map(th2).join('')}<th class="c ic-tot">Total 4 sem.</th><th class="c ip-stk">Stock hoy</th></tr></thead><tbody>
+    return `<section class="ic-g ip-hoja${ie ? ' ip-nueva' : ''}"><header class="ic-gh"><span>${ENVN[e.id][0]}</span><small>esta semana: ${fNum(tot[0])} ${ENVN[e.id][1]} (${totV[0]} ${totV[0] === 1 ? 'vuelta' : 'vueltas'})</small></header><div class="ic-wrap"><table class="ic-t ip-t"><colgroup><col class="ip-c1"><col class="ip-cs"><col class="ip-ct">${sems.map(() => '<col class="ip-cw">').join('')}<col class="ip-cr"><col class="ip-cr"></colgroup>
+      <thead><tr><th>Sabor</th><th class="c ip-stk">Stock hoy</th><th class="c ic-tot">Fabricar en 4 sem.</th>${sems.map(th2).join('')}<th class="c ip-ref">Misma sem. temp. ant.<br><small>${antOk ? fS(La) : 'sin dato'}</small></th><th class="c ip-ref">Prom. últimas 4 sem.<br><small>${p4Ok ? 'por semana' : 'sin dato'}</small></th></tr></thead><tbody>
       ${lista.map((h) => { const x0 = vs.reduce((a, v) => a + u(h, v.out[h.id], e.id), 0), tv = vs.reduce((a, v) => a + (v.out[h.id]?.venv?.[e.id] || 0), 0); const st = stockHelado(h.id, e.id);
-        return `<tr><td><b>${esc(h.nombre)}</b></td><td class="c ip-ref">${ref(antOk ? vAnt.res[h.id]?.[e.id] || 0 : null)}</td><td class="c ip-ref">${ref(p4Ok ? p4.res[h.id]?.[e.id] || 0 : null)}</td>${vs.map((v, k) => celU(h, v.out[h.id], e.id, k)).join('')}<td class="c ic-tot">${x0 ? `<b>${fNum(x0)}</b> <small class="ip-v">${tv} v.</small>` : '<span class="ic-nada">·</span>'}</td><td class="c ip-stk"><b class="${st < 0 ? 'crit-t' : ''}">${fNum(st)}</b></td></tr>`; }).join('')}
-      <tr class="ip-tot"><td>Total</td><td class="c ip-ref">${ref(sumA)}</td><td class="c ip-ref">${ref(sumP)}</td>${vs.map((_, k) => `<td class="c ${k ? '' : 'ip-w1'}"><b>${fNum(tot[k])}</b> <small class="ip-v">${totV[k]} v.</small></td>`).join('')}<td class="c ic-tot"><b>${fNum(tot.reduce((a, b) => a + b, 0))}</b> <small class="ip-v">${totV.reduce((a, b) => a + b, 0)} v.</small></td><td class="c ip-stk"><b>${fNum(sumS)}</b></td></tr></tbody></table></div></section>`;
+        return `<tr><td><b>${esc(h.nombre)}</b></td><td class="c ip-stk"><b class="${st < 0 ? 'crit-t' : ''}">${fNum(st)}</b></td><td class="c ic-tot">${x0 ? `<b>${fNum(x0)}</b> <small class="ip-v">${tv} v.</small>` : '<span class="ic-nada">·</span>'}</td>${vs.map((v, k) => celU(h, v.out[h.id], e.id, k)).join('')}<td class="c ip-ref">${ref(antOk ? vAnt.res[h.id]?.[e.id] || 0 : null)}</td><td class="c ip-ref">${ref(p4Ok ? p4.res[h.id]?.[e.id] || 0 : null)}</td></tr>`; }).join('')}
+      <tr class="ip-tot"><td>Total</td><td class="c ip-stk"><b>${fNum(sumS)}</b></td><td class="c ic-tot"><b>${fNum(tot.reduce((a, b) => a + b, 0))}</b> <small class="ip-v">${totV.reduce((a, b) => a + b, 0)} v.</small></td>${vs.map((_, k) => `<td class="c ${k ? '' : 'ip-w1'}"><b>${fNum(tot[k])}</b> <small class="ip-v">${totV[k]} v.</small></td>`).join('')}<td class="c ip-ref">${ref(sumA)}</td><td class="c ip-ref">${ref(sumP)}</td></tr></tbody></table></div></section>`;
   }).join('');
   /* Semielaborados: vueltas por base (3 vueltas = 1 tanda), semana a semana */
   const bases = {}; vs.forEach((v, k) => { for (const h of ids) { const x = v.out[h.id]; if (!(x?.vueltas > 0)) continue; const id = h.base || '—'; (bases[id] = bases[id] || [0, 0, 0, 0])[k] += x.vueltas; } });
   const bIds = Object.keys(bases).sort();
-  const semi = bIds.length ? `<section class="ic-g ip-hoja ip-nueva"><header class="ic-gh"><span>Bases (semielaborados)</span><small>esta semana: ${fT(bIds.reduce((a, id) => a + bases[id][0], 0))} tandas</small></header><div class="ic-wrap"><table class="ic-t ip-t"><colgroup><col class="ic-c1"><col>${sems.map(() => '<col class="ic-cw">').join('')}<col class="ic-ct"></colgroup>
-    <thead><tr><th>Base</th><th class="n">Kg por tanda</th>${sems.map(th2).join('')}<th class="c ic-tot">Total 4 sem.</th></tr></thead><tbody>
-    ${bIds.map((id) => { const b = baseActiva(id); const r = bases[id]; const t = r.reduce((a, x) => a + x, 0); return `<tr><td><b>${b ? esc(b.nombre) : 'Sin base asignada'}</b>${b ? `<small class="ip-v">${esc(b.id)}</small>` : ''}</td><td class="n">${b ? fNum((b.rendimiento || b.suma || 0) / 1000, 2) : '—'}</td>${r.map((v, k) => `<td class="c ${k ? '' : 'ip-w1'}">${v > 0 ? `<span class="ic-pill ${k ? 'ip-p2' : ''}">${fT(v)} ${v > 3 ? 'tandas' : 'tanda'}</span><small class="ip-v">${v} v.</small>` : '<span class="ic-nada">·</span>'}</td>`).join('')}<td class="c ic-tot"><b>${fT(t)}</b> <small class="ip-v">${t} v.</small></td></tr>`; }).join('')}</tbody></table></div></section>` : '';
+  const semi = bIds.length ? `<section class="ic-g ip-hoja ip-nueva"><header class="ic-gh"><span>Bases (semielaborados)</span><small>esta semana: ${fT(bIds.reduce((a, id) => a + bases[id][0], 0))} tandas</small></header><div class="ic-wrap"><table class="ic-t ip-t"><colgroup><col class="ic-c1"><col class="ic-ct"><col>${sems.map(() => '<col class="ic-cw">').join('')}</colgroup>
+    <thead><tr><th>Base</th><th class="c ic-tot">Fabricar en 4 sem.</th><th class="n">Kg por tanda</th>${sems.map(th2).join('')}</tr></thead><tbody>
+    ${bIds.map((id) => { const b = baseActiva(id); const r = bases[id]; const t = r.reduce((a, x) => a + x, 0); return `<tr><td><b>${b ? esc(b.nombre) : 'Sin base asignada'}</b>${b ? `<small class="ip-v">${esc(b.id)}</small>` : ''}</td><td class="c ic-tot"><b>${fT(t)}</b> <small class="ip-v">${t} v.</small></td><td class="n">${b ? fNum((b.rendimiento || b.suma || 0) / 1000, 2) : '—'}</td>${r.map((v, k) => `<td class="c ${k ? '' : 'ip-w1'}">${v > 0 ? `<span class="ic-pill ${k ? 'ip-p2' : ''}">${fT(v)} ${v > 3 ? 'tandas' : 'tanda'}</span><small class="ip-v">${v} v.</small>` : '<span class="ic-nada">·</span>'}</td>`).join('')}</tr>`; }).join('')}</tbody></table></div></section>` : '';
   const v0 = Object.values(vs[0].out).reduce((a, x) => a + (x.vueltas || 0), 0), v4 = vs.reduce((a, v) => a + Object.values(v.out).reduce((b, x) => b + (x.vueltas || 0), 0), 0);
   const uE = (e) => ids.reduce((a, h) => a + u(h, vs[0].out[h.id], e), 0);
   return { titulo: 'Informe del plan', html: `
