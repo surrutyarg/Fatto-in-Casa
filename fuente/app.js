@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v130';
+const APP_VERSION = '2.1 (etapa 3) · v131';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -2786,11 +2786,11 @@ const enTemporada = (h, lunes) => { const t = h.temporada; if (!t) return true; 
    Venta real de una semana (lunes a domingo), por sabor y envase: del historial hasta donde llega; después, de las ventas de la app
    (la venta del local se registra en el cierre del lunes y cuenta para la semana anterior). Semanas cerradas o poco confiables no cuentan. */
 const HIST_MALAS = ['cerrado', 'poco', 'dossem'];
-function ventaSemanaReal(L) {
+function ventaSemanaReal(L, fijada) { /* fijada: semana elegida a mano como referencia; cuenta aunque esté marcada (ej. "dossem") */
   const res = {}; const ultHist = HIST ? HIST.filas.reduce((a, f) => (f[3] > a ? f[3] : a), '') : '';
   if (HIST && L <= ultHist) {
     const fs = HIST.filas.filter((f) => f[3] === L); if (!fs.length) return null;
-    const malos = new Set(fs.filter((f) => HIST_MALAS.includes(f[7])).map((f) => f[1]));
+    const malos = new Set(fijada ? [] : fs.filter((f) => HIST_MALAS.includes(f[7])).map((f) => f[1]));
     const env = new Set(fs.map((f) => f[1]).filter((e) => !malos.has(e))); if (!env.size) return { cerrada: true };
     for (const f of fs) { if (!env.has(f[1]) || !(f[6] > 0)) continue; const h = heladoPorNombre(f[2]); if (!h) continue; const o = (res[h.id] = res[h.id] || {}); o[f[1]] = (o[f[1]] || 0) + f[6]; }
     return { res, env: [...env], fuente: 'historial' };
@@ -2816,11 +2816,12 @@ const pesosPlan = () => ({ ...PESOS_DEF, ...(S.config.pesosPlan || {}) });
 /* Semana de referencia de la temporada anterior: normalmente la misma semana (L − 364 días). Se puede fijar otra a mano
    (S.config.refAnt[L] = lunes de referencia). Pedido del usuario 20/12/2026: para la semana del 21/12/2026 usar la del 15/12/2025,
    porque en 2025 Navidad y Año Nuevo se juntaron y no hubo un conteo normal. */
-const REF_ANT_FIJA = { '2026-12-21': '2025-12-15' };
+const REF_ANT_FIJA = { '2026-12-21': '2025-12-15', '2026-12-28': '2025-12-22' }; /* 20/12/2026: Año Nuevo = semana del 22/12/2025 entera (juntó Navidad y Año Nuevo) */
+const refFijada = (L) => !!(S.config?.refAnt?.[L] || REF_ANT_FIJA[L]);
 function refAnt(L) { return S.config?.refAnt?.[L] || REF_ANT_FIJA[L] || isoMas(L, -364); }
 function ventaEstimada(L) {
   const p4 = promSemanas(L, 4), ant = promSemanas(L, 1);
-  const La = refAnt(L); const anio = promSemanas(La, 4); const proxA = ventaSemanaReal(La);
+  const La = refAnt(L); const anio = promSemanas(La, 4); const proxA = ventaSemanaReal(La, refFijada(L));
   /* Fiestas (pedido del usuario 20/12/2026: "tendría en cuenta la semana del año pasado, principalmente Navidad y Año Nuevo"):
      semanas que empiezan del 14/12 al 10/1 suman la venta real de la semana equivalente del año pasado (refAnt) con peso propio. */
   const md = L.slice(5); const fiestas = md >= '12-14' || md <= '01-10';
@@ -3935,7 +3936,7 @@ V['informe-plan'] = (st) => {
   /* Pedido del usuario 8/12/2026: una hoja por envase con TODOS los sabores de la línea (aunque no haya que fabricar),
      y como referencia la venta de la misma semana de la temporada anterior y el promedio de las últimas 4 semanas.
      20/12/2026 (pedido suyo): stock hoy y total a fabricar en 4 semanas en las primeras columnas, al lado del sabor; las referencias al final. */
-  const La = refAnt(lunes); const vAnt = ventaSemanaReal(La); const p4 = promSemanas(lunes, 4);
+  const La = refAnt(lunes); const vAnt = ventaSemanaReal(La, refFijada(lunes)); const p4 = promSemanas(lunes, 4);
   const todos = S.helados.filter((h) => h.activa !== false).sort((a, b) => pos(a.id) - pos(b.id) || a.nombre.localeCompare(b.nombre));
   const ref = (n) => (n == null ? '<span class="ic-nada">—</span>' : fNum(n, n % 1 && n < 10 ? 1 : 0));
   const bloques = ENVASES.map((e, ie) => {
