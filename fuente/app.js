@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v129';
+const APP_VERSION = '2.1 (etapa 3) · v130';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -2811,6 +2811,7 @@ function promSemanas(L, n) {
   return { res, semanas: sem.map((x) => x.l), cnt };
 }
 const PESOS_DEF = { p4: 40, ant: 30, anio: 30 };
+const PESOS_FIESTAS = { p4: 12, ant: 8, anio: 0, sem: 80 }; /* 80 % año pasado: elegido por el usuario 20/12/2026 */
 const pesosPlan = () => ({ ...PESOS_DEF, ...(S.config.pesosPlan || {}) });
 /* Semana de referencia de la temporada anterior: normalmente la misma semana (L − 364 días). Se puede fijar otra a mano
    (S.config.refAnt[L] = lunes de referencia). Pedido del usuario 20/12/2026: para la semana del 21/12/2026 usar la del 15/12/2025,
@@ -2820,21 +2821,25 @@ function refAnt(L) { return S.config?.refAnt?.[L] || REF_ANT_FIJA[L] || isoMas(L
 function ventaEstimada(L) {
   const p4 = promSemanas(L, 4), ant = promSemanas(L, 1);
   const La = refAnt(L); const anio = promSemanas(La, 4); const proxA = ventaSemanaReal(La);
-  const W = pesosPlan();
+  /* Fiestas (pedido del usuario 20/12/2026: "tendría en cuenta la semana del año pasado, principalmente Navidad y Año Nuevo"):
+     semanas que empiezan del 14/12 al 10/1 suman la venta real de la semana equivalente del año pasado (refAnt) con peso propio. */
+  const md = L.slice(5); const fiestas = md >= '12-14' || md <= '01-10';
+  const W = fiestas ? { ...PESOS_FIESTAS, ...(S.config.pesosFiestas || {}) } : { ...pesosPlan(), sem: 0 };
   const tot = (r, e) => Object.values(r).reduce((a, o) => a + (o[e] || 0), 0);
   const tend = proxA && !proxA.cerrada && anio.semanas.length && tot(anio.res, 'pote') > 0 ? tot(proxA.res, 'pote') / tot(anio.res, 'pote') : null;
   const usarT = !!S.config.planTendencia && tend;
-  const comp = { p4: p4.semanas.length ? p4 : null, ant: ant.semanas.length ? ant : null, anio: anio.semanas.length ? anio : null };
+  const sem = proxA && !proxA.cerrada ? { res: proxA.res, cnt: Object.fromEntries((proxA.env || []).map((e) => [e, 1])), semanas: [La] } : null;
+  const comp = { p4: p4.semanas.length ? p4 : null, ant: ant.semanas.length ? ant : null, anio: anio.semanas.length ? anio : null, sem };
   const res = {}, det = {};
-  const ids = new Set([...Object.keys(p4.res), ...Object.keys(ant.res), ...Object.keys(anio.res)]);
+  const ids = new Set([...Object.keys(p4.res), ...Object.keys(ant.res), ...Object.keys(anio.res), ...Object.keys(sem?.res || {})]);
   for (const hid of ids) for (const e of ENVASES.map((x) => x.id)) {
     let sw = 0, sv = 0; const d = {};
-    for (const k of ['p4', 'ant', 'anio']) { const c = comp[k]; if (!c || !c.cnt[e]) continue; const v = c.res[hid]?.[e] || 0; d[k] = v; sw += W[k]; sv += W[k] * v; }
+    for (const k of ['p4', 'ant', 'anio', 'sem']) { const c = comp[k]; if (!c || !c.cnt[e] || !(W[k] > 0)) continue; const v = c.res[hid]?.[e] || 0; d[k] = v; sw += W[k]; sv += W[k] * v; }
     if (!sw) continue; let est = sv / sw; if (usarT) est *= tend;
     if (!(est > 0) && !Object.values(d).some((x) => x > 0)) continue;
     (res[hid] = res[hid] || {})[e] = est; (det[hid] = det[hid] || {})[e] = d;
   }
-  return { res, det, comp, tend, usarT, semanas: { p4: p4.semanas, ant: ant.semanas, anio: anio.semanas, proxA: proxA && !proxA.cerrada ? La : null }, anios: comp.anio ? 1 : 0 };
+  return { res, det, comp, tend, usarT, fiestas, W, semanas: { p4: p4.semanas, ant: ant.semanas, anio: anio.semanas, proxA: proxA && !proxA.cerrada ? La : null }, anios: comp.anio ? 1 : 0 };
 }
 /* Propuesta de la semana: lo que se estima vender menos el stock (solo la semana actual descuenta stock). */
 /* Stock al empezar una semana (v69, pedido del usuario 7/12/2026): la semana en curso usa el stock de hoy (el del cierre del lunes);
@@ -2956,7 +2961,7 @@ V.plan = (st) => {
     : `<form id="f-pl" class="form"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Sabor</th><th class="n">Sugerido</th><th class="n">Vueltas</th></tr></thead><tbody>
     ${hs.filter((h) => { const x = out[h.id]; return (x.venv?.[env.id] || 0) || x.sug[env.id] || x.stk[env.id] || x.env[env.id] || Object.values(x.det[env.id] || {}).some((v) => v > 0); }).map((h) => { const x = out[h.id]; const e = env;
       const d = x.det[e.id] || {}; const su = x.sug[e.id] || 0, sk = x.stk[e.id] || 0, fa = x.env[e.id] || 0; const pv = porVuelta(h, e.id); const vv = x.venv?.[e.id] || 0;
-      const lin = `<small class="mut">4 sem ${d.p4 != null ? n1(d.p4) : '—'} · ant. ${d.ant != null ? n1(d.ant) : '—'} · año pas. ${d.anio != null ? n1(d.anio) : '—'} → <b>${su}</b>${conSt ? ` · ${esEsta ? 'stock' : 'sobrante est.'} ${sk} → ${fa ? `<b class="warn-t">fabricar ${fa}</b>` : 'alcanza'}` : ''}</small>`;
+      const lin = `<small class="mut">4 sem ${d.p4 != null ? n1(d.p4) : '—'} · ant. ${d.ant != null ? n1(d.ant) : '—'} · año pas. ${d.anio != null ? n1(d.anio) : '—'}${d.sem != null ? ` · misma sem. año pas. ${n1(d.sem)}` : ''} → <b>${su}</b>${conSt ? ` · ${esEsta ? 'stock' : 'sobrante est.'} ${sk} → ${fa ? `<b class="warn-t">fabricar ${fa}</b>` : 'alcanza'}` : ''}</small>`;
       const sa = stockHelado(h.id, e.id);
       return `<tr><td>${esc(h.nombre)} <span class="pill ${sa > 0 ? 'ok' : ''}" title="Stock actual">stock ${sa}</span><br>${lin}${x.sinRinde.includes(e.nombre) ? `<br><small class="mut">rinde estándar: ${fNum(pv, pv % 1 ? 1 : 0)} por vuelta</small>` : ''}</td><td class="n">${x.vxe?.[e.id] || 0}</td><td class="n"><input class="cnt pl-v" data-h="${h.id}" data-e="${e.id}" inputmode="numeric" value="${vv}" aria-label="Vueltas de ${esc(h.nombre)} en ${e.nombre}"><br><small class="mut pl-u" data-h="${h.id}">${fNum(Math.floor(vv * pv + 1e-9))} u.</small></td></tr>`; }).join('') || `<tr><td colspan="3" class="mut">Nada para fabricar en ${env.nombre.toLowerCase()} esta semana.</td></tr>`}
     </tbody><tfoot><tr><td>Total ${env.corto.toLowerCase()}<br><small class="mut">stock actual ${hs.reduce((a, h) => a + Math.max(0, stockHelado(h.id, env.id)), 0)}</small></td><td></td><td class="n">${tvE} <small class="mut">${tvE === 1 ? 'vuelta' : 'vueltas'}</small><br><small class="mut">${fNum(hs.reduce((a, h) => a + Math.floor((out[h.id].venv?.[env.id] || 0) * porVuelta(h, env.id) + 1e-9), 0))} u.</small></td></tr></tfoot></table></div>
@@ -2970,7 +2975,7 @@ V.plan = (st) => {
         </tbody><tfoot><tr><td>Total</td><td></td>${vs.map((v) => { const pt = Object.entries(v.out).reduce((a, [id, x]) => a + Math.floor((x.venv?.pote || 0) * porVuelta(heladoPor(id), 'pote') + 1e-9), 0); const vt = Object.values(v.out).reduce((a, x) => a + x.vueltas, 0); return `<td class="n">${pt} <small class="mut">(${vt})</small></td>`; }).join('')}</tr></tfoot></table></div>
         <p class="hint">La semana en curso descuenta el stock contado; las 3 siguientes son provisorias y descuentan el sobrante estimado. Cada casilla: potes a fabricar y, entre paréntesis, las vueltas; baldes (b.) y potecitos (pc.) abajo si hay. Stock de hoy en potes. Tocá una fecha para ver o confirmar esa semana.</p><button class="btn primary wide" data-go="informe-plan" data-lunes="${lunesDe(hoy())}">PDF de producción (4 semanas)</button><button class="btn ghost wide" data-go="informe-compras" data-lunes="${lunesDe(hoy())}">PDF de compras (4 semanas)</button></details>`; })() : ''}
     <details class="card"><summary><b>De dónde sale el número</b></summary>
-      <p class="hint" style="margin:6px 0 0">Sugerido = ${pc('p4')} % promedio de las 4 semanas anteriores (${fS(sm.p4)}) + ${pc('ant')} % la semana anterior (${fS(sm.ant)}) + ${pc('anio')} % promedio de esas 4 semanas del año pasado (${fS(sm.anio)})${ve.usarT ? `, × tendencia del año pasado (${ve.tend >= 1 ? '+' : ''}${fNum((ve.tend - 1) * 100, 0)} %)` : ''}. ${esEsta ? 'A fabricar = sugerido − stock de hoy (el del cierre del lunes).' : conSt ? 'A fabricar = sugerido − el stock que se calcula que va a sobrar de las semanas anteriores (stock de hoy − venta estimada).' : 'Semana pasada: sin descontar stock.'} Las semanas cerradas no cuentan.</p>
+      ${ve.fiestas ? `<p class="note warn" style="margin:6px 0">Semana de fiestas: Sugerido = ${fNum(ve.W.sem, 0)} % la venta real de la semana del ${sm.proxA ? fFecha(sm.proxA) : '(sin dato)'} del año pasado + ${fNum(ve.W.p4, 0)} % promedio de las 4 semanas anteriores + ${fNum(ve.W.ant, 0)} % la semana anterior. Fuera de fiestas vuelve a la regla de abajo.</p>` : ''}<p class="hint" style="margin:6px 0 0">${ve.fiestas ? 'Regla normal (fuera de fiestas): ' : ''}Sugerido = ${pc('p4')} % promedio de las 4 semanas anteriores (${fS(sm.p4)}) + ${pc('ant')} % la semana anterior (${fS(sm.ant)}) + ${pc('anio')} % promedio de esas 4 semanas del año pasado (${fS(sm.anio)})${ve.usarT ? `, × tendencia del año pasado (${ve.tend >= 1 ? '+' : ''}${fNum((ve.tend - 1) * 100, 0)} %)` : ''}. ${esEsta ? 'A fabricar = sugerido − stock de hoy (el del cierre del lunes).' : conSt ? 'A fabricar = sugerido − el stock que se calcula que va a sobrar de las semanas anteriores (stock de hoy − venta estimada).' : 'Semana pasada: sin descontar stock.'} Las semanas cerradas no cuentan.</p>
       ${ve.tend ? `<p class="hint" style="margin:6px 0 0">Año pasado, la semana del ${fFecha(sm.proxA)} se vendió ${ve.tend >= 1 ? 'un ' + fNum((ve.tend - 1) * 100, 0) + ' % más' : 'un ' + fNum((1 - ve.tend) * 100, 0) + ' % menos'} que el promedio de las 4 anteriores (potes).${ve.usarT ? ' Está aplicado al sugerido.' : ''}</p>` : ''}
       ${!sm.ant.length ? '<p class="note warn">No hay ventas registradas de las semanas anteriores (falta el cierre del lunes o el historial).</p>' : sm.ant[0] !== MAS(lunes, -7) ? `<p class="note warn">La semana del ${fFecha(MAS(lunes, -7))} todavía no tiene cierre: como "semana anterior" se usa la del ${fFecha(sm.ant[0])}.</p>` : ''}
       <details><summary>Ajustar el cálculo</summary><div class="form">
