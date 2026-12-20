@@ -214,7 +214,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v133';
+const APP_VERSION = '2.1 (etapa 3) · v134';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -4140,11 +4140,15 @@ function difTemporadas() {
   /* Hasta el último día con datos: fin del historial o el domingo cubierto por el último cierre del lunes. */
   const ultC = (S.cierres || []).filter((c) => !c.anulado).reduce((a, c) => (c.fecha > a ? c.fecha : a), '');
   const finA = [isoMas(finHist, 6), ultC ? isoMas(ultC, -1) : ''].reduce((a, x) => (x > a ? x : a), '');
-  const dias = Math.round((new Date(finA + 'T12:00:00') - new Date(iA + 'T12:00:00')) / 864e5); const finP = isoMas(iP, dias);
+  /* Semanas de la temporada en curso sin ningún dato (ej. 30/11-6/12/2026, sin planilla ni cierre): por cada una se le resta
+     una semana al final del tramo del año pasado (pedido del usuario 20/12/2026: "restale la última semana"). */
+  const conDato = new Set(HIST.filas.filter((f) => f[0] === tA).map((f) => f[3])); (S.cierres || []).filter((c) => !c.anulado).forEach((c) => conDato.add(lunesDe(isoMas(c.fecha, -1))));
+  const faltan = []; for (let w = iA; w <= finA; w = isoMas(w, 7)) if (!conDato.has(w)) faltan.push(w);
+  const dias = Math.round((new Date(finA + 'T12:00:00') - new Date(iA + 'T12:00:00')) / 864e5); const finP = isoMas(iP, dias - 7 * faltan.length);
   const act = {}, ant = {}; const add = (o, hid, e, n) => { if (!(n > 0) || !hid) return; const r = (o[hid] = o[hid] || {}); r[e] = (r[e] || 0) + n; };
   for (const f of HIST.filas) { const h = heladoPorNombre(f[2]); if (!h) continue; if (f[0] === tA) add(act, h.id, f[1], f[6]); else if (f[0] === tP && f[3] <= finP) add(ant, h.id, f[1], f[6]); }
   ventasValidas().filter((v) => fechaVenta(v) > isoMas(finHist, 6) && fechaVenta(v) >= iA && fechaVenta(v) <= finA).forEach((v) => add(act, v.helado, v.envase, v.cantidad));
-  return { tA, tP, iA, iP, finA, finP, act, ant, dif: (hid, e) => (act[hid]?.[e] || 0) - (ant[hid]?.[e] || 0) };
+  return { tA, tP, iA, iP, finA, finP, faltan, act, ant, dif: (hid, e) => (act[hid]?.[e] || 0) - (ant[hid]?.[e] || 0) };
 }
 V['informe-plan'] = (st) => {
   const lunes = st.lunes || lunesDe(hoy()); const sems = [0, 1, 2, 3].map((k) => MAS(lunes, 7 * k));
@@ -4193,7 +4197,7 @@ V['informe-plan'] = (st) => {
       <header class="inf-top"><img src="icon-192.png" alt="" onerror="this.remove()"><div><p class="inf-marca">Fatto in Casa · Chascomús</p><h2 class="inf-tit">Plan de producción</h2><p class="inf-per">4 semanas: del ${fFecha(lunes)} al ${fFecha(MAS(lunes, 27))} · <span class="ip-dest">esta semana destacada</span></p></div></header>
       <div class="inf-kpis">${infKpi('Esta semana', `${v0} vueltas`, `${fT(v0)} tandas`)}${infKpi('Potes ½ kg', fNum(uE('pote')), 'esta semana')}${infKpi('Baldes y potecitos', `${fNum(uE('balde'))} b. · ${fNum(uE('potecito'))} pc.`, 'esta semana')}${infKpi('4 semanas', `${v4} vueltas`, `${vs.filter((v) => v.confirmado).length} de 4 semanas confirmadas`)}</div>
       ${bloques}${semi}
-      <p class="inf-nota ip-nota">${DT ? `Primera columna: unidades vendidas en la temporada ${DT.tA} desde su inicio (${fFecha(DT.iA)}) hasta el ${fFecha(DT.finA)} (último dato cargado), menos las de la ${DT.tP} en el mismo tramo (${fFecha(DT.iP)} al ${fFecha(DT.finP)}); + vendiste más que el año pasado, − menos. ` : ''}Referencias: "Venta año pasado" = lo que se vendió la semana del ${fFecha(La)} (semana de referencia de esta semana); "Promedio últimas 4 sem." = venta promedio por semana de las 4 semanas anteriores con datos${p4.semanas.length ? ` (${p4.semanas.map((l) => fS(l)).reverse().join(', ')})` : ''}. Cada casillero: unidades a fabricar y, abajo, las vueltas (1 vuelta = 3 potes, ½ balde o 10 potecitos, o el rinde propio del sabor). La semana en curso descuenta el stock contado; las otras 3 son provisorias y descuentan lo que se calcula que va a sobrar. Si adelantás un sabor, corregí el plan y las semanas siguientes se recalculan. 3 vueltas = 1 tanda de base.</p>
+      <p class="inf-nota ip-nota">${DT ? `Primera columna: unidades vendidas en la temporada ${DT.tA} desde su inicio (${fFecha(DT.iA)}) hasta el ${fFecha(DT.finA)} (último dato cargado), menos las de la ${DT.tP} en el mismo tramo (${fFecha(DT.iP)} al ${fFecha(DT.finP)}${DT.faltan.length ? `, una semana menos por cada semana sin datos este año: ${DT.faltan.map((w) => fFecha(w).slice(0, 5)).join(', ')}` : ''}); + vendiste más que el año pasado, − menos. ` : ''}Referencias: "Venta año pasado" = lo que se vendió la semana del ${fFecha(La)} (semana de referencia de esta semana); "Promedio últimas 4 sem." = venta promedio por semana de las 4 semanas anteriores con datos${p4.semanas.length ? ` (${p4.semanas.map((l) => fS(l)).reverse().join(', ')})` : ''}. Cada casillero: unidades a fabricar y, abajo, las vueltas (1 vuelta = 3 potes, ½ balde o 10 potecitos, o el rinde propio del sabor). La semana en curso descuenta el stock contado; las otras 3 son provisorias y descuentan lo que se calcula que va a sobrar. Si adelantás un sabor, corregí el plan y las semanas siguientes se recalculan. 3 vueltas = 1 tanda de base.</p>
       <p class="inf-pie">Generado el ${fFecha(hoy())} · ${esc(APP_VERSION)}</p>
     </article>
     <button class="btn ghost wide no-print" data-go="plan" data-lunes="${lunes}" data-cuatro="1">Ver o corregir el plan</button>
