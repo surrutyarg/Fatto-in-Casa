@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v136';
+const APP_VERSION = '2.1 (etapa 3) · v137';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -2594,7 +2594,7 @@ V['cierre-ver'] = (st) => {
     <p class="lbl">Resumen por presentación</p>${tablaResumenCierre(c.filas, c.fecha, c)}
     ${hojasCierre(c.filas, c.fecha, c)}</div>
     <button class="btn primary wide no-print" id="cv-pdf">Guardar PDF</button>
-    ${c.anulado ? '' : '<button class="btn ghost wide no-print" id="cv-fecha">Corregir la fecha de este cierre</button>'}${(c.fechaHist || []).length ? `<p class="hint">Fecha corregida: antes ${c.fechaHist.map((x) => fFecha(x.antes)).join(', ')}.</p>` : ''}
+    <p class="hint no-print">Guardado el ${c.creado && c.creado.length > 10 ? fFecha(c.creado.slice(0, 10)) + ' a las ' + new Date(c.creado).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) : '—'}.</p>${c.anulado ? '' : '<button class="btn ghost wide no-print" id="cv-fecha">Corregir la fecha de este cierre</button>'}${(c.fechaHist || []).length ? `<p class="hint">Fecha corregida: antes ${c.fechaHist.map((x) => fFecha(x.antes)).join(', ')}.</p>` : ''}
     ${(() => { const rp = (S.reportesGuardados || []).filter((x) => x.datos?.cierre === c.id).pop(); return rp ? `<button class="btn ghost wide no-print" data-go="reporte-ver" data-id="${rp.id}">Reporte valorizado de este cierre (con materias primas)</button>` : `<button class="btn ghost wide no-print" id="cv-rep">Sacar el reporte valorizado (con materias primas de hoy)</button>`; })()}
     <button class="btn ghost wide no-print" data-go="stock-semanal">Reporte de stock semanal (comparar semanas)</button>
     ${c.anulado ? '' : `<button class="btn primary wide" data-go="plan" data-cuatro="1">Ver el plan de producción (esta semana + 3)</button><button class="btn ghost danger-t wide" id="an">Anular este cierre</button>`}`,
