@@ -214,7 +214,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v137';
+const APP_VERSION = '2.1 (etapa 3) · v138';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -544,7 +544,7 @@ function cambiosStock(r) {
     if (a.tipo === 'mp') { const m = mpPor(a.ref); const pr = ultimoPrecio(a.ref); const semi = JUGOS.includes(a.ref) || FRUTAS.some((f) => f.jugo.id === a.ref);
       xs.push({ fecha: a.fecha, cat: semi ? 'Fruta preparada' : 'Materias primas', que: m?.nombre || '?', delta: a.delta, txt: fCant(a.delta, m?.unidad || 'g'), pesos: pr && m?.unidad !== 'u' ? (a.delta * pr.porKg) / 1000 : null, motivo: a.motivo || 'Sin motivo', nota: a.nota || '', calc: fCant(a.calculado, m?.unidad || 'g'), cont: fCant(a.contado, m?.unidad || 'g') }); }
     else if (a.tipo === 'helado') { const e = ENVASES.find((x) => x.id === a.envase);
-      xs.push({ fecha: a.fecha, cat: 'Helado terminado', que: `${heladoPor(a.ref)?.nombre || '?'} · ${e?.corto || ''}`, delta: a.delta, txt: `${a.delta > 0 ? '+' : ''}${a.delta} u.`, pesos: null, motivo: a.motivo || 'Sin motivo', nota: a.nota || '', calc: a.calculado + ' u.', cont: a.contado + ' u.' }); } }
+      xs.push({ fecha: a.fecha, cat: 'Helado terminado', que: `${heladoPor(a.ref)?.nombre || '?'} · ${e?.corto || ''}`, delta: a.delta, txt: `${a.delta > 0 ? '+' : ''}${a.delta} u.`, pesos: null, motivo: a.causa?.motivo || a.motivo || 'Sin motivo', nota: [a.causa ? 'cierre del lunes' : '', a.causa?.nota || '', a.nota || ''].filter(Boolean).join(' · '), calc: a.calculado + ' u.', cont: a.contado + ' u.' }); } }
   for (const p of prodsValidas()) for (const a of p.ajustesKg || []) { if (a.anulado || !enRango(a.fecha, r)) continue;
     xs.push({ fecha: a.fecha, cat: 'Bases', que: `${baseActiva(p.base)?.nombre || prodTitulo(p)} · lote ${loteDe(p)}`, delta: a.delta, txt: `${a.delta > 0 ? '+' : ''}${fG(a.delta)}`, pesos: null, motivo: a.motivo, nota: a.nota || '', calc: fG(a.calculado), cont: fG(a.contado) }); }
   return xs.sort((a, b) => b.fecha.localeCompare(a.fecha));
@@ -2601,6 +2601,39 @@ function conciliarConCierre(v) {
   c.conciliaciones = [...(c.conciliaciones || []), { venta: v.id, helado: v.helado, envase: v.envase, n, fecha: new Date().toISOString() }];
   return { c, n };
 }
+/* Diferencias del cierre para corregir con un toque (pedido del usuario 21/12/2026). Son los ajustes que dejó el cierre:
+   "sobran" (hay más de lo calculado) y, en baldes y potecitos, "faltan" sin factura. El stock ya quedó igual a lo contado;
+   la corrección solo anota la causa (a.causa, lo anterior en a.causaHist). Si un faltante de balde/potecito tiene otra causa
+   que "Venta sin factura", deja de contar como vendido. El motivo original ("Cierre del lunes") no se toca. */
+const CAUSAS_SOBRA = ['Error de carga de producción', 'Error de conteo', 'Devolución', 'Otro'];
+const CAUSAS_FALTA = ['Error de carga de producción', 'Venta sin factura', 'Rotura o vencido', 'Consumo propio o regalo', 'Error de conteo', 'Otro'];
+const CAUSA_DEF = 'Error de carga de producción';
+function difsCierre(c) { return c ? (S.ajustes || []).filter((a) => a.cierre === c.id && a.tipo === 'helado' && !a.anulada && a.delta) : []; }
+/* Faltante que no es venta (tiene causa distinta de "Venta sin factura"). */
+function faltaNoVenta(c, hid, env) { if (!c || env === 'pote') return 0; return difsCierre(c).filter((a) => a.ref === hid && a.envase === env && a.delta < 0 && a.causa && a.causa.motivo !== 'Venta sin factura').reduce((x, a) => x - a.delta, 0); }
+function ponerCausa(a, motivo, nota) {
+  if (a.causa) { a.causaHist = a.causaHist || []; a.causaHist.push(a.causa); }
+  a.causa = { motivo, nota: nota || '', creado: new Date().toISOString() };
+}
+function htmlDifsCierre(c) {
+  const ds = difsCierre(c); if (!ds.length) return '';
+  const pend = ds.filter((a) => !a.causa).length; const nomE = (id) => ENVASES.find((e) => e.id === id)?.nombre || id;
+  return `<div class="card no-print" id="dc"><p class="lbl" style="margin-top:0">Diferencias para corregir ${pend ? `<span class="warn-t">(${pend} sin causa)</span>` : '<span class="mut">(todas con causa)</span>'}</p>
+    <p class="hint" style="margin-top:0">El stock ya quedó igual a lo que contaste. Acá solo anotás por qué no cerró. Con un toque queda "${CAUSA_DEF}".</p>
+    ${ds.map((a) => { const s = a.delta > 0, n = Math.abs(a.delta);
+      return `<div style="border-top:1px solid var(--line,#ddd);padding:8px 0"><b>${esc(heladoPor(a.ref)?.nombre || '?')}</b> · ${esc(nomE(a.envase))}<br><small class="${s ? 'mut' : 'warn-t'}">${s ? `sobran ${n}` : `faltan ${n}${a.causa ? '' : ' sin factura'}`} (calculado ${a.calculado}, contado ${a.contado})</small>
+      ${a.causa ? `<p style="margin:6px 0 0">✓ <b>${esc(a.causa.motivo)}</b>${a.causa.nota ? ` · ${esc(a.causa.nota)}` : ''} <button class="chip" data-dco="${a.id}">Cambiar</button></p>`
+        : `<div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap"><button class="btn primary" style="flex:1" data-dc="${a.id}">${CAUSA_DEF}</button><button class="btn ghost" data-dco="${a.id}">Otra causa</button></div>`}</div>`; }).join('')}
+    ${pend > 1 ? `<button class="btn ghost wide" id="dc-todas">Marcar las ${pend} como ${CAUSA_DEF.toLowerCase()}</button>` : ''}</div>`;
+}
+function eventosDifsCierre(c) {
+  const ds = difsCierre(c);
+  document.querySelectorAll('[data-dc]').forEach((b) => (b.onclick = () => { const a = ds.find((x) => x.id === b.dataset.dc); if (!a) return; ponerCausa(a, CAUSA_DEF); guardar(); toast('Corregido: ' + CAUSA_DEF, 'ok'); render(); }));
+  document.querySelectorAll('[data-dco]').forEach((b) => (b.onclick = () => { const a = ds.find((x) => x.id === b.dataset.dco); if (!a) return; const ops = a.delta > 0 ? CAUSAS_SOBRA : CAUSAS_FALTA;
+    confirmar(`${heladoPor(a.ref)?.nombre || ''}: ${a.delta > 0 ? 'sobran' : 'faltan'} ${Math.abs(a.delta)}`, `<label for="dc-m">Causa</label><select id="dc-m" style="width:100%">${ops.map((m) => `<option ${a.causa?.motivo === m ? 'selected' : ''}>${m}</option>`).join('')}</select><label for="dc-n" style="margin-top:8px;display:block">Nota (opcional)</label><input id="dc-n" style="width:100%" autocomplete="off" value="${esc(a.causa?.nota || '')}">${a.delta < 0 ? '<br><small>Si no es "Venta sin factura", deja de contar como vendido.</small>' : ''}`, 'Guardar', () => {
+      ponerCausa(a, document.getElementById('dc-m').value, (document.getElementById('dc-n').value || '').trim()); guardar(); toast('Causa guardada', 'ok'); render(); }); }));
+  const t = $('#dc-todas'); if (t) t.onclick = () => { ds.filter((a) => !a.causa).forEach((a) => ponerCausa(a, CAUSA_DEF)); guardar(); toast('Corregidas', 'ok'); render(); };
+}
 function resumenCierreEnv(fs, fecha, c) {
   const d = isoMas(fecha, -7), h = isoMas(fecha, -1);
   return ENVASES.map((e) => { const xs = fs.filter((f) => f.envase === e.id);
@@ -2608,8 +2641,8 @@ function resumenCierreEnv(fs, fecha, c) {
     const vg = ventasValidas().filter((v) => v.tipo !== 'local' && v.envase === e.id && ((v.fecha >= d && v.fecha <= h) || conc.has(v.id))); const gas = vg.reduce((a, v) => a + v.cantidad, 0), gasImp = vg.reduce((a, v) => a + v.cantidad * (v.precioUnit || 0), 0);
     const pv = precioVigente(e.id, fecha);
     return { e, calc: xs.reduce((a, f) => a + f.calculado, 0), cont: xs.reduce((a, f) => a + f.contado, 0), local: e.id === 'pote' ? xs.filter((f) => f.dif > 0).reduce((a, f) => a + f.dif, 0) : 0,
-      falta: xs.filter((f) => f.dif > 0 && e.id !== 'pote').reduce((a, f) => a + f.dif, 0), sobra: xs.filter((f) => f.dif < 0).reduce((a, f) => a - f.dif, 0), gas, gasImp, pv, sab: xs.filter((f) => f.contado > 0).length }; })
-    .map((x) => ({ ...x, vendido: x.local + x.falta + x.gas, imp: x.local * (x.pv?.precio || 0) + x.gasImp }));
+      falta: xs.filter((f) => f.dif > 0 && e.id !== 'pote').reduce((a, f) => a + f.dif, 0), sobra: xs.filter((f) => f.dif < 0).reduce((a, f) => a - f.dif, 0), gas, gasImp, pv, sab: xs.filter((f) => f.contado > 0).length, nv: xs.reduce((a, f) => a + faltaNoVenta(c, f.helado, e.id), 0) }; })
+    .map((x) => ({ ...x, vendido: x.local + x.falta - x.nv + x.gas, imp: x.local * (x.pv?.precio || 0) + x.gasImp }));
 }
 /* Una hoja por presentación (pedido del usuario 14/12/2026): por sabor, vendido = lo que falta en el conteo + lo facturado a gastronomía
    esa semana (las facturas ya bajaron el stock calculado). Debajo de cada sabor, con *, cada factura o remito: van incluidos en el total.
@@ -2622,10 +2655,11 @@ function hojasCierre(fs, fecha, c) {
     const ids = [...new Set([...fs.filter((f) => f.envase === e.id).map((f) => f.helado), ...vg.filter((v) => v.envase === e.id).map((v) => v.helado), ...bj.filter((a) => a.envase === e.id).map((a) => a.ref)])];
     const filas = ids.map((hid) => { const f = fs.find((x) => x.envase === e.id && x.helado === hid) || { calculado: 0, contado: 0, dif: 0 }; const fac = vg.filter((v) => v.envase === e.id && v.helado === hid).sort((a, b) => a.fecha.localeCompare(b.fecha)); const g = fac.reduce((a, v) => a + v.cantidad, 0);
       const bjs = bj.filter((a) => a.envase === e.id && a.ref === hid).sort((a, b) => a.fecha.localeCompare(b.fecha));
-      return { hid, f, fac, g, bjs, vend: Math.max(0, f.dif) + g }; }).sort((a, b) => b.vend - a.vend || b.f.contado - a.f.contado || (heladoPor(a.hid)?.nombre || '').localeCompare(heladoPor(b.hid)?.nombre || ''));
+      const nv = faltaNoVenta(c, hid, e.id); const cau = difsCierre(c).find((a) => a.ref === hid && a.envase === e.id)?.causa;
+      return { hid, f, fac, g, bjs, nv, cau, vend: Math.max(0, f.dif) - nv + g }; }).sort((a, b) => b.vend - a.vend || b.f.contado - a.f.contado || (heladoPor(a.hid)?.nombre || '').localeCompare(heladoPor(b.hid)?.nombre || ''));
     const vis = filas.filter((x) => x.vend || x.f.contado || x.f.calculado || x.f.dif || x.bjs.length); if (!vis.length) return '';
     const pv = precioVigente(e.id, fecha); /* stock contado valorizado a precio de venta (pedido del usuario 14/12/2026) */
-    return `<p class="lbl">${e.nombre}${pv ? ` <small class="mut">· valorizado a ${fPesos(pv.precio)} c/u</small>` : ' <small class="warn-t">· sin precio de venta cargado</small>'}</p><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Sabor</th><th class="n">Vendido</th><th class="n">Stock</th><th class="n">Calc.</th><th class="n">Valor stock</th></tr></thead><tbody>${vis.map((x) => `<tr><td>${esc(heladoPor(x.hid)?.nombre || '?')}${x.f.por && Object.keys(x.f.por).length ? `<br><small class="mut">${Object.entries(x.f.por).map(([l, n]) => lugarNom(l) + ' ' + n).join(' · ')}</small>` : ''}${x.f.dif < 0 ? `<br><small class="mut">sobran ${-x.f.dif} (ajuste)</small>` : ''}${e.id !== 'pote' && x.f.dif > 0 ? `<br><small class="warn-t">⚠ faltan ${x.f.dif} sin factura cargada</small>` : ''}</td><td class="n"><b>${x.vend}</b></td><td class="n">${x.f.contado}</td><td class="n">${x.f.calculado}</td><td class="n">${pv ? fPesos(x.f.contado * pv.precio) : '–'}</td></tr>${x.fac.map((v) => `<tr class="sub"><td colspan="5" style="white-space:normal">* ${v.cantidad} ${({ pote: ['pote', 'potes'], balde: ['balde', 'baldes'], potecito: ['potecito', 'potecitos'] }[e.id] || [e.col, e.col])[v.cantidad === 1 ? 0 : 1]} con ${v.factura ? 'factura/remito ' + esc(v.factura) : 'factura sin número'}${v.cliente ? ' a ' + esc(v.cliente) : ''} el ${fFecha(v.fecha).slice(0, 5)} · ${fPesos(v.cantidad * (v.precioUnit || 0))} <small>(incluido en el vendido${conc.has(v.id) ? '; cargada después del cierre: se pasó del faltante a esta factura' : ''})</small></td></tr>`).join('')}${x.bjs.map((a) => `<tr class="sub"><td colspan="5" style="white-space:normal">* se ${-a.delta === 1 ? 'retiró' : 'retiraron'} ${-a.delta} ${nomE(e, -a.delta)} por ${esc((a.motivo || 'baja').toLowerCase())}${a.nota ? ' (' + esc(a.nota) + ')' : ''} el ${fFecha(a.fecha).slice(0, 5)} <small>(no incluido en la venta)</small></td></tr>`).join('')}`).join('')}</tbody><tfoot><tr><td>Total</td><td class="n">${vis.reduce((a, x) => a + x.vend, 0)}</td><td class="n">${vis.reduce((a, x) => a + x.f.contado, 0)}</td><td class="n">${vis.reduce((a, x) => a + x.f.calculado, 0)}</td><td class="n">${pv ? fPesos(vis.reduce((a, x) => a + x.f.contado, 0) * pv.precio) : '–'}</td></tr></tfoot></table></div>${(() => { const nb = vis.reduce((a, x) => a + x.bjs.reduce((b, y) => b - y.delta, 0), 0); return nb ? `<p class="hint">Además se retiraron ${nb} ${nomE(e, nb)} sin venta (bajas de stock), no incluidos en el vendido.</p>` : ''; })()}`;
+    return `<p class="lbl">${e.nombre}${pv ? ` <small class="mut">· valorizado a ${fPesos(pv.precio)} c/u</small>` : ' <small class="warn-t">· sin precio de venta cargado</small>'}</p><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Sabor</th><th class="n">Vendido</th><th class="n">Stock</th><th class="n">Calc.</th><th class="n">Valor stock</th></tr></thead><tbody>${vis.map((x) => `<tr><td>${esc(heladoPor(x.hid)?.nombre || '?')}${x.f.por && Object.keys(x.f.por).length ? `<br><small class="mut">${Object.entries(x.f.por).map(([l, n]) => lugarNom(l) + ' ' + n).join(' · ')}</small>` : ''}${x.f.dif < 0 ? `<br><small class="mut">sobran ${-x.f.dif} (${x.cau ? esc(x.cau.motivo.toLowerCase()) : 'ajuste'})</small>` : ''}${e.id !== 'pote' && x.f.dif > 0 ? (x.cau ? `<br><small class="mut">faltan ${x.f.dif}: ${esc(x.cau.motivo.toLowerCase())}${x.nv ? ' (no cuenta como venta)' : ''}</small>` : `<br><small class="warn-t">⚠ faltan ${x.f.dif} sin factura cargada</small>`) : ''}</td><td class="n"><b>${x.vend}</b></td><td class="n">${x.f.contado}</td><td class="n">${x.f.calculado}</td><td class="n">${pv ? fPesos(x.f.contado * pv.precio) : '–'}</td></tr>${x.fac.map((v) => `<tr class="sub"><td colspan="5" style="white-space:normal">* ${v.cantidad} ${({ pote: ['pote', 'potes'], balde: ['balde', 'baldes'], potecito: ['potecito', 'potecitos'] }[e.id] || [e.col, e.col])[v.cantidad === 1 ? 0 : 1]} con ${v.factura ? 'factura/remito ' + esc(v.factura) : 'factura sin número'}${v.cliente ? ' a ' + esc(v.cliente) : ''} el ${fFecha(v.fecha).slice(0, 5)} · ${fPesos(v.cantidad * (v.precioUnit || 0))} <small>(incluido en el vendido${conc.has(v.id) ? '; cargada después del cierre: se pasó del faltante a esta factura' : ''})</small></td></tr>`).join('')}${x.bjs.map((a) => `<tr class="sub"><td colspan="5" style="white-space:normal">* se ${-a.delta === 1 ? 'retiró' : 'retiraron'} ${-a.delta} ${nomE(e, -a.delta)} por ${esc((a.motivo || 'baja').toLowerCase())}${a.nota ? ' (' + esc(a.nota) + ')' : ''} el ${fFecha(a.fecha).slice(0, 5)} <small>(no incluido en la venta)</small></td></tr>`).join('')}`).join('')}</tbody><tfoot><tr><td>Total</td><td class="n">${vis.reduce((a, x) => a + x.vend, 0)}</td><td class="n">${vis.reduce((a, x) => a + x.f.contado, 0)}</td><td class="n">${vis.reduce((a, x) => a + x.f.calculado, 0)}</td><td class="n">${pv ? fPesos(vis.reduce((a, x) => a + x.f.contado, 0) * pv.precio) : '–'}</td></tr></tfoot></table></div>${(() => { const nb = vis.reduce((a, x) => a + x.bjs.reduce((b, y) => b - y.delta, 0), 0); return nb ? `<p class="hint">Además se retiraron ${nb} ${nomE(e, nb)} sin venta (bajas de stock), no incluidos en el vendido.</p>` : ''; })()}`;
   }).join('');
 }
 const valStock = (env, n, fecha) => { const pv = precioVigente(env, fecha); return pv ? fPesos(n * pv.precio) : '<small class="warn-t">sin precio</small>'; };
@@ -2743,6 +2777,7 @@ const tituloRep = (r) => `Fatto in Casa - ${r.tipo === 'semanal' ? 'Stock semana
 V['reporte-ver'] = (st) => {
   const r = (S.reportesGuardados || []).find((x) => x.id === st.id); if (!r) return V['reportes-guardados']({});
   return { titulo: 'Reporte', html: `<div class="no-print">${st.auto ? `<p class="note ok">Reporte guardado en la app. Se abre la ventana de imprimir: elegí "Guardar como PDF" o compartilo donde quieras.</p>` : ''}<button class="btn primary wide" id="rv-pdf">Guardar PDF</button>
+    ${(() => { const cc = r.datos.cierre && S.cierres.find((x) => x.id === r.datos.cierre && !x.anulado); const n = cc ? difsCierre(cc).filter((a) => !a.causa).length : 0; return n ? `<button class="btn ghost wide" data-go="cierre-ver" data-id="${cc.id}" style="margin-top:8px">⚠ ${n} ${n === 1 ? 'diferencia' : 'diferencias'} para corregir con un toque</button>` : ''; })()}
     <div class="chips" style="margin:8px 0">${r.datos.cierre ? `<button class="chip" data-go="cierre-ver" data-id="${r.datos.cierre}">Ver el cierre</button>` : ''}<button class="chip" data-go="reportes-guardados">Reportes guardados</button></div></div>${htmlReporte(r)}`,
     after() { const pdf = () => imprimirHorizontal(tituloRep(r)); $('#rv-pdf').onclick = pdf; if (st.auto && !st.impreso) { st.impreso = true; setTimeout(pdf, 500); } } };
 };
@@ -2795,7 +2830,7 @@ V['conteo-mp'] = () => {
 V['cierre-ver'] = (st) => {
   const c = S.cierres.find((x) => x.id === st.id); if (!c) return V.vender();
   const pv = precioVigente('pote', c.fecha);
-  return { titulo: 'Cierre ' + fFecha(c.fecha), html: `<div class="card"><p class="lbl" style="margin-top:0">Fatto in Casa · Cierre del lunes ${fFecha(c.fecha)}</p><p class="big-name">${(() => { const r = resumenCierreEnv(c.filas, c.fecha, c); const n = r.reduce((a, x) => a + x.vendido, 0), imp = r.reduce((a, x) => a + x.imp, 0); return `${n} vendidos en la semana${imp ? ' · ' + fPesos(imp) : ''}`; })()}</p><p class="mut" style="margin-top:-4px">${c.ventaLocal} potes en el local${pv ? ' (' + fPesos(c.ventaLocal * pv.precio) + ')' : ''} + gastronomía</p>${c.anulado ? '<p class="note crit">Anulado</p>' : ''}
+  return { titulo: 'Cierre ' + fFecha(c.fecha), html: `${c.anulado ? '' : htmlDifsCierre(c)}<div class="card"><p class="lbl" style="margin-top:0">Fatto in Casa · Cierre del lunes ${fFecha(c.fecha)}</p><p class="big-name">${(() => { const r = resumenCierreEnv(c.filas, c.fecha, c); const n = r.reduce((a, x) => a + x.vendido, 0), imp = r.reduce((a, x) => a + x.imp, 0); return `${n} vendidos en la semana${imp ? ' · ' + fPesos(imp) : ''}`; })()}</p><p class="mut" style="margin-top:-4px">${c.ventaLocal} potes en el local${pv ? ' (' + fPesos(c.ventaLocal * pv.precio) + ')' : ''} + gastronomía</p>${c.anulado ? '<p class="note crit">Anulado</p>' : ''}
     <p class="strong" style="margin:6px 0">Stock contado valorizado a precio de venta: ${fPesos(valorCierre(c))}</p>
     <p class="lbl">Resumen por presentación</p>${tablaResumenCierre(c.filas, c.fecha, c)}
     ${hojasCierre(c.filas, c.fecha, c)}</div>
@@ -2804,7 +2839,7 @@ V['cierre-ver'] = (st) => {
     ${(() => { const rp = (S.reportesGuardados || []).filter((x) => x.datos?.cierre === c.id).pop(); return rp ? `<button class="btn ghost wide no-print" data-go="reporte-ver" data-id="${rp.id}">Reporte valorizado de este cierre (con materias primas)</button>` : `<button class="btn ghost wide no-print" id="cv-rep">Sacar el reporte valorizado (con materias primas de hoy)</button>`; })()}
     <button class="btn ghost wide no-print" data-go="stock-semanal">Reporte de stock semanal (comparar semanas)</button>
     ${c.anulado ? '' : `<button class="btn primary wide" data-go="plan" data-cuatro="1">Ver el plan de producción (esta semana + 3)</button><button class="btn ghost danger-t wide" id="an">Anular este cierre</button>`}`,
-    after() { const cf = $('#cv-fecha'); if (cf) cf.onclick = () => corregirFechaCierre(c); const cr = $('#cv-rep'); if (cr) cr.onclick = () => { const rp = reporteSemanal(c); guardar(); ir('reporte-ver', { id: rp.id, auto: 1 }); }; $('#cv-pdf').onclick = () => imprimirHorizontal(`Fatto in Casa - Cierre ${fFecha(c.fecha)}`); const a = $('#an'); if (a) a.onclick = () => confirmar('Anular cierre', 'Se anulan la venta del local y los ajustes de este cierre. El stock vuelve a lo calculado antes del conteo.', 'Anular', () => { c.anulado = true; S.ventas.forEach((v) => { if (v.cierre === c.id) v.anulada = true; }); S.ajustes.forEach((x) => { if (x.cierre === c.id) x.anulada = true; }); guardar(); render(); }, true); } };
+    after() { if (!c.anulado) eventosDifsCierre(c); const cf = $('#cv-fecha'); if (cf) cf.onclick = () => corregirFechaCierre(c); const cr = $('#cv-rep'); if (cr) cr.onclick = () => { const rp = reporteSemanal(c); guardar(); ir('reporte-ver', { id: rp.id, auto: 1 }); }; $('#cv-pdf').onclick = () => imprimirHorizontal(`Fatto in Casa - Cierre ${fFecha(c.fecha)}`); const a = $('#an'); if (a) a.onclick = () => confirmar('Anular cierre', 'Se anulan la venta del local y los ajustes de este cierre. El stock vuelve a lo calculado antes del conteo.', 'Anular', () => { c.anulado = true; S.ventas.forEach((v) => { if (v.cierre === c.id) v.anulada = true; }); S.ajustes.forEach((x) => { if (x.cierre === c.id) x.anulada = true; }); guardar(); render(); }, true); } };
 };
 
 /* Costo único por envase (pedido del usuario 18/12/2026): un solo costo por presentación para todos los sabores,
@@ -3497,7 +3532,7 @@ function xmlExcel() {
     hoja('Compras', ['Fecha', 'Materia prima', 'Marca', 'Cantidad', 'Unidad', 'Precio total', 'Nota', 'Anulada'], S.compras.map((c) => [fFecha(c.fecha), mpNombre(c.mp), c.marca, c.cantidad, mpPor(c.mp)?.unidad || '', c.precio || 0, c.nota, c.anulada ? 'sí' : ''])),
     hoja('Producciones', ['Fecha', 'Tipo', 'Producto', 'Tandas', ...ENVASES.map((e) => e.corto), 'Nota', 'Anulada'], S.producciones.map((p) => [fFecha(p.fecha), p.tipo === 'base' ? 'Base' : p.tipo === 'exprimido' ? 'Fruta preparada' : 'Helado', prodTitulo(p), p.mult || '', ...ENVASES.map((e) => p.envases?.[e.id] || 0), p.nota, p.anulada ? 'sí' : ''])),
     hoja('Consumos por lote', ['Fecha', 'Producción', 'Materia prima', 'Gramos', 'Marca del lote', 'Fecha compra'], S.producciones.filter((p) => !p.anulada).flatMap((p) => (p.consumos || []).flatMap((c) => (c.lotes?.length ? c.lotes : [{ compra: null, g: c.g }]).map((l) => { const co = S.compras.find((y) => y.id === l.compra); return [fFecha(p.fecha), prodTitulo(p), mpNombre(c.mp), l.g, co ? co.marca : 'sin lote', co ? fFecha(co.fecha) : '']; })))),
-    hoja('Ajustes', ['Fecha', 'Qué', 'Envase', 'Calculado', 'Contado', 'Diferencia', 'Motivo', 'Nota'], S.ajustes.map((a) => [fFecha(a.fecha), a.tipo === 'mp' ? mpNombre(a.ref) : heladoPor(a.ref)?.nombre, a.envase || '', a.calculado, a.contado, a.delta, a.motivo, a.nota])),
+    hoja('Ajustes', ['Fecha', 'Qué', 'Envase', 'Calculado', 'Contado', 'Diferencia', 'Motivo', 'Nota'], S.ajustes.map((a) => [fFecha(a.fecha), a.tipo === 'mp' ? mpNombre(a.ref) : heladoPor(a.ref)?.nombre, a.envase || '', a.calculado, a.contado, a.delta, a.causa ? `${a.motivo}: ${a.causa.motivo}` : a.motivo, [a.causa?.nota, a.nota].filter(Boolean).join(' · ')])),
     hoja('Bases', ['ID', 'Versión', 'Activa', 'Nombre', 'Estado', 'Ingrediente', 'Nombre en receta', 'Cantidad', 'Unidad', 'Rendimiento declarado'], S.bases.flatMap((b) => b.ingredientes.map((i) => [b.id, b.version, b.activa ? 'sí' : 'histórica', b.nombre, ESTADO_BASE[b.estado]?.txt, mpNombre(i.mp), i.nombreOriginal || '', i.cant, i.unidad, b.rendimiento ?? 'sin dato']))),
     hoja('Helados', ['Sabor', 'Base', 'Extra', 'Gramos', ...ENVASES.map((e) => 'Peso ' + e.nombre)], S.helados.flatMap((h) => (h.extras.length ? h.extras : [{}]).map((x) => [h.nombre, h.base, x.mp ? mpNombre(x.mp) : '', x.cant || '', ...ENVASES.map((e) => Math.round(pesoEnvase(h, e.id).g))]))),
   ];
