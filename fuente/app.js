@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v138';
+const APP_VERSION = '2.1 (etapa 3) · v139';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -4026,6 +4026,14 @@ V['informe-plan'] = (st) => {
   const fDif = (n) => (n > 0 ? `<b class="ok-t">+${fNum(n)}</b>` : n < 0 ? `<b class="crit-t">−${fNum(-n)}</b>` : '<span class="ic-nada">0</span>'); const p4 = promSemanas(lunes, 4);
   const todos = S.helados.filter((h) => h.activa !== false).sort((a, b) => pos(a.id) - pos(b.id) || a.nombre.localeCompare(b.nombre));
   const ref = (n) => (n == null ? '<span class="ic-nada">—</span>' : fNum(n, n % 1 && n < 10 ? 1 : 0));
+  /* Semáforo por sabor (pedido del usuario 21/12/2026): ¿el stock de hoy cubre la venta de esta semana?
+     En fiestas, la referencia es la venta real de la misma semana del año pasado; si no, la venta estimada de la semana (la del plan).
+     Verde: cubre toda la referencia (o no hay venta esperada). Amarilla: cubre del 50 % al 99 %. Roja: menos del 50 %. */
+  const ve0 = ventaEstimada(lunes);
+  const refSem = (hid, e) => (ve0.fiestas && vAnt && !vAnt.cerrada && vAnt.env?.includes(e) ? vAnt.res[hid]?.[e] || 0 : ve0.res[hid]?.[e] || 0);
+  const semaf = (hid, e) => { const r = refSem(hid, e), s0 = stockHelado(hid, e); return !(r > 0) || s0 >= r - 1e-9 ? 'ip-sv' : s0 >= r / 2 ? 'ip-sa' : 'ip-sr'; };
+  const txtRef = ve0.fiestas && vAnt && !vAnt.cerrada ? `la venta de la misma semana del año pasado (${fS(La)})` : 'la venta estimada de esta semana';
+  const leyenda = `<p class="ip-ley"><span class="ip-sw ip-sv"></span>Cubre la semana (stock igual o mayor a ${txtRef}) <span class="ip-sw ip-sa"></span>Cubre del 50 % al 99 % <span class="ip-sw ip-sr"></span>Cubre menos del 50 %</p>`;
   const bloques = ENVASES.map((e, ie) => {
     const lista = todos;
     const tot = vs.map((v) => lista.reduce((a, h) => a + u(h, v.out[h.id], e.id), 0)), totV = vs.map((v) => lista.reduce((a, h) => a + (v.out[h.id]?.venv?.[e.id] || 0), 0));
@@ -4034,8 +4042,8 @@ V['informe-plan'] = (st) => {
     return `<section class="ic-g ip-hoja${ie ? ' ip-nueva' : ''}"><header class="ic-gh"><span>${ENVN[e.id][0]}</span><small>esta semana: ${fNum(tot[0])} ${ENVN[e.id][1]} (${totV[0]} ${totV[0] === 1 ? 'vuelta' : 'vueltas'})</small></header><div class="ic-wrap"><table class="ic-t ip-t"><colgroup><col class="ip-c1">${DT ? '<col class="ip-cr">' : ''}<col class="ip-cr"><col class="ip-cs"><col class="ip-ct">${sems.map(() => '<col class="ip-cw">').join('')}<col class="ip-cr"></colgroup>
       <thead><tr><th>Sabor</th>${DT ? `<th class="c ip-ref">Temp. ${DT.tA} vs ${DT.tP}<br><small>desde ${fFecha(DT.iA).slice(0, 5)} / ${fFecha(DT.iP).slice(0, 5)}</small></th>` : ''}<th class="c ip-ref">Venta año pasado<br><small>${antOk ? 'sem. ' + fS(La) : 'sin dato'}</small></th><th class="c ip-stk">Stock hoy</th><th class="c ic-tot">Fabricar en 4 sem.</th>${sems.map(th2).join('')}<th class="c ip-ref">Prom. últimas 4 sem.<br><small>${p4Ok ? 'por semana' : 'sin dato'}</small></th></tr></thead><tbody>
       ${lista.map((h) => { const x0 = vs.reduce((a, v) => a + u(h, v.out[h.id], e.id), 0), tv = vs.reduce((a, v) => a + (v.out[h.id]?.venv?.[e.id] || 0), 0); const st = stockHelado(h.id, e.id);
-        return `<tr><td><b>${esc(h.nombre)}</b></td>${DT ? `<td class="c ip-ref">${fDifPct(DT.act[h.id]?.[e.id] || 0, DT.ant[h.id]?.[e.id] || 0)}</td>` : ''}<td class="c ip-ref">${ref(antOk ? vAnt.res[h.id]?.[e.id] || 0 : null)}</td><td class="c ip-stk"><b class="${st < 0 ? 'crit-t' : ''}">${fNum(st)}</b></td><td class="c ic-tot">${x0 ? `<b>${fNum(x0)}</b> <small class="ip-v">${tv} v.</small>` : '<span class="ic-nada">·</span>'}</td>${vs.map((v, k) => celU(h, v.out[h.id], e.id, k)).join('')}<td class="c ip-ref">${ref(p4Ok ? p4.res[h.id]?.[e.id] || 0 : null)}</td></tr>`; }).join('')}
-      <tr class="ip-tot"><td>Total</td>${DT ? `<td class="c ip-ref">${fDifPct(lista.reduce((a, h) => a + (DT.act[h.id]?.[e.id] || 0), 0), lista.reduce((a, h) => a + (DT.ant[h.id]?.[e.id] || 0), 0))}</td>` : ''}<td class="c ip-ref">${ref(sumA)}</td><td class="c ip-stk"><b>${fNum(sumS)}</b></td><td class="c ic-tot"><b>${fNum(tot.reduce((a, b) => a + b, 0))}</b> <small class="ip-v">${totV.reduce((a, b) => a + b, 0)} v.</small></td>${vs.map((_, k) => `<td class="c ${k ? '' : 'ip-w1'}"><b>${fNum(tot[k])}</b> <small class="ip-v">${totV[k]} v.</small></td>`).join('')}<td class="c ip-ref">${ref(sumP)}</td></tr></tbody></table></div></section>`;
+        return `<tr class="${semaf(h.id, e.id)}"><td><b>${esc(h.nombre)}</b></td>${DT ? `<td class="c ip-ref">${fDifPct(DT.act[h.id]?.[e.id] || 0, DT.ant[h.id]?.[e.id] || 0)}</td>` : ''}<td class="c ip-ref">${ref(antOk ? vAnt.res[h.id]?.[e.id] || 0 : null)}</td><td class="c ip-stk"><b class="${st < 0 ? 'crit-t' : ''}">${fNum(st)}</b></td><td class="c ic-tot">${x0 ? `<b>${fNum(x0)}</b> <small class="ip-v">${tv} v.</small>` : '<span class="ic-nada">·</span>'}</td>${vs.map((v, k) => celU(h, v.out[h.id], e.id, k)).join('')}<td class="c ip-ref">${ref(p4Ok ? p4.res[h.id]?.[e.id] || 0 : null)}</td></tr>`; }).join('')}
+      <tr class="ip-tot"><td>Total</td>${DT ? `<td class="c ip-ref">${fDifPct(lista.reduce((a, h) => a + (DT.act[h.id]?.[e.id] || 0), 0), lista.reduce((a, h) => a + (DT.ant[h.id]?.[e.id] || 0), 0))}</td>` : ''}<td class="c ip-ref">${ref(sumA)}</td><td class="c ip-stk"><b>${fNum(sumS)}</b></td><td class="c ic-tot"><b>${fNum(tot.reduce((a, b) => a + b, 0))}</b> <small class="ip-v">${totV.reduce((a, b) => a + b, 0)} v.</small></td>${vs.map((_, k) => `<td class="c ${k ? '' : 'ip-w1'}"><b>${fNum(tot[k])}</b> <small class="ip-v">${totV[k]} v.</small></td>`).join('')}<td class="c ip-ref">${ref(sumP)}</td></tr></tbody></table></div>${leyenda}</section>`;
   }).join('');
   /* Semielaborados: vueltas por base (3 vueltas = 1 tanda), semana a semana */
   const bases = {}; vs.forEach((v, k) => { for (const h of ids) { const x = v.out[h.id]; if (!(x?.vueltas > 0)) continue; const id = h.base || '—'; (bases[id] = bases[id] || [0, 0, 0, 0])[k] += x.vueltas; } });
