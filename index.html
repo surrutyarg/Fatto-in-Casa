@@ -214,7 +214,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v135';
+const APP_VERSION = '2.1 (etapa 3) · v136';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -2496,6 +2496,9 @@ V.cierre = (st) => {
   if (!hs.length) return { titulo: 'Cierre del lunes', html: '<div class="empty"><p>Primero cargá los sabores en Helados terminados.</p><button class="btn primary" data-go="helado-edit">Cargar helado</button></div>' };
   if (S.conteoBorrador && !S.conteoBorrador.lugares) delete S.conteoBorrador;
   const B = (S.conteoBorrador = S.conteoBorrador || { fecha: lunesDe(hoy()), lugares: true, vals: {}, listo: {} });
+  /* Error del 21/12/2026: el borrador se había creado la semana anterior (fecha 14/12) y el conteo de hoy quedó con esa fecha.
+     Si la fecha del borrador ya tiene cierre guardado y es de una semana pasada, pasa sola al lunes de esta semana. */
+  if (B.fecha < lunesDe(hoy()) && S.cierres.some((c) => !c.anulado && c.fecha === B.fecha)) B.fecha = lunesDe(hoy());
   const tab = st.tab || B.tab || 'f1';
   const esp = (h, e) => stockHelado(h, e);
   const cnt = (l, h, e) => B.vals[l + '|' + h + '|' + e] || 0;
@@ -2559,6 +2562,7 @@ V.cierre = (st) => {
       $('#ci-borrar').onclick = () => confirmar('Empezar de nuevo', 'Se borra lo que llevás contado en los tres freezers (no los cierres anteriores).', 'Borrar', () => { delete S.conteoBorrador; guardar(); reemplazar('cierre', {}); }, true);
       $('#ci-ok').onclick = () => {
         const fecha = B.fecha; const fs = filas();
+        if (S.cierres.some((c) => !c.anulado && c.fecha === fecha)) { toast(`Ya hay un cierre guardado con fecha ${fFecha(fecha)}: cambiá la fecha del conteo arriba`, 'err'); return; }
         if (!Object.keys(B.vals).length) { toast('Todavía no contaste nada', 'err'); return; }
         const venta = fs.filter((f) => f.envase === 'pote' && f.dif > 0);
         const ajustes = fs.filter((f) => f.dif !== 0 && !(f.envase === 'pote' && f.dif > 0));
@@ -2630,6 +2634,24 @@ function tablaResumenCierre(fs, fecha, c) {
   /* Vendido = local + gastronomía facturada (pedido del usuario 14/12/2026: la venta gastronómica se suma como venta). */
   const tv = r.reduce((a, x) => a + x.imp, 0);
   return `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Presentación</th><th class="n">Vendido</th><th class="n">Local</th><th class="n">Gastronomía</th><th class="n">Contado (stock)</th><th class="n">Valor stock</th><th class="n">Calculado</th><th class="n">Faltan</th><th class="n">Sobran</th></tr></thead><tbody>${r.map((x) => `<tr><td>${x.e.nombre}<br><small class="mut">${x.sab} ${x.sab === 1 ? 'sabor' : 'sabores'} con stock</small></td><td class="n"><b>${x.vendido}</b>${x.imp ? `<br><small class="mut">${fPesos(x.imp)}</small>` : ''}</td><td class="n">${x.e.id === 'pote' ? x.local : '–'}</td><td class="n">${x.gas}</td><td class="n">${x.cont}</td><td class="n">${valStock(x.e.id, x.cont, fecha)}</td><td class="n">${x.calc}</td><td class="n">${x.e.id === 'pote' ? '–' : x.falta}</td><td class="n">${x.sobra}</td></tr>`).join('')}</tbody><tfoot><tr><td>Total</td><td class="n"><b>${r.reduce((a, x) => a + x.vendido, 0)}</b>${tv ? `<br><small>${fPesos(tv)}</small>` : ''}</td><td class="n">${r.reduce((a, x) => a + x.local, 0)}</td><td class="n">${r.reduce((a, x) => a + x.gas, 0)}</td><td class="n">${r.reduce((a, x) => a + x.cont, 0)}</td><td class="n"><b>${fPesos(r.reduce((a, x) => a + (precioVigente(x.e.id, fecha)?.precio || 0) * x.cont, 0))}</b></td><td class="n">${r.reduce((a, x) => a + x.calc, 0)}</td><td class="n">${r.reduce((a, x) => a + x.falta, 0)}</td><td class="n">${r.reduce((a, x) => a + x.sobra, 0)}</td></tr></tfoot></table></div><p class="hint">Vendido = lo que falta en el conteo + gastronomía facturada. Local = potes que faltan en el conteo. Gastronomía = facturas cargadas del ${fFecha(isoMas(fecha, -7))} al ${fFecha(isoMas(fecha, -1))}. En baldes y potecitos, lo que falta sin factura cuenta como vendido con aviso (puede faltar cargar la factura).</p>`;
+}
+/* Corregir la fecha de un cierre ya guardado (pedido del usuario 21/12/2026: el conteo de hoy quedó con fecha 14/12).
+   Con huella/PIN. Mueve la fecha del cierre, de su venta del local, de sus ajustes y de su reporte guardado; la fecha anterior queda en c.fechaHist. */
+function corregirFechaCierre(c) {
+  confirmar('Corregir la fecha del cierre', `Fecha actual: <b>${fFecha(c.fecha)}</b>.<br>Fecha correcta (el lunes del conteo):<input id="cf-f" type="date" value="${lunesDe(hoy())}" max="${hoy()}" style="margin-top:8px;width:100%"><br><small>Se mueven con él la venta del local, los ajustes y el reporte guardado de este cierre. No se borra nada.</small>`, 'Corregir', () => {
+    const nf = document.getElementById('cf-f')?.value;
+    if (!nf) { toast('Elegí la fecha', 'err'); return; }
+    if (nf === c.fecha) { toast('Es la misma fecha', 'err'); return; }
+    if (S.cierres.some((x) => x !== c && !x.anulado && x.fecha === nf)) { toast(`Ya hay otro cierre con fecha ${fFecha(nf)}`, 'err'); return; }
+    setTimeout(() => verificarIdentidad('Corregir fecha del cierre', () => {
+      const ahora = new Date().toISOString(); const antes = c.fecha;
+      c.fechaHist = c.fechaHist || []; c.fechaHist.push({ antes, nueva: nf, creado: ahora }); c.fecha = nf;
+      S.ventas.forEach((v) => { if (v.cierre === c.id) { v.fechaAnt = v.fechaAnt || v.fecha; v.fecha = nf; v.editado = ahora; } });
+      S.ajustes.forEach((a) => { if (a.cierre === c.id) { a.fechaAnt = a.fechaAnt || a.fecha; a.fecha = nf; a.editado = ahora; } });
+      (S.reportesGuardados || []).forEach((r) => { if (r.datos?.cierre === c.id) { r.fechaAnt = r.fechaAnt || r.fecha; r.fecha = nf; } });
+      guardar(); toast(`Cierre pasado del ${fFecha(antes)} al ${fFecha(nf)}`, 'ok'); render();
+    }), 80);
+  });
 }
 /* Valor del stock contado en un cierre, a precio de venta vigente en la fecha del cierre (pedido del usuario 14/12/2026). */
 function valorCierre(c) { return M2((c.filas || []).reduce((a, f) => a + (precioVigente(f.envase, c.fecha)?.precio || 0) * (f.contado || 0), 0)); }
@@ -2733,6 +2755,7 @@ V['reportes-guardados'] = () => {
 /* Conteo físico mensual de materias primas: se anota lo contado (kg, l o unidades); se guarda a medias en S.conteoMpBorrador. */
 V['conteo-mp'] = () => {
   const f0 = fechaConteoMp(hoy()); const B = (S.conteoMpBorrador = S.conteoMpBorrador || { fecha: hoy() >= f0 ? f0 : hoy(), vals: {} });
+  if (!Object.keys(B.vals).length && B.fecha < hoy()) B.fecha = hoy() >= f0 ? f0 : hoy(); /* sin nada anotado, la fecha no queda vieja */
   const ms = S.mps.filter((m) => m.controlStock).sort((a, b) => a.nombre.localeCompare(b.nombre));
   const aU = (m, v) => (m.unidad === 'g' || m.unidad === 'ml' ? v / 1000 : v), deU = (m, v) => (m.unidad === 'g' || m.unidad === 'ml' ? v * 1000 : v);
   const n = Object.keys(B.vals).length; const ult = (S.conteosMp || []).filter((c) => !c.anulado).sort((a, b) => b.fecha.localeCompare(a.fecha))[0];
@@ -2777,10 +2800,11 @@ V['cierre-ver'] = (st) => {
     <p class="lbl">Resumen por presentación</p>${tablaResumenCierre(c.filas, c.fecha, c)}
     ${hojasCierre(c.filas, c.fecha, c)}</div>
     <button class="btn primary wide no-print" id="cv-pdf">Guardar PDF</button>
+    ${c.anulado ? '' : '<button class="btn ghost wide no-print" id="cv-fecha">Corregir la fecha de este cierre</button>'}${(c.fechaHist || []).length ? `<p class="hint">Fecha corregida: antes ${c.fechaHist.map((x) => fFecha(x.antes)).join(', ')}.</p>` : ''}
     ${(() => { const rp = (S.reportesGuardados || []).filter((x) => x.datos?.cierre === c.id).pop(); return rp ? `<button class="btn ghost wide no-print" data-go="reporte-ver" data-id="${rp.id}">Reporte valorizado de este cierre (con materias primas)</button>` : `<button class="btn ghost wide no-print" id="cv-rep">Sacar el reporte valorizado (con materias primas de hoy)</button>`; })()}
     <button class="btn ghost wide no-print" data-go="stock-semanal">Reporte de stock semanal (comparar semanas)</button>
     ${c.anulado ? '' : `<button class="btn primary wide" data-go="plan" data-cuatro="1">Ver el plan de producción (esta semana + 3)</button><button class="btn ghost danger-t wide" id="an">Anular este cierre</button>`}`,
-    after() { const cr = $('#cv-rep'); if (cr) cr.onclick = () => { const rp = reporteSemanal(c); guardar(); ir('reporte-ver', { id: rp.id, auto: 1 }); }; $('#cv-pdf').onclick = () => imprimirHorizontal(`Fatto in Casa - Cierre ${fFecha(c.fecha)}`); const a = $('#an'); if (a) a.onclick = () => confirmar('Anular cierre', 'Se anulan la venta del local y los ajustes de este cierre. El stock vuelve a lo calculado antes del conteo.', 'Anular', () => { c.anulado = true; S.ventas.forEach((v) => { if (v.cierre === c.id) v.anulada = true; }); S.ajustes.forEach((x) => { if (x.cierre === c.id) x.anulada = true; }); guardar(); render(); }, true); } };
+    after() { const cf = $('#cv-fecha'); if (cf) cf.onclick = () => corregirFechaCierre(c); const cr = $('#cv-rep'); if (cr) cr.onclick = () => { const rp = reporteSemanal(c); guardar(); ir('reporte-ver', { id: rp.id, auto: 1 }); }; $('#cv-pdf').onclick = () => imprimirHorizontal(`Fatto in Casa - Cierre ${fFecha(c.fecha)}`); const a = $('#an'); if (a) a.onclick = () => confirmar('Anular cierre', 'Se anulan la venta del local y los ajustes de este cierre. El stock vuelve a lo calculado antes del conteo.', 'Anular', () => { c.anulado = true; S.ventas.forEach((v) => { if (v.cierre === c.id) v.anulada = true; }); S.ajustes.forEach((x) => { if (x.cierre === c.id) x.anulada = true; }); guardar(); render(); }, true); } };
 };
 
 /* Costo único por envase (pedido del usuario 18/12/2026): un solo costo por presentación para todos los sabores,
