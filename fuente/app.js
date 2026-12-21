@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v140';
+const APP_VERSION = '2.1 (etapa 3) · v141';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -4008,6 +4008,14 @@ function fDifPct(a, p) {
   if (!(p > 0)) return a > 0 ? '<b class="ok-t">nuevo</b>' : '<span class="ic-nada">—</span>';
   const v = Math.round(((a - p) / p) * 100); return v > 0 ? `<b class="ok-t">+${v} %</b>` : v < 0 ? `<b class="crit-t">−${-v} %</b>` : '<span class="ic-nada">0 %</span>';
 }
+/* Temporada alta para el semáforo del plan (pedido del usuario 21/12/2026): del 1/11 al domingo de Pascua, más las vacaciones de invierno
+   (fechas que carga él: S.config.vacInvierno [{desde, hasta}]). La semana cuenta si alguno de sus días cae en esos tramos. */
+function semanaAlta(L) {
+  const fin = MAS(L, 6);
+  const dentro = (d) => { const y = +d.slice(0, 4); return d.slice(5) >= '11-01' || d <= pascua(y); };
+  if (dentro(L) || dentro(fin)) return true;
+  return (S.config?.vacInvierno || []).some((v) => v.desde && v.hasta && v.desde <= fin && v.hasta >= L);
+}
 V['informe-plan'] = (st) => {
   const lunes = st.lunes || lunesDe(hoy()); const sems = [0, 1, 2, 3].map((k) => MAS(lunes, 7 * k));
   const vs = sems.map((l) => vueltasSemana(l, l >= lunesDe(hoy())));
@@ -4030,12 +4038,15 @@ V['informe-plan'] = (st) => {
      En fiestas, la referencia es la venta real de la misma semana del año pasado; si no, la venta estimada de la semana (la del plan).
      Verde: cubre toda la referencia (o no hay venta esperada). Amarilla: cubre del 50 % al 99 %. Roja: menos del 50 %. */
   const ve0 = ventaEstimada(lunes);
-  /* Fuera de fiestas (pedido del usuario 21/12/2026): dos números, la semana anterior y el promedio de las últimas 4; manda el mayor. */
-  const p1 = promSemanas(lunes, 1);
-  const refSem = (hid, e) => (ve0.fiestas && vAnt && !vAnt.cerrada && vAnt.env?.includes(e) ? vAnt.res[hid]?.[e] || 0 : Math.max(p1.cnt[e] ? p1.res[hid]?.[e] || 0 : 0, p4.cnt[e] ? p4.res[hid]?.[e] || 0 : 0));
+  /* Fuera de fiestas (pedido del usuario 21/12/2026): dos números, la semana anterior y el promedio de las últimas 4.
+     Temporada alta (1/11 a Pascua, más vacaciones de invierno): manda el mayor. Resto del año: el promedio de los dos. */
+  const p1 = promSemanas(lunes, 1); const alta = semanaAlta(lunes);
+  const refSem = (hid, e) => { if (ve0.fiestas && vAnt && !vAnt.cerrada && vAnt.env?.includes(e)) return vAnt.res[hid]?.[e] || 0;
+    const xs = [p1.cnt[e] ? p1.res[hid]?.[e] || 0 : null, p4.cnt[e] ? p4.res[hid]?.[e] || 0 : null].filter((x) => x != null); if (!xs.length) return 0;
+    return alta ? Math.max(...xs) : xs.reduce((a, b) => a + b, 0) / xs.length; };
   const semaf = (hid, e) => { const r = refSem(hid, e), s0 = stockHelado(hid, e); return !(r > 0) || s0 >= r - 1e-9 ? 'ip-sv' : s0 >= r / 2 ? 'ip-sa' : 'ip-sr'; };
-  const txtRef = ve0.fiestas && vAnt && !vAnt.cerrada ? `la venta de la misma semana del año pasado (${fS(La)})` : 'la venta de la semana anterior y al promedio de las últimas 4 semanas';
-  const leyenda = `<p class="ip-ley"><span class="ip-sw ip-sv"></span>Cubre la semana (stock igual o mayor a ${txtRef}) <span class="ip-sw ip-sa"></span>Cubre del 50 % al 99 % <span class="ip-sw ip-sr"></span>Cubre menos del 50 %</p>`;
+  const txtRef = ve0.fiestas && vAnt && !vAnt.cerrada ? `la venta de la misma semana del año pasado (${fS(La)})` : alta ? 'la venta de la semana anterior y al promedio de las últimas 4 semanas: temporada alta, manda el mayor' : 'el promedio entre la semana anterior y el promedio de las últimas 4 semanas: temporada baja';
+  const leyenda = `<p class="ip-ley"><span class="ip-sw ip-sv"></span>Cubre la semana (stock igual o mayor que ${txtRef}) <span class="ip-sw ip-sa"></span>Cubre del 50 % al 99 % <span class="ip-sw ip-sr"></span>Cubre menos del 50 %</p>`;
   const bloques = ENVASES.map((e, ie) => {
     const lista = todos;
     const tot = vs.map((v) => lista.reduce((a, h) => a + u(h, v.out[h.id], e.id), 0)), totV = vs.map((v) => lista.reduce((a, h) => a + (v.out[h.id]?.venv?.[e.id] || 0), 0));
@@ -4060,6 +4071,11 @@ V['informe-plan'] = (st) => {
       <div style="display:grid;grid-template-columns:52px 1fr 52px;gap:8px;align-items:center;margin-bottom:8px"><button class="btn ghost" data-ipl="${MAS(lunes, -7)}" aria-label="Anterior" style="padding:10px 0">‹</button><b style="text-align:center">Desde el ${fFecha(lunes)}</b><button class="btn ghost" data-ipl="${MAS(lunes, 7)}" aria-label="Siguiente" style="padding:10px 0">›</button></div>
       <button class="btn primary wide" id="ip-pdf">Guardar PDF</button>
       <p class="hint">Se abre la ventana de imprimir: elegí "Guardar como PDF". Sale en hoja horizontal.</p>
+      <details style="margin:6px 0"><summary class="lbl" style="cursor:pointer">Vacaciones de invierno (cuentan como temporada alta)</summary>
+        ${(S.config.vacInvierno || []).map((v, i) => `<div class="row-between"><span>${fFecha(v.desde)} al ${fFecha(v.hasta)}</span><button class="chip" data-vib="${i}">Quitar</button></div>`).join('') || '<p class="hint">Todavía no cargaste fechas.</p>'}
+        <div class="two"><div><label for="vi-d">Desde</label><input id="vi-d" type="date"></div><div><label for="vi-h">Hasta</label><input id="vi-h" type="date"></div></div>
+        <button class="btn ghost wide" id="vi-ok">Agregar vacaciones de invierno</button></details>
+      <p class="hint">Esta semana: ${semanaAlta(lunes) ? 'temporada alta' : 'temporada baja'}.</p>
     </div>
     <article class="inf inf-h2 ip-art">
       <header class="inf-top"><img src="icon-192.png" alt="" onerror="this.remove()"><div><p class="inf-marca">Fatto in Casa · Chascomús</p><h2 class="inf-tit">Plan de producción</h2><p class="inf-per">4 semanas: del ${fFecha(lunes)} al ${fFecha(MAS(lunes, 27))} · <span class="ip-dest">esta semana destacada</span></p></div></header>
@@ -4072,6 +4088,8 @@ V['informe-plan'] = (st) => {
     <button class="btn ghost wide no-print" data-go="informe-compras" data-lunes="${lunes}">PDF de compras de estas 4 semanas</button>`,
     after() {
       document.querySelectorAll('[data-ipl]').forEach((b) => (b.onclick = () => reemplazar('informe-plan', { lunes: b.dataset.ipl })));
+      $('#vi-ok').onclick = () => { const d = $('#vi-d').value, h = $('#vi-h').value; if (!d || !h || h < d) { toast('Poné desde y hasta', 'err'); return; } S.config.vacInvierno = [...(S.config.vacInvierno || []), { desde: d, hasta: h, creado: new Date().toISOString() }].sort((a, b) => a.desde.localeCompare(b.desde)); guardar(); toast('Vacaciones de invierno guardadas', 'ok'); render(); };
+      document.querySelectorAll('[data-vib]').forEach((b) => (b.onclick = () => confirmar('Quitar vacaciones', 'Se quitan esas fechas de la temporada alta.', 'Quitar', () => { S.config.vacInvierno.splice(+b.dataset.vib, 1); guardar(); render(); })));
       $('#ip-pdf').onclick = () => { const pg = document.createElement('style'); pg.textContent = '@page{size:A4 landscape;margin:7mm}'; document.head.appendChild(pg); const t0 = document.title; document.title = `Fatto in Casa - Plan de produccion desde ${fFecha(lunes)}`.replace(/\//g, '-'); const fin = () => { document.title = t0; pg.remove(); window.removeEventListener('afterprint', fin); }; window.addEventListener('afterprint', fin); setTimeout(() => window.print(), 50); };
     } };
 };
