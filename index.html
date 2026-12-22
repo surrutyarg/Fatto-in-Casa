@@ -217,7 +217,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v143';
+const APP_VERSION = '2.1 (etapa 3) · v144';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -647,7 +647,7 @@ V.compras = () => {
   const cs = S.compras.filter((c) => !c.anulada).sort((a, b) => (b.fecha + b.creado).localeCompare(a.fecha + a.creado)).slice(0, 60);
   return { titulo: 'Compras', html: `
     <div class="row-btns"><button class="btn primary" data-go="compra-nueva">Registrar compra</button><button class="btn ghost" data-go="compra-multi">Varios ítems (un recibo)</button></div>
-    <button class="li" data-go="compras-resumen"><span>Resumen de compras</span><span class="mut">semana, mes, temporada · Excel ›</span></button>
+    <button class="li" data-go="compras-resumen"><span>Resumen de compras</span><span class="mut">semana, mes, temporada · PDF y Excel ›</span></button>
     <p class="hint">Cada compra es un lote: guarda la marca y el precio. Las producciones usan primero el lote más viejo.</p>
     ${cs.length ? `<div class="list">${cs.map((c) => { const m = mpPor(c.mp); const r = restanteCompra(c, usado); return `<button class="li" data-go="compra-ver" data-id="${c.id}"><span>${esc(m?.nombre)}<small class="mut"> · ${c.inicial ? 'stock inicial' + (c.precio > 0 ? '' : ', sin precio') : esc(c.marca || 'sin marca')}${c.proveedor ? ' · ' + esc(c.proveedor) : ''} · ${fFecha(c.fecha)}${c.comprobante ? ' · 📎' : ''}</small></span><span class="qty">${fCant(c.cantidad, m?.unidad)}<small>${r <= 0 ? 'usado' : 'quedan ' + fCant(r, m?.unidad)}</small></span></button>`; }).join('')}</div>`
       : `<div class="empty"><p>Todavía no hay compras. Los precios se empiezan a cargar con cada compra desde el 1/12/2026.</p></div>`}` };
@@ -1908,16 +1908,22 @@ V['compras-resumen'] = (st) => {
   const seg = `<div class="seg" role="tablist" style="margin-bottom:12px">${[['dia', 'Día'], ['semana', 'Semana'], ['mes', 'Mes'], ['temporada', 'Temp.'], ['general', 'Todo']].map(([k, t]) => `<button role="tab" aria-selected="${tab === k}" data-tab-set="${k}">${t}</button>`).join('')}</div>`;
   const ultimo = per.hasta >= hoy();
   const cantTxt = (o) => o.u === 'unidad' ? fNum(o.cant) + ' unidades' : fCant(o.cant, o.u);
-  return { titulo: 'Resumen de compras', html: seg + (tab === 'general' ? `<p class="big-name" style="text-align:center">${esc(per.nom)}</p>` : `<div style="display:grid;grid-template-columns:52px 1fr 52px;gap:8px;align-items:center;margin-bottom:10px"><button class="btn ghost" id="cr-prev" aria-label="Anterior" style="padding:10px 0">‹</button><div style="text-align:center"><b>${esc(per.nom)}</b>${per.sub ? `<br><small class="mut">${esc(per.sub)}</small>` : ''}</div><button class="btn ghost" id="cr-next" aria-label="Siguiente" style="padding:10px 0" ${ultimo ? 'disabled' : ''}>›</button></div>`) + `
+  /* PDF en hoja horizontal (pedido del usuario 22/12/2026, como los demás reportes): encabezado y detalle de cada compra solo al imprimir. */
+  const detalle = [...r.cs].sort((a, b) => (a.fecha + (a.creado || '')).localeCompare(b.fecha + (b.creado || '')));
+  const encab = `<div class="solo-print" style="flex-direction:column;margin-bottom:8px"><p class="lbl" style="margin:0">Fatto in Casa · Resumen de compras</p><p class="big-name" style="margin:2px 0">${esc(per.nom)}${tab === 'general' || per.nom.includes(fFecha(per.desde)) ? '' : ` <small class="mut">(${fFecha(per.desde)} al ${fFecha(per.hasta)})</small>`}</p><small class="mut">Generado el ${fFecha(hoy())} · ${esc(APP_VERSION)}</small></div>`;
+  const tablaDet = detalle.length ? `<div class="solo-print" style="flex-direction:column"><h2 class="sec">Detalle de compras</h2><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Fecha</th><th>Proveedor</th><th>Comprobante</th><th>Materia prima</th><th>Marca</th><th class="n">Cantidad</th><th class="n">Total</th></tr></thead><tbody>${detalle.map((c) => { const m = mpPor(c.mp); return `<tr><td>${fFecha(c.fecha)}</td><td>${esc(c.proveedor || '')}</td><td>${c.compTipo ? esc(TIPO_COMP[c.compTipo] || '') : ''}${c.compNro ? ' ' + esc(c.compNro) : ''}</td><td>${esc(m?.nombre || c.mp)}</td><td>${esc(c.marca || '')}</td><td class="n">${m?.unidad === 'unidad' ? fNum(c.cantidad) + ' u.' : fCant(c.cantidad, m?.unidad || 'g')}</td><td class="n">${c.precio > 0 ? fPesos(c.precio) : '<small class="warn-t">sin precio</small>'}</td></tr>`; }).join('')}</tbody><tfoot><tr><td colspan="6">Total</td><td class="n"><b>${fPesos(r.total)}</b></td></tr></tfoot></table></div></div>` : '';
+  return { titulo: 'Resumen de compras', html: encab + '<div class="no-print">' + seg + (tab === 'general' ? `<p class="big-name" style="text-align:center">${esc(per.nom)}</p>` : `<div style="display:grid;grid-template-columns:52px 1fr 52px;gap:8px;align-items:center;margin-bottom:10px"><button class="btn ghost" id="cr-prev" aria-label="Anterior" style="padding:10px 0">‹</button><div style="text-align:center"><b>${esc(per.nom)}</b>${per.sub ? `<br><small class="mut">${esc(per.sub)}</small>` : ''}</div><button class="btn ghost" id="cr-next" aria-label="Siguiente" style="padding:10px 0" ${ultimo ? 'disabled' : ''}>›</button></div>`) + `
     <div style="display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end;margin-bottom:12px"><div>${tab === 'general' ? '' : `<label for="cr-f">Ir a la fecha</label><input id="cr-f" type="date" value="${esc(f)}" max="${hoy()}">`}</div><button class="btn ghost" id="cr-xls">Bajar a Excel</button></div>
+    <button class="btn primary wide" id="cr-pdf" style="margin-bottom:12px">Guardar PDF</button></div>
     <div class="grid2"><div class="card"><p class="lbl">Total</p><p class="big-name">${fPesos(r.total)}</p><p class="mut">${r.recibos} ${r.recibos === 1 ? 'recibo' : 'recibos'} · ${r.cs.length} ${r.cs.length === 1 ? 'renglón' : 'renglones'}</p></div>
     <div class="card"><p class="lbl">Sin precio</p><p class="big-name">${r.sinPrecio}</p><p class="mut">renglones sin importe</p></div></div>
     <p class="hint">No incluye el stock inicial ni los jugos y fruta preparada (salen de la fruta comprada). Las compras anuladas no cuentan.</p>
     <h2 class="sec">Por materia prima</h2>
     ${Object.keys(r.porMp).length ? `<div class="list">${Object.entries(r.porMp).sort((a, b) => b[1].pesos - a[1].pesos).map(([n, o]) => `<div class="li static"><span>${esc(n)}<br><small class="mut">${cantTxt(o)}${o.sinP ? ` · <span class="warn-t">${o.sinP} sin precio</span>` : ''}</small></span><span class="qty">${fPesos(o.pesos)}</span></div>`).join('')}</div>` : '<p class="hint">Sin compras en este período.</p>'}
-    ${Object.keys(r.porProv).length ? `<h2 class="sec">Por proveedor</h2><div class="list">${Object.entries(r.porProv).sort((a, b) => b[1].pesos - a[1].pesos).map(([n, o]) => `<div class="li static"><span>${esc(n)}<br><small class="mut">${o.recibos.size} ${o.recibos.size === 1 ? 'recibo' : 'recibos'}</small></span><span class="qty">${fPesos(o.pesos)}</span></div>`).join('')}</div>` : ''}`,
+    ${Object.keys(r.porProv).length ? `<h2 class="sec">Por proveedor</h2><div class="list">${Object.entries(r.porProv).sort((a, b) => b[1].pesos - a[1].pesos).map(([n, o]) => `<div class="li static"><span>${esc(n)}<br><small class="mut">${o.recibos.size} ${o.recibos.size === 1 ? 'recibo' : 'recibos'}</small></span><span class="qty">${fPesos(o.pesos)}</span></div>`).join('')}</div>` : ''}${tablaDet}`,
     after() {
       $('#cr-xls').onclick = () => excelCompras(tab, f);
+      $('#cr-pdf').onclick = () => imprimirHorizontal(`Fatto in Casa - Compras ${per.nom}`);
       if (tab === 'general') return;
       $('#cr-f').onchange = (e) => { if (e.target.value) reemplazar('compras-resumen', { tab, f: e.target.value }); };
       $('#cr-prev').onclick = () => reemplazar('compras-resumen', { tab, f: moverPeriodo(tab, f, -1) });
