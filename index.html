@@ -465,7 +465,7 @@ V.inicio = () => {
       <button class="tile" data-go="compras"><span class="tile-k">Compras</span><span class="tile-s">Registrar lo que entra, con marca</span></button>
       <button class="tile" data-go="vender"><span class="tile-k">Vender</span><span class="tile-s">${cierrePendiente() ? '<b class="warn-t">Falta el cierre del lunes</b>' : 'Gastronomía y cierre del lunes'}</span></button>
     </div>
-    ${S.config.drive?.conectado && !driveOk() ? `<button class="aviso" id="in-drive"><b>Drive sin conectar en esta sesión.</b> Tocá para conectar y que se guarde solo.</button>` : ''}
+    ${DRV.otro ? `<button class="aviso" id="in-drive"><b>Otro equipo guardó cambios en Drive.</b> Tocá para sincronizar antes de seguir cargando.</button>` : S.config.drive?.conectado && !driveOk() ? `<button class="aviso" id="in-drive"><b>Drive sin conectar en esta sesión.</b> Tocá para conectar y que se guarde solo.</button>` : ''}
     ${conteoMpPendiente() ? `<button class="aviso" data-go="conteo-mp"><b>Falta el conteo mensual de materias primas</b> (${fFecha(conteoMpPendiente())}).</button>` : ''}
     ${basesPend ? `<button class="aviso" data-go="producir" data-tab="helado"><b>${basesPend} ${basesPend === 1 ? 'base hecha espera' : 'bases hechas esperan'}</b> convertirse en helado.</button>` : ''}
     <h2 class="sec">Recetas y datos</h2>
@@ -3647,17 +3647,27 @@ async function archivoDrive() {
   const r = await (await dFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=modifiedTime%20desc&fields=files(id,modifiedTime)`)).json();
   const f = r.files?.[0] || null; if (f) DRV.fileId = f.id; return f;
 }
-async function subirDrive() {
+/* Control de varios equipos (21/12/2026: un equipo con datos viejos pisó la copia buena). config.drive.visto = fecha de la copia de Drive
+   que este equipo subió o trajo por última vez. Si la de Drive es otra, la guardó otro equipo: no se pisa sin preguntar. */
+async function fechaDrive() { const f = await archivoDrive(); if (!f) return null; return (await (await dFetch(`https://www.googleapis.com/drive/v3/files/${f.id}?fields=id,modifiedTime`)).json()).modifiedTime || null; }
+function guardoOtroEquipo(fecha) {
+  if (!fecha) return false;
+  const c = S.config.drive || {}; if (c.visto) return c.visto !== fecha;
+  return !c.ultimaSubida || new Date(fecha) - new Date(c.ultimaSubida) > 120000; /* equipos que todavía no anotaron "visto" */
+}
+const MSG_OTRO = 'Otro equipo guardó cambios en Drive. Tocá "Sincronizar ahora" antes de seguir cargando.';
+async function subirDrive(forzar) {
+  if (!forzar && guardoOtroEquipo(await fechaDrive())) { DRV.otro = true; throw new Error(MSG_OTRO); }
   try { await subirComprobantes(); } catch (e) { DRV.error = 'Comprobantes: ' + e.message; }
   const f = await archivoDrive(); const b = 'fatto' + Date.now();
   const meta = f ? {} : { name: DRIVE_FILE, mimeType: 'application/json', description: 'Respaldo automático de la app Fatto in Casa' };
   const cuerpo = `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${b}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify({ ...sinBloqueo(S), historial: HIST || undefined })}\r\n--${b}--`;
   const r = await (await dFetch(`https://www.googleapis.com/upload/drive/v3/files${f ? '/' + f.id : ''}?uploadType=multipart&fields=id,modifiedTime`, { method: f ? 'PATCH' : 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + b }, body: cuerpo })).json();
   DRV.fileId = r.id; const ahora = new Date().toISOString();
-  S.config.ultimoRespaldo = ahora; S.config.drive = { ...(S.config.drive || {}), conectado: true, ultimaSubida: ahora, ultMovSubido: ultMov(S) };
-  DRV.subiendo = true; guardar(); DRV.subiendo = false; DRV.error = '';
+  S.config.ultimoRespaldo = ahora; S.config.drive = { ...(S.config.drive || {}), conectado: true, ultimaSubida: ahora, ultMovSubido: ultMov(S), visto: r.modifiedTime };
+  DRV.subiendo = true; guardar(); DRV.subiendo = false; DRV.error = ''; DRV.otro = false;
 }
-async function bajarDrive() { const f = await archivoDrive(); if (!f) return null; return (await dFetch(`https://www.googleapis.com/drive/v3/files/${f.id}?alt=media`)).json(); }
+async function bajarDrive() { const f = await archivoDrive(); if (!f) return null; DRV.fechaBajada = await fechaDrive(); return (await dFetch(`https://www.googleapis.com/drive/v3/files/${f.id}?alt=media`)).json(); }
 async function carpetaComprobantes() {
   const dv = S.config.drive || {}; if (dv.carpetaComp) return dv.carpetaComp;
   const q = encodeURIComponent("name='Fatto in Casa - comprobantes' and mimeType='application/vnd.google-apps.folder' and trashed=false");
@@ -3705,27 +3715,52 @@ async function mostrarComprobante(c) {
 function programarDrive() {
   if (DRV.subiendo || !driveOk()) return;
   clearTimeout(DRV.timer);
-  DRV.timer = setTimeout(async () => { try { await subirDrive(); } catch (e) { DRV.error = e.message; } }, 15000);
+  DRV.timer = setTimeout(async () => { try { await subirDrive(); } catch (e) { DRV.error = e.message; if (DRV.otro) toast(e.message, 'err'); } }, 15000);
 }
 function aplicarRespaldo(d) {
   if (d.historial) { HIST = d.historial; guardarHist(); delete d.historial; }
   const blq = S.config?.bloqueo, drv = S.config?.drive;
   S = d; S.config = S.config || {}; delete S.config.bloqueo; if (blq) S.config.bloqueo = blq; S.config.drive = { ...(drv || {}), ...(S.config.drive || {}), conectado: true };
-  S.migraciones = S.migraciones || []; migrar3(); DRV.subiendo = true; guardar(); DRV.subiendo = false;
+  S.migraciones = S.migraciones || []; migrar3();
+  S.config.drive.visto = DRV.fechaBajada; S.config.drive.ultMovSubido = ultMov(S); DRV.error = ''; DRV.otro = false;
+  DRV.subiendo = true; guardar(); DRV.subiendo = false;
 }
 /* Conectar y sincronizar: si en Drive hay movimientos más nuevos (de otro equipo), ofrece traerlos; si no, sube la copia de este equipo. */
 async function sincronizarDrive() {
   try {
+    clearTimeout(DRV.timer);
     await conectarDrive(); toast('Conectado con Drive. Revisando…');
-    const d = await bajarDrive();
-    const mD = ultMov(d), mA = ultMov(S);
-    if (d && Array.isArray(d.bases) && mD > mA) {
-      const fh = (iso) => (iso ? fFecha(iso) + ' ' + new Date(iso).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) : 'ninguno');
-      confirmar('Hay datos más nuevos en Drive', `La copia de Drive tiene movimientos hasta el <b>${fh(mD)}</b> (de otro equipo); en este equipo el último es del ${fh(mA)}.<br>¿Traigo la copia de Drive? Reemplaza lo de este equipo.`, 'Traer de Drive', () => { aplicarRespaldo(d); toast('Datos traídos de Drive', 'ok'); pila = [{ v: 'inicio' }]; render(); });
+    const d = await bajarDrive(); const hay = d && Array.isArray(d.bases);
+    const mD = ultMov(d), mA = ultMov(S), otro = hay && guardoOtroEquipo(DRV.fechaBajada);
+    const fh = (iso) => (iso ? fFecha(iso) + ' ' + new Date(iso).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) : 'ninguno');
+    const traer = () => { aplicarRespaldo(d); toast('Datos traídos de Drive', 'ok'); pila = [{ v: 'inicio' }]; render(); };
+    const propios = mA > (S.config.drive?.ultMovSubido || ''); /* este equipo tiene movimientos sin subir */
+    if (otro && propios) { conflictoDrive(d, traer); return; }
+    if (hay && (otro || mD > mA)) {
+      confirmar('Hay datos más nuevos en Drive', `Otro equipo guardó en Drive. Su último movimiento es del <b>${fh(mD)}</b>; en este equipo el último es del ${fh(mA)}.<br>¿Traigo la copia de Drive? Reemplaza lo de este equipo.`, 'Traer de Drive', traer);
       return;
     }
     await subirDrive(); toast('Copia guardada en Drive', 'ok'); render();
   } catch (e) { DRV.error = e.message; toast(e.message, 'err'); render(); }
+}
+/* Los dos lados tienen cambios: se muestra qué se perdería de cada uno y elige el usuario. Nada se pisa sin una segunda confirmación. */
+function faltantes(de, en) {
+  const n = { compras: ['compra', 'compras'], producciones: ['producción', 'producciones'], ventas: ['venta', 'ventas'], ajustes: ['ajuste de stock', 'ajustes de stock'], cierres: ['cierre', 'cierres'], gastos: ['gasto', 'gastos'] };
+  return Object.keys(n).map((k) => { const ids = new Map((en[k] || []).map((o) => [o.id, o])); const c = (de[k] || []).filter((o) => { const x = ids.get(o.id); return !x || (o.editado || '') > (x.editado || ''); }).length; return c ? `${c} ${n[k][c === 1 ? 0 : 1]}` : ''; }).filter(Boolean).join(', ') || 'ningún movimiento';
+}
+function conflictoDrive(d, traer) {
+  const enDrive = faltantes(d, S), aca = faltantes(S, d); const m = $('#modal');
+  m.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="m-t"><h3 id="m-t">Los dos equipos tienen cambios</h3>
+    <p>Otro equipo guardó en Drive y en este también cargaste cosas sin subir. Hay que elegir una de las dos copias.</p>
+    <p><b>Solo en Drive:</b> ${enDrive}.<br><b>Solo en este equipo:</b> ${aca}.</p>
+    <p>Si traés la de Drive, anotá antes lo de este equipo para volver a cargarlo.</p>
+    <button class="btn primary wide" id="cd-traer">Traer de Drive</button>
+    <button class="btn ghost danger-t wide" id="cd-subir">Subir la de este equipo</button>
+    <button class="btn ghost wide" id="cd-no">Cancelar</button></div>`;
+  m.hidden = false; const cerrar = () => (m.hidden = true);
+  $('#cd-no').onclick = cerrar;
+  $('#cd-traer').onclick = () => { cerrar(); confirmar('Traer de Drive', `Se pierde lo que está solo en este equipo: <b>${aca}</b>.`, 'Traer de Drive', traer, true); };
+  $('#cd-subir').onclick = () => { cerrar(); confirmar('Pisar la copia de Drive', `Se pierde lo que está solo en Drive: <b>${enDrive}</b>.`, 'Subir la de este equipo', async () => { try { await subirDrive(true); toast('Copia guardada en Drive', 'ok'); } catch (e) { DRV.error = e.message; toast(e.message, 'err'); } render(); }, true); };
 }
 
 V.respaldo = () => {
@@ -3778,7 +3813,7 @@ V.respaldo = () => {
           const fh = (iso) => iso ? fFecha(iso) + ' ' + new Date(iso).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) : '';
           const ultMov = (x) => ['compras', 'producciones', 'ventas', 'ajustes', 'cierres', 'gastos'].flatMap((k) => (x[k] || []).map((o) => o.editado || o.creado || '')).sort().pop() || '';
           const mA = ultMov(S), mF = ultMov(d); const viejo = mA && mA > mF ? `<b>Ojo: en este equipo hay movimientos más nuevos que en el archivo</b> (último acá: ${fh(mA)}; en el archivo: ${mF ? fh(mF) : 'ninguno'}). Si lo recuperás, esos se pierden.<br>` : '';
-          confirmar('Recuperar respaldo', `${viejo}El archivo es del ${fh(d.actualizado || d.creado)} y tiene ${d.compras?.length || 0} compras y ${d.producciones?.length || 0} producciones. Reemplaza todo lo que hay en este dispositivo.`, 'Reemplazar', () => { if (d.historial) { HIST = d.historial; guardarHist(); delete d.historial; } const blq = S.config?.bloqueo; S = d; S.config = S.config || {}; delete S.config.bloqueo; if (blq) S.config.bloqueo = blq; S.migraciones = S.migraciones || []; migrar3(); guardar(); toast('Respaldo recuperado', 'ok'); pila = [{ v: 'inicio' }]; render(); }, true);
+          confirmar('Recuperar respaldo', `${viejo}El archivo es del ${fh(d.actualizado || d.creado)} y tiene ${d.compras?.length || 0} compras y ${d.producciones?.length || 0} producciones. Reemplaza todo lo que hay en este dispositivo.`, 'Reemplazar', () => { if (d.historial) { HIST = d.historial; guardarHist(); delete d.historial; } const blq = S.config?.bloqueo, drv = S.config?.drive; S = d; S.config = S.config || {}; delete S.config.bloqueo; if (blq) S.config.bloqueo = blq; S.config.drive = { ...(S.config.drive || {}), visto: drv?.visto, ultimaSubida: drv?.ultimaSubida, ultMovSubido: drv?.ultMovSubido }; S.migraciones = S.migraciones || []; migrar3(); guardar(); toast('Respaldo recuperado', 'ok'); pila = [{ v: 'inicio' }]; render(); }, true);
         };
         r.readAsText(f);
       };
