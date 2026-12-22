@@ -217,7 +217,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v145';
+const APP_VERSION = '2.1 (etapa 3) · v146';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -430,9 +430,37 @@ window.addEventListener('popstate', () => {
   const m = $('#modal');
   if (m && !m.hidden) { m.hidden = true; history.pushState({ fatto: 'guarda' }, ''); return; }
   if (pila.length > 1) { atras(); history.pushState({ fatto: 'guarda' }, ''); return; }
+  if (driveSinGuardar() && !SALIR_IGUAL) { history.pushState({ fatto: 'guarda' }, ''); modalSalir(); return; } /* pedido del usuario 22/12/2026: no salir sin guardar en Drive */
   if (Date.now() - atrasSalir < 2500) { history.back(); return; }
   atrasSalir = Date.now(); toast('Tocá Atrás otra vez para salir'); history.pushState({ fatto: 'guarda' }, '');
 });
+/* Cerrar la app solo con todo guardado en Drive (pedido del usuario 22/12/2026).
+   Botón "Cerrar la app" en Inicio: activo solo cuando el último cambio ya está en Drive. Con cambios sin guardar, el botón Atrás
+   de Android o cerrar la ventana en la PC muestran un cartel en el medio. Sin Internet (o si Drive falla) se puede salir igual:
+   los datos quedan guardados en el equipo y se suben la próxima vez. Deslizar la app desde Recientes no se puede impedir:
+   al volver a abrirla, el cartel aparece al entrar. */
+let SALIR_IGUAL = false;
+function driveSinGuardar() { return !!(S?.config?.drive?.conectado && S.config.drive.pendiente); }
+function cerrarApp() {
+  if (driveSinGuardar()) { modalSalir(); return; }
+  try { window.close(); } catch (e) {}
+  setTimeout(() => { pila = [{ v: 'inicio' }]; atrasSalir = Date.now(); SALIR_IGUAL = true; history.back(); setTimeout(() => { SALIR_IGUAL = false; toast('Todo guardado en Drive. Ya podés cerrar la app.', 'ok'); }, 800); }, 300);
+}
+function modalSalir(alAbrir) {
+  const m = $('#modal'); const sinRed = navigator.onLine === false; const fallo = !!DRV.error;
+  m.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="m-t"><h3 id="m-t">${alAbrir ? 'Quedaron cambios sin guardar en Drive' : 'Todavía no guardaste en Drive'}</h3>
+    <p>${alAbrir ? 'La última vez cerraste la app antes de subir los cambios a Drive. Están guardados en este equipo; falta subirlos.' : 'Hay cambios que todavía no están en tu Drive. Guardalos antes de cerrar.'}</p>
+    ${sinRed ? '<p class="note warn">Sin Internet: no se puede guardar en Drive ahora. Los cambios quedan guardados en este equipo y se suben cuando vuelvas a tener conexión.</p>' : fallo ? `<p class="note warn">El último intento falló: ${esc(DRV.error)}</p>` : ''}
+    <button class="btn primary wide" id="ms-g" ${sinRed ? 'disabled' : ''}>${alAbrir ? 'Guardar en Drive ahora' : 'Guardar en Drive y cerrar'}</button>
+    ${!alAbrir && (sinRed || fallo) ? '<button class="btn ghost danger-t wide" id="ms-s">Cerrar igual (quedan en este equipo)</button>' : ''}
+    <button class="btn ghost wide" id="ms-v">${alAbrir ? 'Más tarde' : 'Volver a la app'}</button></div>`;
+  m.hidden = false; const cerrar = () => (m.hidden = true);
+  $('#ms-v').onclick = cerrar;
+  $('#ms-g').onclick = () => { cerrar(); sincronizarDrive(alAbrir ? null : () => cerrarApp()); };
+  const si = $('#ms-s'); if (si) si.onclick = () => { cerrar(); SALIR_IGUAL = true; try { window.close(); } catch (e) {} setTimeout(() => { pila = [{ v: 'inicio' }]; atrasSalir = Date.now(); history.back(); setTimeout(() => (SALIR_IGUAL = false), 800); }, 300); };
+}
+/* En la PC (y en el navegador): cerrar la ventana con cambios sin subir pide confirmación (el texto lo pone el navegador). */
+window.addEventListener('beforeunload', (e) => { if (driveSinGuardar() && !SALIR_IGUAL && navigator.onLine !== false) { e.preventDefault(); e.returnValue = ''; } });
 function reemplazar(v, datos = {}) { pila[pila.length - 1] = { v, ...datos }; render(); window.scrollTo(0, 0); }
 
 function toast(msg, tipo = '') {
@@ -493,8 +521,9 @@ V.inicio = () => {
       <button class="li" data-go="historial"><span>Historial de producciones</span><span class="mut">${prodsValidas().length}</span></button>
       <button class="li" data-go="respaldo"><span>Respaldo</span><span class="mut ${dias === null || dias > 7 ? 'warn-t' : ''}">${ult ? 'Último: ' + fFecha(ult) : 'Sin respaldo todavía'}</span></button>
     </div>
+    ${S.config.drive?.conectado ? (driveSinGuardar() ? `<button class="btn primary wide" id="in-gc" style="margin-top:14px">Guardar en Drive para poder cerrar</button><button class="btn ghost wide" disabled>Cerrar la app</button>` : `<button class="btn ghost wide" id="in-cerrar" style="margin-top:14px">Cerrar la app <small class="mut">(todo guardado en Drive${S.config.drive.ultimaSubida ? ' el ' + fFecha(S.config.drive.ultimaSubida.slice(0, 10)) + ' ' + new Date(S.config.drive.ultimaSubida).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) : ''})</small></button>`) : ''}
     <p class="foot">Versión ${APP_VERSION}. Los datos se guardan en este dispositivo${S.config.drive?.ultimaSubida ? ' y en tu Drive' : ''}.</p>`,
-    after() { const d = $('#in-drive'); if (d) d.onclick = () => sincronizarDrive(); } };
+    after() { const d = $('#in-drive'); if (d) d.onclick = () => sincronizarDrive(); const g = $('#in-gc'); if (g) g.onclick = () => sincronizarDrive(() => cerrarApp()); const c = $('#in-cerrar'); if (c) c.onclick = cerrarApp; } };
 };
 
 /* ----- Stock ----- */
@@ -3674,6 +3703,7 @@ async function subirDrive(forzar) {
   DRV.fileId = r.id; const ahora = new Date().toISOString();
   S.config.ultimoRespaldo = ahora; S.config.drive = { ...(S.config.drive || {}), conectado: true, ultimaSubida: ahora, ultMovSubido: ultMov(S), visto: r.modifiedTime, pendiente: false };
   DRV.subiendo = true; guardar(); DRV.subiendo = false; DRV.error = ''; DRV.otro = false;
+  try { if (vista().v === 'inicio' && $('#modal').hidden) render(); } catch (e) {}
 }
 async function bajarDrive() { const f = await archivoDrive(); if (!f) return null; DRV.fechaBajada = await fechaDrive(); return (await dFetch(`https://www.googleapis.com/drive/v3/files/${f.id}?alt=media`)).json(); }
 async function carpetaComprobantes() {
@@ -3734,7 +3764,7 @@ function aplicarRespaldo(d) {
   DRV.subiendo = true; guardar(); DRV.subiendo = false;
 }
 /* Conectar y sincronizar: si en Drive hay movimientos más nuevos (de otro equipo), ofrece traerlos; si no, sube la copia de este equipo. */
-async function sincronizarDrive() {
+async function sincronizarDrive(luego) {
   try {
     clearTimeout(DRV.timer);
     await conectarDrive(); toast('Conectado con Drive. Revisando…');
@@ -3748,7 +3778,7 @@ async function sincronizarDrive() {
       confirmar('Hay datos más nuevos en Drive', `Otro equipo guardó en Drive. Su último movimiento es del <b>${fh(mD)}</b>; en este equipo el último es del ${fh(mA)}.<br>¿Traigo la copia de Drive? Reemplaza lo de este equipo.`, 'Traer de Drive', traer);
       return;
     }
-    await subirDrive(); toast('Copia guardada en Drive', 'ok'); render();
+    await subirDrive(); toast('Copia guardada en Drive', 'ok'); render(); if (luego) luego();
   } catch (e) { DRV.error = e.message; toast(e.message, 'err'); render(); }
 }
 /* Los dos lados tienen cambios: se muestra qué se perdería de cada uno y elige el usuario. Nada se pisa sin una segunda confirmación. */
@@ -4766,5 +4796,6 @@ setTimeout(sacarSplash, 6000);
   HIST = await leerHist();
   if (!S.actualizado) guardar();
   render();
+  if (driveSinGuardar() && !driveOk() && !(bloqueo() && !DESBLOQUEADA)) setTimeout(() => { if ($('#modal').hidden) modalSalir(true); }, 1500);
 })();
 </script></body></html>
