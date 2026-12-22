@@ -126,6 +126,7 @@ details summary{cursor:pointer;font-weight:600;padding:6px 0}
 .venta-row .span-all{grid-column:1/-1}
 .tbl.cierre td{vertical-align:middle}
 .cnt{width:64px;min-height:40px;padding:6px 8px;text-align:right}
+.hv-l{display:flex!important;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:4px;margin:6px 0 0!important;font-size:.85rem;font-weight:500} .hv-l .cnt{width:56px;margin:0}
 .tbl.hist td,.tbl.hist th{padding:7px 8px}
 .strong{font-weight:700}
 @media (max-width:380px){.venta-row{grid-template-columns:1fr 1fr}}
@@ -216,7 +217,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v141';
+const APP_VERSION = '2.1 (etapa 3) · v142';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -1088,6 +1089,7 @@ V['base-ver'] = (st) => {
       <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Ingrediente</th><th class="n">Cantidad</th></tr></thead><tbody>
       ${b.ingredientes.map((i) => `<tr><td>${esc(mpNombre(i.mp))}${i.nombreOriginal && i.nombreOriginal !== mpNombre(i.mp) ? `<small class="mut"> (en receta: ${esc(i.nombreOriginal)})</small>` : ''}${!i.sumaTotal ? '<small class="mut"> · no suma al total</small>' : ''}${i.nota ? `<small class="mut"> · ${esc(i.nota)}</small>` : ''}</td><td class="n">${fNum(i.cant, i.cant % 1 ? 1 : 0)} ${esc(i.unidad)}${i.unidad === 'g' ? equivHuevo(i.mp, i.cant) : ''}</td></tr>`).join('')}
       </tbody><tfoot><tr><td>Suma</td><td class="n">${fNum(tot)} g</td></tr><tr><td>Rendimiento declarado</td><td class="n">${b.rendimiento ? fNum(b.rendimiento) + ' g' : '<span class="warn-t">sin dato</span>'}</td></tr></tfoot></table></div>
+      ${b.activa && usoHuevosN(b.id) ? `<p class="note ok">Huevos usados por tanda, promedio: <b>${usoHuevosTxt(b.id)}</b>. Sale de ${usoHuevosN(b.id)} ${usoHuevosN(b.id) === 1 ? 'base confirmada' : 'bases confirmadas'}.</p>` : ''}
       ${b.rendimiento && b.rendimiento !== tot ? `<p class="note warn">Diferencia de ${fG(b.rendimiento - tot)} entre lo declarado y la suma. Se conservan ambos valores como histórico.</p>` : ''}
       ${(b.pendientes || []).length ? `<p class="note crit">${b.pendientes.map(esc).join('<br>')}</p>` : ''}
       ${(b.extrasSugeridos || []).length ? `<p class="note">Va al helado terminado, no a la base: ${b.extrasSugeridos.map((x) => esc(mpNombre(x.mp)) + ' ' + x.cant + ' ' + x.unidad).join(', ')}.</p>` : ''}
@@ -1288,16 +1290,38 @@ function lineasBase(b, mult) {
 }
 /* Huevos: la receta sigue en gramos (huevo entero y yema), el stock en unidades. Se convierte con el promedio del pesaje. */
 const HUEVOS_ID = 'mp-huevos';
-function huevosDeLineas(lineas) {
+/* Huevos usados de verdad (pedido del usuario 21/12/2026): la receta manda en gramos, pero la cantidad de huevos que hacen falta para llegar a ese peso
+   varía. Al cargar la base se confirma cuántos se usaron; eso se descuenta del stock y define el costo. Los gramos de la tanda no cambian. */
+const txtHuevos = (e, y) => [e ? `${fNum(e)} ${e === 1 ? 'entero' : 'enteros'}` : '', y ? `${fNum(y)} ${y === 1 ? 'yema' : 'yemas'}` : ''].filter(Boolean).join(' + ') || '0';
+const lineaHuevos = (p) => (p.consumos || []).find((c) => c.mp === HUEVOS_ID && c.huevos);
+/* Promedio y desvío estándar de huevos por tanda de una base, solo con las cantidades confirmadas y llevado a los gramos de la receta activa */
+function usoHuevos(bid) {
+  const b = baseActiva(bid), out = {}; if (!b) return out;
+  const ps = prodsValidas().filter((p) => p.tipo === 'base' && p.base === bid && lineaHuevos(p)?.huevos.confirmado);
+  for (const [k, h] of Object.entries(HUEVOS)) {
+    const G = b.ingredientes.filter((i) => i.mp === h.mp && i.unidad === 'g').reduce((a, i) => a + i.cant, 0); if (!(G > 0)) continue;
+    const xs = ps.map((p) => ({ g: p.consumos.filter((c) => c.mp === h.mp).reduce((a, c) => a + c.g, 0), n: lineaHuevos(p).huevos[k === 'entero' ? 'enteros' : 'yemas'] || 0 })).filter((x) => x.g > 0);
+    if (!xs.length) continue;
+    const porG = xs.reduce((a, x) => a + x.n, 0) / xs.reduce((a, x) => a + x.g, 0), vs = xs.map((x) => (x.n / x.g) * G), m = vs.reduce((a, v) => a + v, 0) / vs.length;
+    out[k] = { n: xs.length, porG, prom: porG * G, desv: vs.length > 1 ? Math.sqrt(vs.reduce((a, v) => a + (v - m) ** 2, 0) / (vs.length - 1)) : null };
+  }
+  return out;
+}
+const usoHuevosTxt = (bid) => { const u = usoHuevos(bid); return Object.entries(HUEVOS).filter(([k]) => u[k]).map(([k, h]) => `${fNum(u[k].prom, 1)} ${k === 'entero' ? 'enteros' : h.plural}${u[k].desv != null ? ` (desvío ± ${fNum(u[k].desv, 1)})` : ''}`).join(' + '); };
+const usoHuevosN = (bid) => Math.max(0, ...Object.values(usoHuevos(bid)).map((x) => x.n));
+/* Con base: usa el promedio confirmado de esa base; si todavía no hay, los gramos divididos por el promedio del pesaje */
+function huevosDeLineas(lineas, bid) {
+  const u = bid ? usoHuevos(bid) : {};
   let e = 0, y = 0;
   for (const l of lineas) { if (l.unidad !== 'g') continue; if (l.mp === HUEVOS.entero.mp) e += l.g; if (l.mp === HUEVOS.yema.mp) y += l.g; }
-  const ne = e > 0 ? Math.max(1, Math.round(e / promHuevo('entero').g)) : 0, ny = y > 0 ? Math.max(1, Math.round(y / promHuevo('yema').g)) : 0;
+  const ne = e > 0 ? Math.max(1, Math.round(u.entero ? e * u.entero.porG : e / promHuevo('entero').g)) : 0, ny = y > 0 ? Math.max(1, Math.round(u.yema ? y * u.yema.porG : y / promHuevo('yema').g)) : 0;
   return { ne, ny, total: ne + ny };
 }
-function lineasConLotes(lineas, overrides) {
+function lineasConLotes(lineas, overrides, bid, usados) {
   const usado = consumosPorCompra();
-  const hv = mpPor(HUEVOS_ID)?.controlStock ? huevosDeLineas(lineas) : { total: 0 };
-  if (hv.total) lineas = [...lineas, { mp: HUEVOS_ID, g: hv.total, unidad: 'unidad', huevos: { enteros: hv.ne, yemas: hv.ny, gEntero: promHuevo('entero').g, gYema: promHuevo('yema').g } }];
+  const llevaHuevo = lineas.some((l) => l.unidad === 'g' && l.g > 0 && (l.mp === HUEVOS.entero.mp || l.mp === HUEVOS.yema.mp));
+  const hv = !mpPor(HUEVOS_ID)?.controlStock || !llevaHuevo ? { total: 0 } : usados ? { ne: usados.enteros, ny: usados.yemas, total: usados.enteros + usados.yemas } : huevosDeLineas(lineas, bid);
+  if (hv.total) lineas = [...lineas, { mp: HUEVOS_ID, g: hv.total, unidad: 'unidad', huevos: { enteros: hv.ne, yemas: hv.ny, gEntero: promHuevo('entero').g, gYema: promHuevo('yema').g, ...(usados ? { confirmado: true } : {}) } }];
   return lineas.map((l, k) => {
     const m = mpPor(l.mp);
     if (!m?.controlStock) return { ...l, lotes: [], sinLote: 0, sinControl: true };
@@ -1324,7 +1348,9 @@ function prodBase(st, seg) {
   const ov = st.ov || {};
   let detalle = '';
   if (b) {
-    const ls = lineasConLotes(lineasBase(b, mult), ov);
+    const ls = lineasConLotes(lineasBase(b, mult), ov, b.id, st.hv);
+    const lh = ls.find((l) => l.huevos);
+    const campoHuevo = (mp) => { if (!lh) return ''; const k = mp === HUEVOS.entero.mp ? 'enteros' : mp === HUEVOS.yema.mp ? 'yemas' : ''; return k ? `<label class="hv-l" for="hv-${k}">Usé <input class="cnt" id="hv-${k}" inputmode="numeric" autocomplete="off" value="${lh.huevos[k]}"> ${k === 'enteros' ? 'huevos' : 'yemas'}</label>` : ''; };
     const tot = ls.filter((l) => l.unidad === 'g').reduce((a, l) => a + l.g, 0);
     /* Base por kilos (pedido del usuario 9/12/2026): 1 tanda = rendimiento de la fórmula (o la suma de sus ingredientes en g). */
     const kgTanda = (b.rendimiento || b.ingredientes.filter((i) => i.unidad === 'g').reduce((a, i) => a + (i.cant || 0), 0)) / 1000;
@@ -1353,9 +1379,11 @@ function prodBase(st, seg) {
       <div class="tbl-wrap"><table class="tbl prod"><thead><tr><th>Ingrediente y lote</th><th class="n">Pesar</th></tr></thead><tbody>
       ${ls.map((l, k) => { const m = mpPor(l.mp); const stock = m?.controlStock ? stockMP(l.mp) : null; const opciones = S.compras.filter((c) => c.mp === l.mp && !c.anulada);
         const pesar = l.unidad === 'g' ? fNum(l.g) + ' g' + equivHuevo(l.mp, l.g) : fCant(l.g, l.unidad);
-        return `<tr><td><span class="ing-n">${esc(m?.nombre)}</span>${l.huevos ? `<small class="mut"> · ${[l.huevos.enteros ? l.huevos.enteros + ' enteros' : '', l.huevos.yemas ? l.huevos.yemas + ' para yemas' : ''].filter(Boolean).join(' + ')}</small>` : ''}${(l.mp === HUEVOS.entero.mp || l.mp === HUEVOS.yema.mp) && mpPor(HUEVOS_ID)?.controlStock ? '<small class="mut"> · se descuenta en Huevos (unidades)</small>' : ''}${l.otraUnidad ? `<small class="warn-t"> · receta en ${esc(l.unidad)}, se maneja en ${esc(m.unidad)}: pendiente de pesar, no se descuenta</small>` : ''}${l.chico ? '<small class="warn-t"> · menos de 5 g: pendiente de balanza precisa</small>' : ''}${stock !== null && stock < l.g ? `<small class="crit-t"> · stock: ${fCant(stock, m.unidad)}</small>` : ''}
-        <div class="lote-w">${l.sinControl ? '' : opciones.length ? `<select class="lote" data-ov="${k}" aria-label="Lote de ${esc(m?.nombre)}"><option value="">${l.lotes.length ? 'Lote auto: ' + esc(l.lotes.map((x) => marcaDe(x.compra)).join(' + ')) : 'Sin lote'}</option>${opciones.map((c) => `<option value="${c.id}" ${ov[k] === c.id ? 'selected' : ''}>${esc(c.marca || 'sin marca')} · ${fFecha(c.fecha)}</option>`).join('')}</select>${l.sinLote > 0 ? `<small class="warn-t">${fCant(l.sinLote, m.unidad)} sin compra registrada</small>` : ''}` : '<small class="warn-t">sin compras registradas</small>'}</div></td><td class="n strong">${pesar}</td></tr>`; }).join('')}
+        return `<tr><td><span class="ing-n">${esc(m?.nombre)}</span>${l.huevos ? `<small class="mut" id="hv-det"> · ${txtHuevos(l.huevos.enteros, l.huevos.yemas)}</small>` : ''}${(l.mp === HUEVOS.entero.mp || l.mp === HUEVOS.yema.mp) && mpPor(HUEVOS_ID)?.controlStock ? '<small class="mut"> · se descuenta en Huevos (unidades)</small>' : ''}${l.otraUnidad ? `<small class="warn-t"> · receta en ${esc(l.unidad)}, se maneja en ${esc(m.unidad)}: pendiente de pesar, no se descuenta</small>` : ''}${l.chico ? '<small class="warn-t"> · menos de 5 g: pendiente de balanza precisa</small>' : ''}${stock !== null && stock < l.g ? `<small class="crit-t"> · stock: ${fCant(stock, m.unidad)}</small>` : ''}
+        <div class="lote-w">${l.sinControl ? '' : opciones.length ? `<select class="lote" data-ov="${k}" aria-label="Lote de ${esc(m?.nombre)}"><option value="">${l.lotes.length ? 'Lote auto: ' + esc(l.lotes.map((x) => marcaDe(x.compra)).join(' + ')) : 'Sin lote'}</option>${opciones.map((c) => `<option value="${c.id}" ${ov[k] === c.id ? 'selected' : ''}>${esc(c.marca || 'sin marca')} · ${fFecha(c.fecha)}</option>`).join('')}</select>${l.sinLote > 0 || l.huevos ? `<small class="warn-t"${l.huevos ? ' id="hv-sl"' : ''}>${l.sinLote > 0 ? fCant(l.sinLote, m.unidad) + ' sin compra registrada' : ''}</small>` : ''}` : '<small class="warn-t">sin compras registradas</small>'}</div></td><td class="n strong">${l.huevos ? `<span id="hv-tot">${pesar}</span>` : pesar}${campoHuevo(l.mp)}</td></tr>`; }).join('')}
       </tbody><tfoot><tr><td>Total</td><td class="n">${fNum(tot)} g</td></tr></tfoot></table></div>
+      ${lh ? `<div class="note"><label class="check"><input type="checkbox" id="hv-ok" ${st.hvOk ? 'checked' : ''}> <span>Confirmo los huevos usados: <b id="hv-res">${txtHuevos(lh.huevos.enteros, lh.huevos.yemas)}</b></span></label>
+        <p class="hint" style="margin:4px 0 0">Los gramos son los de la receta; poné cuántos huevos abriste para llegar a ese peso. Cada yema cuenta como un huevo. ${usoHuevosN(b.id) ? `La cantidad sugerida sale de tus últimas bases confirmadas (${usoHuevosN(b.id)}).` : 'La cantidad sugerida sale del pesaje de huevos.'}</p></div>` : ''}
       <label for="pb-f">Fecha</label><input id="pb-f" type="date" value="${st.fecha || hoy()}">
       <label for="pb-n">Nota (opcional)</label><input id="pb-n" autocomplete="off" value="${esc(st.nota || '')}">
       <button class="btn primary wide" id="pb-save">Registrar base hecha</button>`;
@@ -1365,15 +1393,23 @@ function prodBase(st, seg) {
     <select id="pb-b"><option value="">Elegí la base…</option>${bs.map((x) => `<option value="${x.id}" ${st.base === x.id ? 'selected' : ''}>${x.id} · ${esc(x.nombre)}${!['verificada', 'validada'].includes(x.estado) ? ' · ' + (ESTADO_BASE[x.estado]?.txt || x.estado).toLowerCase() : ''}</option>`).join('')}</select>
     ${detalle}</div>`,
     after() {
-      const keep = () => ({ ...st, fecha: $('#pb-f')?.value, nota: $('#pb-n')?.value, okInc: $('#pb-ok')?.checked });
+      const keep = () => ({ ...st, fecha: $('#pb-f')?.value, nota: $('#pb-n')?.value, okInc: $('#pb-ok')?.checked, ...($('#hv-ok') ? { hvOk: $('#hv-ok').checked } : {}) });
+      /* Al cambiar la cantidad de base, los huevos se vuelven a sugerir y hay que confirmarlos de nuevo */
+      const keepCant = () => ({ ...keep(), hv: undefined, hvOk: false });
+      const leerHv = () => { const v = (k) => { const el = $('#hv-' + k); if (!el) return 0; const t = el.value.trim(); return /^\d+$/.test(t) ? +t : NaN; }; return { enteros: v('enteros'), yemas: v('yemas') }; };
+      document.querySelectorAll('#hv-enteros,#hv-yemas').forEach((el) => (el.oninput = () => { const h = leerHv(), ok = Number.isFinite(h.enteros + h.yemas); $('#hv-ok').checked = false; if (!ok) { $('#hv-res').textContent = 'falta la cantidad'; return; } st.hv = h;
+        $('#hv-res').textContent = txtHuevos(h.enteros, h.yemas); $('#hv-det').textContent = ' · ' + txtHuevos(h.enteros, h.yemas); $('#hv-tot').textContent = fCant(h.enteros + h.yemas, 'unidad'); const sl = $('#hv-sl'); if (sl) { const f = asignarFIFO(HUEVOS_ID, h.enteros + h.yemas, consumosPorCompra()).sinLote; sl.textContent = f > 0 ? fCant(f, 'unidad') + ' sin compra registrada' : ''; } }));
       $('#pb-b').onchange = (e) => reemplazar('producir', { tab: 'base', base: e.target.value, mult: 1, ov: {} });
-      document.querySelectorAll('[data-mult]').forEach((x) => (x.onclick = () => reemplazar('producir', { ...keep(), mult: +x.dataset.mult, ov: {} })));
-      const ajm = $('#aj-mp'); if (ajm) { ajm.onchange = () => reemplazar('producir', { ...keep(), ajMp: ajm.value }); $('#aj-ok').onclick = () => { const i = b.ingredientes.find((x) => x.mp === ajm.value); const g = numIn($('#aj-g').value); if (!(g > 0)) { toast('Anotá cuántos gramos tenés', 'err'); return; } reemplazar('producir', { ...keep(), ajMp: ajm.value, mult: g / i.cant, ov: {} }); }; }
-      const mi = $('#pb-m'), mu = $('#pb-u'); if (mi) { const ap = () => { const v = numIn(mi.value); if (v > 0) reemplazar('producir', { ...keep(), mult: mu.value === 'vueltas' ? v / 3 : mu.value === 'kilos' ? v / ((b.rendimiento || b.ingredientes.filter((i) => i.unidad === 'g').reduce((a, i) => a + (i.cant || 0), 0)) / 1000) : v, uM: mu.value, ov: {} }); else toast('Poné una cantidad mayor que cero', 'err'); }; mi.onchange = ap; mu.onchange = () => reemplazar('producir', { ...keep(), uM: mu.value }); }
+      document.querySelectorAll('[data-mult]').forEach((x) => (x.onclick = () => reemplazar('producir', { ...keepCant(), mult: +x.dataset.mult, ov: {} })));
+      const ajm = $('#aj-mp'); if (ajm) { ajm.onchange = () => reemplazar('producir', { ...keep(), ajMp: ajm.value }); $('#aj-ok').onclick = () => { const i = b.ingredientes.find((x) => x.mp === ajm.value); const g = numIn($('#aj-g').value); if (!(g > 0)) { toast('Anotá cuántos gramos tenés', 'err'); return; } reemplazar('producir', { ...keepCant(), ajMp: ajm.value, mult: g / i.cant, ov: {} }); }; }
+      const mi = $('#pb-m'), mu = $('#pb-u'); if (mi) { const ap = () => { const v = numIn(mi.value); if (v > 0) reemplazar('producir', { ...keepCant(), mult: mu.value === 'vueltas' ? v / 3 : mu.value === 'kilos' ? v / ((b.rendimiento || b.ingredientes.filter((i) => i.unidad === 'g').reduce((a, i) => a + (i.cant || 0), 0)) / 1000) : v, uM: mu.value, ov: {} }); else toast('Poné una cantidad mayor que cero', 'err'); }; mi.onchange = ap; mu.onchange = () => reemplazar('producir', { ...keep(), uM: mu.value }); }
       document.querySelectorAll('[data-ov]').forEach((x) => (x.onchange = () => reemplazar('producir', { ...keep(), ov: { ...ov, [x.dataset.ov]: x.value || undefined } })));
       const sv = $('#pb-save'); if (sv) sv.onclick = () => {
         if (b.estado === 'incompleta' && !$('#pb-ok').checked) { toast('Marcá "registrar igual" para usar una base incompleta', 'err'); return; }
-        const ls = lineasConLotes(lineasBase(b, mult), ov);
+        let hvU; if ($('#hv-ok')) { hvU = leerHv();
+          if (!(hvU.enteros + hvU.yemas > 0)) { toast('Anotá cuántos huevos usaste (número entero)', 'err'); return; }
+          if (!$('#hv-ok').checked) { toast('Confirmá los huevos usados antes de registrar', 'err'); $('#hv-ok').focus(); return; } }
+        const ls = lineasConLotes(lineasBase(b, mult), ov, b.id, hvU);
         const negs = ls.filter((l) => !l.sinControl && stockMP(l.mp) - l.g < 0).map((l) => mpNombre(l.mp));
         const hacer = () => {
           const p = { id: uid('pr'), tipo: 'base', fecha: $('#pb-f').value || hoy(), base: b.id, baseVersion: b.version, mult, ...(st.uM === 'kilos' ? { cargadaEn: 'kilos' } : {}), rendimientoEsperado: b.rendimiento ? (mult === 1 ? b.rendimiento : r5(b.rendimiento * mult)) : null,
@@ -1450,11 +1486,23 @@ function corregirVersionBase(p, ver) {
   const b = S.bases.find((x) => x.id === p.base && x.version === ver); if (!b) return false;
   const antes = { baseVersion: p.baseVersion, consumos: p.consumos, rendimientoEsperado: p.rendimientoEsperado, sinDescontar: p.sinDescontar || [] };
   const an = p.anulada; p.anulada = true; /* que sus propios lotes no cuenten al reasignar */
-  let ls; try { ls = lineasConLotes(lineasBase(b, p.mult || 1), {}); } finally { p.anulada = an; }
+  let ls; try { const h = lineaHuevos(p)?.huevos; ls = lineasConLotes(lineasBase(b, p.mult || 1), {}, p.base, h?.confirmado ? { enteros: h.enteros, yemas: h.yemas } : undefined); } finally { p.anulada = an; }
   p.baseVersion = b.version; p.rendimientoEsperado = b.rendimiento ? ((p.mult || 1) === 1 ? b.rendimiento : r5(b.rendimiento * p.mult)) : null;
   p.consumos = ls.filter((l) => !l.otraUnidad).map((l) => ({ mp: l.mp, g: l.g, unidad: l.unidad, lotes: l.lotes, sinLote: l.sinLote, chico: l.chico, ...(l.huevos ? { huevos: l.huevos } : {}) }));
   p.sinDescontar = ls.filter((l) => l.otraUnidad).map((l) => ({ mp: l.mp, cant: l.g, unidad: l.unidad }));
   p.correcciones = [...(p.correcciones || []), { fecha: new Date().toISOString(), motivo: `se hizo con la versión ${ver} de la receta`, antes }];
+  return true;
+}
+/* Confirmar o corregir los huevos de una base ya registrada. No borra: si cambia la cantidad, lo anterior queda en p.correcciones. */
+function ponerHuevosUsados(p, enteros, yemas) {
+  const c = lineaHuevos(p); if (!c || !(enteros + yemas > 0)) return false;
+  const cambia = enteros !== c.huevos.enteros || yemas !== c.huevos.yemas;
+  if (!cambia) { c.huevos = { ...c.huevos, confirmado: true }; return true; }
+  const antes = { baseVersion: p.baseVersion, consumos: p.consumos, rendimientoEsperado: p.rendimientoEsperado, sinDescontar: p.sinDescontar || [] };
+  const an = p.anulada; p.anulada = true; /* que sus propios lotes no cuenten al reasignar */
+  let a; try { a = asignarFIFO(HUEVOS_ID, enteros + yemas, consumosPorCompra()); } finally { p.anulada = an; }
+  p.consumos = p.consumos.map((x) => (x === c ? { ...c, ...a, g: enteros + yemas, manual: false, huevos: { ...c.huevos, enteros, yemas, confirmado: true } } : x));
+  p.correcciones = [...(p.correcciones || []), { fecha: new Date().toISOString(), motivo: `huevos usados: ${txtHuevos(c.huevos.enteros, c.huevos.yemas)} → ${txtHuevos(enteros, yemas)}`, antes }];
   return true;
 }
 function cerrarBases(ids, fecha) { for (const id of ids) { const pb = S.producciones.find((x) => x.id === id); if (pb && !pb.usadaEn && !pb.cerrada) pb.cerrada = { fecha: fecha || hoy(), creado: new Date().toISOString() }; } }
@@ -1567,6 +1615,7 @@ V.huevos = (st) => {
   const porMes = (t) => { const r = {}; for (const x of xs.filter((y) => y.tipo === t)) { const k = x.fecha.slice(5, 7); const o = (r[k] = r[k] || { u: 0, g: 0 }); o.u += x.unidades; o.g += x.g; } return r; };
   return { titulo: 'Pesaje de huevos', html: `
     <div class="grid2">${Object.entries(HUEVOS).map(([k, h]) => { const p = promHuevo(k); return `<div class="card"><p class="lbl">${h.nombre}</p><p class="big-name">${fNum(p.g, 1)} g</p><p class="mut">${p.ref ? 'Pesaje del 21/10/2026 (todavía sin pesajes en la app)' : `promedio de ${fNum(p.unidades)} ${h.plural} en ${p.n} ${p.n === 1 ? 'pesaje' : 'pesajes'}`}</p></div>`; }).join('')}</div>
+    ${(() => { const bs = basesActivas().filter((b) => usoHuevosN(b.id)); return bs.length ? `<p class="lbl">Huevos usados por tanda</p><div class="list">${bs.map((b) => `<div class="li static"><span>${esc(b.nombre.replace(/^Base /, ''))}<br><small class="mut">${usoHuevosN(b.id)} ${usoHuevosN(b.id) === 1 ? 'base confirmada' : 'bases confirmadas'}</small><br><b>${usoHuevosTxt(b.id)}</b></span></div>`).join('')}</div>` : ''; })()}
     <form id="f-hu" class="form">
       <div class="chips" role="group" aria-label="Qué pesás">${Object.entries(HUEVOS).map(([k, h]) => `<button type="button" class="chip" aria-pressed="${k === tipo}" data-tipo="${k}">${k === 'entero' ? 'Huevos enteros (sin cáscara)' : 'Yemas solas'}</button>`).join('')}</div>
       <label for="hu-u">Cantidad de ${HUEVOS[tipo].plural}</label><input id="hu-u" inputmode="numeric" required autocomplete="off" placeholder="ej.: 12">
@@ -1899,6 +1948,10 @@ V['prod-ver'] = (st) => {
       : p.tipo === 'exprimido' ? `<dl class="dl"><dt>${esc(frutaDe(p).nombre)}</dt><dd>${fG(p.limonG)}</dd><dt>${frutaDe(p).pelado ? 'Pelada' : 'Jugo'}</dt><dd>${fG(p.jugoG)}</dd><dt>Rendimiento</dt><dd><b>${fPct(p.jugoG / p.limonG)}</b></dd><dt>Costo ${frutaDe(p).pelado ? 'de la pelada' : 'del jugo'}</dt><dd>${(() => { const c = S.compras.find((x) => x.id === p.compraJugo); return c && c.precio > 0 ? fPesos(c.precio) + ' (' + fPesos(c.precio / c.cantidad * 1000) + '/kg)' : 'sin precio de la fruta'; })()}</dd></dl>`
       : `<dl class="dl"><dt>Rendimiento esperado</dt><dd>${p.rendimientoEsperado ? fG(p.rendimientoEsperado) : 'sin dato'}</dd>${ajusteKgBase(p) ? `<dt>Rendimiento real</dt><dd>${fG(kgBaseProd(p))} <small class="mut">(corregido ${ajusteKgBase(p) > 0 ? '+' : ''}${fG(ajusteKgBase(p))})</small></dd>` : ''}${baseAbierta(p) ? `<dt>Lo que queda</dt><dd>${fG(quedaBase(p))} <button class="linkbtn" data-go="ajuste-base" data-id="${p.id}">corregir</button></dd>` : ''}<dt>Estado</dt><dd>${p.usadaEn ? `<button class="linkbtn" data-go="prod-ver" data-id="${p.usadaEn}">usada en helado</button> <small class="mut">(regla anterior: entera)</small>` : (() => { const c = conjuntoBases([p.id]); const sab = c.miembros.map((m) => `<button class="linkbtn" data-go="prod-ver" data-id="${m.id}">${esc(prodTitulo(m))}</button>`).join(', '); return p.cerrada ? `cerrada el ${fFecha(p.cerrada.fecha)}${p.cerrada.retro ? ' (recálculo)' : ''}${sab ? '<br>usada en ' + sab : ''}${p.anulada ? '' : '<br><button class="btn ghost" id="reabrir-b">Reabrir la base</button>'}${(p.reaperturas || []).length ? `<br><small class="mut">Reabierta antes: ${p.reaperturas.map((r) => fFecha(r.fecha)).join(', ')}</small>` : ''}` : c.miembros.length ? `abierta: quedan ${fG(Math.max(0, c.queda))} de ${fG(c.gBase)}${c.bases.length > 1 ? ' (' + c.bases.length + ' tandas juntas)' : ''}<br>usada en ${sab}${p.anulada ? '' : '<br><button class="btn ghost" id="cerrar-b">Cerrar la base</button>'}` : `espera convertirse en helado${p.anulada ? '' : '<br><button class="btn ghost" id="cerrar-b">Cerrar la base</button>'}`; })()}</dd></dl>`}
     ${p.tipo === 'base' && !p.anulada ? (() => { const vs = S.bases.filter((x) => x.id === p.base && x.version !== p.baseVersion).sort((a, c) => c.version - a.version); return vs.length ? `<details class="card"><summary>¿Se hizo con otra versión de la receta?</summary><p class="hint">Cambia los ingredientes descontados y el peso de esta tanda a la versión elegida. Los helados que la usan siguen vinculados. Lo anterior queda guardado.</p><label for="cv-v">Versión</label><select id="cv-v">${vs.map((x) => `<option value="${x.version}">v${x.version}${x.activa ? ' (activa)' : ''} · ${fG(x.ingredientes.filter((i) => i.unidad === 'g' && i.sumaTotal !== false).reduce((a, i) => a + i.cant, 0) * (p.mult || 1))}${x.validada || x.estado === 'validada' ? ' · validada' : ''}</option>`).join('')}</select><button class="btn ghost" id="cv-ok">Corregir la versión</button></details>` : ''; })() : ''}
+    ${p.tipo === 'base' && !p.anulada && lineaHuevos(p) ? (() => { const h = lineaHuevos(p).huevos, lleva = (k) => p.consumos.some((c) => c.mp === HUEVOS[k].mp && c.g > 0); return `<details class="card" ${h.confirmado ? '' : 'open'}><summary>Huevos usados: <b>${txtHuevos(h.enteros, h.yemas)}</b> <small class="${h.confirmado ? 'mut' : 'warn-t'}">(${h.confirmado ? 'confirmado' : 'calculado, sin confirmar'})</small></summary>
+      <p class="hint">Poné los que usaste de verdad. Corrige el stock y el costo; el peso de la base no cambia.</p>
+      <div class="two">${lleva('entero') ? `<div><label for="hc-e">Huevos enteros</label><input id="hc-e" inputmode="numeric" autocomplete="off" value="${h.enteros}"></div>` : ''}${lleva('yema') ? `<div><label for="hc-y">Yemas</label><input id="hc-y" inputmode="numeric" autocomplete="off" value="${h.yemas}"></div>` : ''}</div>
+      <button class="btn primary" id="hc-ok">${h.confirmado ? 'Corregir' : 'Confirmar'}</button></details>`; })() : ''}
     ${(p.correcciones || []).length ? `<p class="lbl">Correcciones</p><div class="list">${p.correcciones.map((c) => `<div class="li static"><span>${fFecha(c.fecha.slice(0, 10))} · ${esc(c.motivo)}</span><span class="mut">antes v${c.antes.baseVersion} · ${fG(c.antes.rendimientoEsperado || c.antes.consumos.filter((x) => x.unidad === 'g').reduce((a, x) => a + x.g, 0))}</span></div>`).join('')}</div>` : ''}
     ${p.consumos?.length ? `<p class="lbl">Materias primas y lotes</p><div class="tbl-wrap"><table class="tbl"><tbody>${p.consumos.map((c) => `<tr><td>${esc(mpNombre(c.mp))}${c.chico ? '<small class="warn-t"> · &lt;5 g</small>' : ''}<br><small class="mut">${c.lotes?.length ? esc(c.lotes.map((l) => marcaDe(l.compra)).join(' + ')) : mpPor(c.mp)?.controlStock === false ? 'sin control de stock' : 'sin lote'}${c.sinLote > 0 ? ' · ' + fCant(c.sinLote, c.unidad) + ' sin compra' : ''}</small></td><td class="n">${fCant(c.g, c.unidad)}</td></tr>`).join('')}</tbody></table></div>` : ''}
     ${p.nota ? `<p>${esc(p.nota)}</p>` : ''}</div>
@@ -1927,6 +1980,7 @@ V['prod-ver'] = (st) => {
       const rti = $('#rs-tirar'); if (rti) rti.onclick = () => confirmar('Tirar el resto', `Los ${fG(p.resto.g)} pasan a merma de esta producción.`, 'Se tiró', () => { p.resto.tirado = { fecha: hoy(), creado: new Date().toISOString() }; guardar(); render(); }, true);
       const rvu = $('#rs-vuelve'); if (rvu) rvu.onclick = () => { delete p.resto.tirado; guardar(); render(); };
       const vb = $('#vb-ok'); if (vb) vb.onclick = () => { const ids = [...document.querySelectorAll('.vb')].filter((c) => c.checked).map((c) => c.value); if (!ids.length) { toast('Marcá la base', 'err'); return; } vincularBases(p, [...basesDe(p), ...ids]); const h = heladoPor(p.helado); if (h && !h.base) h.base = S.producciones.find((x) => x.id === ids[0]).base; guardar(); toast('Base vinculada', 'ok'); render(); };
+      const hc = $('#hc-ok'); if (hc) hc.onclick = () => { const v = (id) => { const el = $(id); return !el ? 0 : /^\d+$/.test(el.value.trim()) ? +el.value : NaN; }; const e = v('#hc-e'), y = v('#hc-y'); if (!(e + y > 0)) { toast('Anotá cuántos huevos usaste (número entero)', 'err'); return; } ponerHuevosUsados(p, e, y); guardar(); toast('Huevos confirmados: ' + txtHuevos(e, y), 'ok'); render(); };
       const cv = $('#cv-ok'); if (cv) cv.onclick = () => { const ver = +$('#cv-v').value; confirmar('Corregir la versión', `Esta tanda pasa a la versión ${ver}: se devuelven al stock los ingredientes de la v${p.baseVersion} y se descuentan los de la v${ver}. Cambian el peso de la base, lo que queda para los sabores y la merma. Lo anterior queda guardado en "Correcciones".`, 'Corregir', () => { corregirVersionBase(p, ver); guardar(); toast('Tanda corregida', 'ok'); render(); }); };
       const pw = $('#pv-w-ok'); if (pw) pw.onclick = () => { let k = 0;
         for (const e of ENVASES.filter((x) => p.envases?.[x.id] > 0)) { const ul = unoPorUno($('#pv-wl-' + e.id).value); let n = 0, g = 0, xs = null; if (ul) ({ n, g, xs } = ul); else { n = Math.round(numIn($('#pv-wn-' + e.id).value)); g = numIn($('#pv-wg-' + e.id).value); if (!n && !g) continue; if (!(n > 0) || !(g > 0)) { toast(`${e.nombre}: anotá cuántos y el peso total`, 'err'); return; } }
@@ -1996,9 +2050,9 @@ function costoConsumos(consumos) {
   }
   return { total, faltan: [...faltan] };
 }
-function costoTeoricoLineas(lineas) {
+function costoTeoricoLineas(lineas, bid) {
   let total = 0; const faltan = new Set();
-  const hv = mpPor(HUEVOS_ID)?.controlStock ? huevosDeLineas(lineas.map((i) => ({ mp: i.mp, g: i.cant, unidad: i.unidad || mpPor(i.mp)?.unidad }))) : { total: 0 };
+  const hv = mpPor(HUEVOS_ID)?.controlStock ? huevosDeLineas(lineas.map((i) => ({ mp: i.mp, g: i.cant, unidad: i.unidad || mpPor(i.mp)?.unidad })), bid) : { total: 0 };
   if (hv.total) { const pu = precioUnitUltimo(HUEVOS_ID); if (pu == null) faltan.add('Huevos'); else total += pu * hv.total; }
   for (const i of lineas) {
     const m = mpPor(i.mp); if (!m || m.controlStock === false || m.unidad !== (i.unidad || m.unidad)) continue;
@@ -2008,7 +2062,7 @@ function costoTeoricoLineas(lineas) {
 }
 function costoTeoricoHelado(h) {
   const b = baseActiva(h.base); if (!b) return null;
-  const cb = costoTeoricoLineas(b.ingredientes), ce = costoTeoricoLineas(h.extras.map((x) => ({ ...x, unidad: mpPor(x.mp)?.unidad })));
+  const cb = costoTeoricoLineas(b.ingredientes, b.id), ce = costoTeoricoLineas(h.extras.map((x) => ({ ...x, unidad: mpPor(x.mp)?.unidad })));
   const gBase = b.rendimiento || b.ingredientes.filter((i) => i.sumaTotal && i.unidad === 'g').reduce((a, i) => a + i.cant, 0);
   const gTot = gBase + h.extras.reduce((a, x) => a + (mpPor(x.mp)?.unidad === 'g' ? x.cant : 0), 0);
   const total = cb.total + ce.total;
@@ -2019,7 +2073,7 @@ function costoProduccion(p) {
   const ce = costoConsumos(p.consumos);
   const pbs = basesDe(p).map((id) => S.producciones.find((x) => x.id === id)).filter(Boolean);
   let cb = pbs.length ? pbs.map((pb) => costoConsumos(pb.consumos)).reduce((a, c) => ({ total: a.total + c.total, faltan: [...a.faltan, ...c.faltan] }), { total: 0, faltan: [] }) : null, teorica = false;
-  if (!cb) { const h = heladoPor(p.helado); const b = h && baseActiva(h.base); cb = b ? costoTeoricoLineas(b.ingredientes) : { total: 0, faltan: ['base'] }; teorica = true; }
+  if (!cb) { const h = heladoPor(p.helado); const b = h && baseActiva(h.base); cb = b ? costoTeoricoLineas(b.ingredientes, b.id) : { total: 0, faltan: ['base'] }; teorica = true; }
   return { total: cb.total + ce.total, faltan: [...new Set([...cb.faltan, ...ce.faltan])], baseTeorica: teorica };
 }
 const fPct = (x) => fNum(x * 100, 0) + ' %';
@@ -3170,16 +3224,16 @@ function vueltasSemana(lunes, conStock) {
 /* Necesidades de materias primas para un conjunto de {hid: vueltas} */
 function necesidades(plan) {
   const need = {}; const add = (mp, cant, unidad) => { const m = mpPor(mp); if (!m || m.controlStock === false) return; const o = (need[mp] = need[mp] || { cant: 0, unidad: m.unidad }); o.cant += cant; };
-  const lineasHuevo = [];
+  const lineasHuevo = {}; /* por base: cada una tiene su promedio de huevos usados */
   for (const [hid, x] of Object.entries(plan)) {
     const h = heladoPor(hid); const t = x.vueltas / 3; if (!h || !(t > 0)) continue;
-    const b = baseActiva(h.base); if (b) for (const l of lineasBase(b, t)) { if (l.mp === HUEVOS.entero.mp || l.mp === HUEVOS.yema.mp) lineasHuevo.push(l); else add(l.mp, l.g, l.unidad); }
+    const b = baseActiva(h.base); if (b) for (const l of lineasBase(b, t)) { if (l.mp === HUEVOS.entero.mp || l.mp === HUEVOS.yema.mp) (lineasHuevo[b.id] = lineasHuevo[b.id] || []).push(l); else add(l.mp, l.g, l.unidad); }
     for (const e of h.extras || []) add(e.mp, r5(e.cant * t), mpPor(e.mp)?.unidad);
     const prop = x.prop > 0 ? x.vueltas / x.prop : null;
     if (x.venv && Object.values(x.venv).reduce((a, v) => a + v, 0) === x.vueltas) { for (const en of ENVASES) { const n = Math.floor((x.venv[en.id] || 0) * porVuelta(h, en.id) + 1e-9); if (n) add(ENV_MP[en.id].id, n, 'unidad'); } continue; }
     for (const en of ENVASES) { const n = prop ? Math.ceil((x.env[en.id] || 0) * prop) : h.rinde?.[en.id] > 0 && en.id === 'pote' ? Math.ceil(h.rinde.pote * t) : 0; if (n) add(ENV_MP[en.id].id, n, 'unidad'); }
   }
-  if (lineasHuevo.length && mpPor(HUEVOS_ID)?.controlStock) { const hv = huevosDeLineas(lineasHuevo); if (hv.total) add(HUEVOS_ID, hv.total, 'unidad'); }
+  if (mpPor(HUEVOS_ID)?.controlStock) for (const [bid, ls] of Object.entries(lineasHuevo)) { const hv = huevosDeLineas(ls, bid); if (hv.total) add(HUEVOS_ID, hv.total, 'unidad'); }
   return need;
 }
 /* Lista de compras: necesidades − stock. Jugos y banana se pasan a fruta entera con el rendimiento promedio. */
