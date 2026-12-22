@@ -217,7 +217,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v144';
+const APP_VERSION = '2.1 (etapa 3) · v145';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -286,6 +286,8 @@ function guardar() {
   if (NO_PERSIST) return;
   KGH = new Map();
   S.actualizado = new Date().toISOString();
+  /* Cambios sin subir a Drive (pedido del usuario 22/12/2026): se marca acá y se limpia al subir. */
+  try { if (!DRV.subiendo && S.config?.drive?.conectado) S.config.drive.pendiente = true; } catch (e) {}
   const copia = JSON.parse(JSON.stringify(S));
   guardando = (async () => {
     try { const db = await idb(); await new Promise((res, rej) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(copia, KEY); t.oncomplete = res; t.onerror = () => rej(t.error); }); } catch (e) {}
@@ -465,7 +467,7 @@ V.inicio = () => {
       <button class="tile" data-go="compras"><span class="tile-k">Compras</span><span class="tile-s">Registrar lo que entra, con marca</span></button>
       <button class="tile" data-go="vender"><span class="tile-k">Vender</span><span class="tile-s">${cierrePendiente() ? '<b class="warn-t">Falta el cierre del lunes</b>' : 'Gastronomía y cierre del lunes'}</span></button>
     </div>
-    ${DRV.otro ? `<button class="aviso" id="in-drive"><b>Otro equipo guardó cambios en Drive.</b> Tocá para sincronizar antes de seguir cargando.</button>` : S.config.drive?.conectado && !driveOk() ? `<button class="aviso" id="in-drive"><b>Drive sin conectar en esta sesión.</b> Tocá para conectar y que se guarde solo.</button>` : ''}
+    ${DRV.otro ? `<button class="aviso" id="in-drive"><b>Otro equipo guardó cambios en Drive.</b> Tocá para sincronizar antes de seguir cargando.</button>` : S.config.drive?.conectado && !driveOk() ? `<button class="aviso" id="in-drive">${S.config.drive.pendiente ? '<b>Hay cambios sin guardar en Drive.</b> Tocá para guardarlos; después se guarda solo mientras la app esté abierta.' : '<b>Drive sin conectar en esta sesión.</b> Tocá para conectar y que se guarde solo.'}</button>` : ''}
     ${conteoMpPendiente() ? `<button class="aviso" data-go="conteo-mp"><b>Falta el conteo mensual de materias primas</b> (${fFecha(conteoMpPendiente())}).</button>` : ''}
     ${basesPend ? `<button class="aviso" data-go="producir" data-tab="helado"><b>${basesPend} ${basesPend === 1 ? 'base hecha espera' : 'bases hechas esperan'}</b> convertirse en helado.</button>` : ''}
     <h2 class="sec">Recetas y datos</h2>
@@ -3670,7 +3672,7 @@ async function subirDrive(forzar) {
   const cuerpo = `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${b}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify({ ...sinBloqueo(S), historial: HIST || undefined })}\r\n--${b}--`;
   const r = await (await dFetch(`https://www.googleapis.com/upload/drive/v3/files${f ? '/' + f.id : ''}?uploadType=multipart&fields=id,modifiedTime`, { method: f ? 'PATCH' : 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + b }, body: cuerpo })).json();
   DRV.fileId = r.id; const ahora = new Date().toISOString();
-  S.config.ultimoRespaldo = ahora; S.config.drive = { ...(S.config.drive || {}), conectado: true, ultimaSubida: ahora, ultMovSubido: ultMov(S), visto: r.modifiedTime };
+  S.config.ultimoRespaldo = ahora; S.config.drive = { ...(S.config.drive || {}), conectado: true, ultimaSubida: ahora, ultMovSubido: ultMov(S), visto: r.modifiedTime, pendiente: false };
   DRV.subiendo = true; guardar(); DRV.subiendo = false; DRV.error = ''; DRV.otro = false;
 }
 async function bajarDrive() { const f = await archivoDrive(); if (!f) return null; DRV.fechaBajada = await fechaDrive(); return (await dFetch(`https://www.googleapis.com/drive/v3/files/${f.id}?alt=media`)).json(); }
@@ -3726,7 +3728,7 @@ function programarDrive() {
 function aplicarRespaldo(d) {
   if (d.historial) { HIST = d.historial; guardarHist(); delete d.historial; }
   const blq = S.config?.bloqueo, drv = S.config?.drive;
-  S = d; S.config = S.config || {}; delete S.config.bloqueo; if (blq) S.config.bloqueo = blq; S.config.drive = { ...(drv || {}), ...(S.config.drive || {}), conectado: true };
+  S = d; S.config = S.config || {}; delete S.config.bloqueo; if (blq) S.config.bloqueo = blq; S.config.drive = { ...(drv || {}), ...(S.config.drive || {}), conectado: true, pendiente: false };
   S.migraciones = S.migraciones || []; migrar3();
   S.config.drive.visto = DRV.fechaBajada; S.config.drive.ultMovSubido = ultMov(S); DRV.error = ''; DRV.otro = false;
   DRV.subiendo = true; guardar(); DRV.subiendo = false;
@@ -4541,8 +4543,14 @@ function pantallaBloqueo() {
   $('#lk-f').onsubmit = async (e) => { e.preventDefault(); if ((await hashPin($('#lk-p').value.trim(), bl.salt)) === bl.pinHash) entrar(); else { toast('PIN incorrecto', 'err'); $('#lk-p').value = ''; } };
   $('#lk-olv').onclick = () => confirmar('Me olvidé el PIN', 'Sin el PIN no se puede entrar. La salida es borrar los datos de este dispositivo y volver a cargarlos desde tu última copia de respaldo (.json). Lo que hayas cargado después de esa copia se pierde. ¿Borrar este dispositivo ahora?', 'Borrar y recuperar', async () => { try { const db = await idb(); await new Promise((res) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').clear(); t.oncomplete = res; t.onerror = res; }); } catch (er) {} try { localStorage.clear(); } catch (er) {} S = null; HIST = null; DESBLOQUEADA = false; bienvenida(); }, true);
 }
+/* Al salir de la app (o pasarla a segundo plano), si hay cambios sin subir y el permiso de Drive está vigente, se suben enseguida
+   en vez de esperar los 15 s (pedido del usuario 22/12/2026). */
+function subirAlSalir() {
+  try { if (!driveOk() || DRV.otro || !S.config?.drive?.pendiente) return; clearTimeout(DRV.timer); subirDrive().catch((e) => { DRV.error = e.message; }); } catch (e) {}
+}
+window.addEventListener('pagehide', subirAlSalir);
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) OCULTA_DESDE = Date.now();
+  if (document.hidden) { OCULTA_DESDE = Date.now(); subirAlSalir(); }
   else if (bloqueo() && DESBLOQUEADA && OCULTA_DESDE && Date.now() - OCULTA_DESDE > 5 * 60 * 1000) { DESBLOQUEADA = false; pantallaBloqueo(); }
 });
 V.bloqueo = () => {
@@ -4590,7 +4598,10 @@ function render() {
   $('#title').textContent = out.titulo;
   $('#back').hidden = !!out.inicio || pila.length <= 1;
   $('#brand').hidden = !out.inicio;
-  $('#main').innerHTML = out.html;
+  /* Aviso en todas las pantallas (pedido del usuario 22/12/2026): hay cambios sin guardar en Drive y el permiso venció: un toque y se guarda. */
+  const avD = !out.inicio && !NO_PERSIST && S.config?.drive?.conectado && (DRV.otro || (S.config.drive.pendiente && !driveOk()));
+  $('#main').innerHTML = (avD ? `<button class="aviso no-print" id="av-drive" style="width:100%;margin-bottom:10px">${DRV.otro ? '<b>Otro equipo guardó cambios en Drive.</b> Tocá para sincronizar.' : '<b>Hay cambios sin guardar en Drive.</b> Tocá para guardarlos (un toque).'}</button>` : '') + out.html;
+  if (avD) $('#av-drive').onclick = () => sincronizarDrive();
   try { out.after && out.after(); } catch (er) { console.error(er); toast('Error en la pantalla: ' + (er && er.message || er), 'err'); }
 }
 document.addEventListener('click', (e) => {
