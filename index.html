@@ -217,7 +217,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v147';
+const APP_VERSION = '2.1 (etapa 3) · v148';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -680,12 +680,17 @@ V.compras = () => {
     <div class="row-btns"><button class="btn primary" data-go="compra-nueva">Registrar compra</button><button class="btn ghost" data-go="compra-multi">Varios ítems (un recibo)</button></div>
     <button class="li" data-go="compras-resumen"><span>Resumen de compras</span><span class="mut">semana, mes, temporada · PDF y Excel ›</span></button>
     <p class="hint">Cada compra es un lote: guarda la marca y el precio. Las producciones usan primero el lote más viejo.</p>
+    ${(() => { const hg = comprasHuevoEnGramos(); return hg.length ? `<div class="note warn"><b>${hg.length === 1 ? 'Una compra de huevos quedó' : hg.length + ' compras de huevos quedaron'} en gramos</b> (como "${esc(HUEVOS.entero.nombre)}" o "Yema"). Los huevos se compran como <b>Huevos</b>, en unidades. Abrila, tocá Modificar, elegí "Huevos" y poné la cantidad en unidades:<br>${hg.map((c) => `<button class="chip" data-go="compra-ver" data-id="${c.id}">${fFecha(c.fecha)} · ${fCant(c.cantidad, 'g')}</button>`).join(' ')}</div>` : ''; })()}
     ${cs.length ? `<div class="list">${cs.map((c) => { const m = mpPor(c.mp); const r = restanteCompra(c, usado); return `<button class="li" data-go="compra-ver" data-id="${c.id}"><span>${esc(m?.nombre)}<small class="mut"> · ${c.inicial ? 'stock inicial' + (c.precio > 0 ? '' : ', sin precio') : esc(c.marca || 'sin marca')}${c.proveedor ? ' · ' + esc(c.proveedor) : ''} · ${fFecha(c.fecha)}${c.comprobante ? ' · 📎' : ''}</small></span><span class="qty">${fCant(c.cantidad, m?.unidad)}<small>${r <= 0 ? 'usado' : 'quedan ' + fCant(r, m?.unidad)}</small></span></button>`; }).join('')}</div>`
       : `<div class="empty"><p>Todavía no hay compras. Los precios se empiezan a cargar con cada compra desde el 1/12/2026.</p></div>`}` };
 };
+/* Huevos (error del 23/12/2026): "Huevo entero" y "Yema" son de las recetas, en gramos. Lo que se compra es "Huevos", en unidades.
+   Mientras Huevos controle stock, esas dos no se ofrecen en las compras (para no cargar huevos en kilos). */
+function seCompra(m, sel) { return m.id === sel || !(mpPor(HUEVOS_ID)?.controlStock && (m.id === HUEVOS.entero.mp || m.id === HUEVOS.yema.mp)); }
+function comprasHuevoEnGramos() { return mpPor(HUEVOS_ID)?.controlStock ? S.compras.filter((c) => !c.anulada && !c.inicial && (c.mp === HUEVOS.entero.mp || c.mp === HUEVOS.yema.mp)) : []; }
 V['compra-nueva'] = (st) => {
   const ed = st.edit ? S.compras.find((x) => x.id === st.edit) : null; const mpSel = ed ? ed.mp : st.mp;
-  const opts = [...S.mps].sort((a, b) => a.nombre.localeCompare(b.nombre)).map((m) => `<option value="${m.id}" ${mpSel === m.id ? 'selected' : ''}>${esc(m.nombre)}</option>`).join('');
+  const opts = [...S.mps].filter((m) => seCompra(m, mpSel)).sort((a, b) => a.nombre.localeCompare(b.nombre)).map((m) => `<option value="${m.id}" ${mpSel === m.id ? 'selected' : ''}>${esc(m.nombre)}</option>`).join('');
   return { titulo: ed ? 'Modificar compra' : 'Registrar compra', html: `
     ${ed ? '<p class="note">Estás modificando una compra. La versión anterior queda guardada en el historial de la compra. Stock, costos y lotes se recalculan solos.</p>' : ''}
     <form id="f-compra" class="form">
@@ -829,7 +834,7 @@ const IA_ESQUEMA = { type: 'object', additionalProperties: false, required: ['pr
     duda: { type: 'string', description: 'Qué no está claro y conviene revisar; "" si todo es legible' } } } },
   otros: { type: 'array', description: 'Renglones que no son materias primas (limpieza, bolsas, etc.)', items: { type: 'string' } } } };
 function iaPrompt() {
-  const lista = [...S.mps].filter((m) => !m.inactiva).sort((a, b) => a.nombre.localeCompare(b.nombre)).map((m) => `- ${m.id}: ${m.nombre} (se mide en ${m.unidad}) · unidades: ${unidadesDe(m).map(([v, t]) => `${v} = ${t}`).join('; ')}`).join('\n');
+  const lista = [...S.mps].filter((m) => !m.inactiva && seCompra(m)).sort((a, b) => a.nombre.localeCompare(b.nombre)).map((m) => `- ${m.id}: ${m.nombre} (se mide en ${m.unidad}) · unidades: ${unidadesDe(m).map(([v, t]) => `${v} = ${t}`).join('; ')}`).join('\n');
   const marcas = [...new Set(S.compras.map((c) => c.marca).filter(Boolean))].slice(0, 80).join(', ');
   return `Sos asistente de compras de una heladería artesanal argentina. Las imágenes son fotos de UN comprobante de compra (factura, remito o ticket de supermercado; si son varias fotos, son partes del mismo ticket en orden: no dupliques renglones que se repiten entre fotos).
 
@@ -918,7 +923,7 @@ function cantBase(m, c, u) { if (u.startsWith('pres:')) { const pr = presDe(m)[+
 V['compra-multi'] = (st) => {
   const FL = st.fotos || []; const IA = st.ia || null;
   const d = st.d || { proveedor: '', fecha: hoy(), tipo: 'factura', nro: '', nota: '', lineas: [{ mp: '', marca: '', cant: '', u: '', precio: '' }] };
-  const mopts = (sel) => `<option value="">Elegí…</option>` + [...S.mps].sort((a, b) => a.nombre.localeCompare(b.nombre)).map((m) => `<option value="${m.id}" ${m.id === sel ? 'selected' : ''}>${esc(m.nombre)}</option>`).join('');
+  const mopts = (sel) => `<option value="">Elegí…</option>` + [...S.mps].filter((m) => seCompra(m, sel)).sort((a, b) => a.nombre.localeCompare(b.nombre)).map((m) => `<option value="${m.id}" ${m.id === sel ? 'selected' : ''}>${esc(m.nombre)}</option>`).join('');
   const provs = [...new Set(S.compras.map((c) => c.proveedor).filter(Boolean))];
   return { titulo: 'Compra con varios ítems', html: `
     <form id="f-cm" class="form">
