@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v151';
+const APP_VERSION = '2.1 (etapa 3) · v152';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -223,7 +223,10 @@ window.addEventListener('popstate', () => {
   if (pila.length > 1) { atras(); history.pushState({ fatto: 'guarda' }, ''); return; }
   if (driveSinGuardar() && !SALIR_IGUAL) { history.pushState({ fatto: 'guarda' }, ''); modalSalir(); return; } /* pedido del usuario 22/12/2026: no salir sin guardar en Drive */
   if (Date.now() - atrasSalir < 2500) { history.back(); return; }
-  atrasSalir = Date.now(); toast('Tocá Atrás otra vez para salir'); history.pushState({ fatto: 'guarda' }, '');
+  /* Pedido del usuario 24/12/2026: a veces la cerraba sin querer. Atrás en Inicio pregunta en un cartel; solo sale con el botón. */
+  history.pushState({ fatto: 'guarda' }, '');
+  confirmar('¿Querés cerrar la aplicación?', 'Si tocaste Atrás sin querer, seguí en la app.', 'Cerrar la app', () => cerrarApp());
+  const no = $('#m-no'); if (no) no.textContent = 'Seguir en la app';
 });
 /* Cerrar la app solo con todo guardado en Drive (pedido del usuario 22/12/2026).
    Botón "Cerrar la app" en Inicio: activo solo cuando el último cambio ya está en Drive. Con cambios sin guardar, el botón Atrás
