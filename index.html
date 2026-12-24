@@ -217,7 +217,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v150';
+const APP_VERSION = '2.1 (etapa 3) · v151';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -1526,7 +1526,7 @@ function corregirVersionBase(p, ver) {
   p.baseVersion = b.version; p.rendimientoEsperado = b.rendimiento ? ((p.mult || 1) === 1 ? b.rendimiento : r5(b.rendimiento * p.mult)) : null;
   p.consumos = ls.filter((l) => !l.otraUnidad).map((l) => ({ mp: l.mp, g: l.g, unidad: l.unidad, lotes: l.lotes, sinLote: l.sinLote, chico: l.chico, ...(l.huevos ? { huevos: l.huevos } : {}) }));
   p.sinDescontar = ls.filter((l) => l.otraUnidad).map((l) => ({ mp: l.mp, cant: l.g, unidad: l.unidad }));
-  p.correcciones = [...(p.correcciones || []), { fecha: new Date().toISOString(), motivo: `se hizo con la versión ${ver} de la receta`, antes }];
+  p.correcciones = [...(p.correcciones || []), { fecha: new Date().toISOString(), motivo: `se hizo con la versión ${ver} de la receta`, antes }]; p.editado = new Date().toISOString();
   return true;
 }
 /* Confirmar o corregir los huevos de una base ya registrada. No borra: si cambia la cantidad, lo anterior queda en p.correcciones. */
@@ -1538,7 +1538,7 @@ function ponerHuevosUsados(p, enteros, yemas) {
   const an = p.anulada; p.anulada = true; /* que sus propios lotes no cuenten al reasignar */
   let a; try { a = asignarFIFO(HUEVOS_ID, enteros + yemas, consumosPorCompra()); } finally { p.anulada = an; }
   p.consumos = p.consumos.map((x) => (x === c ? { ...c, ...a, g: enteros + yemas, manual: false, huevos: { ...c.huevos, enteros, yemas, confirmado: true } } : x));
-  p.correcciones = [...(p.correcciones || []), { fecha: new Date().toISOString(), motivo: `huevos usados: ${txtHuevos(c.huevos.enteros, c.huevos.yemas)} → ${txtHuevos(enteros, yemas)}`, antes }];
+  p.correcciones = [...(p.correcciones || []), { fecha: new Date().toISOString(), motivo: `huevos usados: ${txtHuevos(c.huevos.enteros, c.huevos.yemas)} → ${txtHuevos(enteros, yemas)}`, antes }]; p.editado = new Date().toISOString();
   return true;
 }
 /* Corregir ingredientes de una base ya registrada (pedido del usuario 24/12/2026: hizo la Base Frutilla sin jugo de limón porque no consiguió).
@@ -1553,7 +1553,7 @@ function ponerIngredientesBase(p, gs, motivo) {
   try { const usado = consumosPorCompra(); nuevos = p.consumos.map((c) => { const k = eds.indexOf(c); if (k < 0 || !cambiados.includes(c)) return c; return gs[k] > 0 ? { ...c, g: gs[k], ...asignarFIFO(c.mp, gs[k], usado), chico: c.unidad === 'g' && gs[k] < 5, editado: true } : null; }).filter(Boolean); } finally { p.anulada = an; }
   p.consumos = nuevos; if (p.rendimientoEsperado) p.rendimientoEsperado = Math.max(0, p.rendimientoEsperado + dif);
   const txt = cambiados.map((c) => { const k = eds.indexOf(c); return `${mpNombre(c.mp)} ${fCant(c.g, c.unidad)} → ${gs[k] ? fCant(gs[k], c.unidad) : 'no se usó'}`; }).join(', ');
-  p.correcciones = [...(p.correcciones || []), { fecha: new Date().toISOString(), motivo: `ingredientes: ${txt}${motivo ? ' (' + motivo + ')' : ''}`, antes }];
+  p.correcciones = [...(p.correcciones || []), { fecha: new Date().toISOString(), motivo: `ingredientes: ${txt}${motivo ? ' (' + motivo + ')' : ''}`, antes }]; p.editado = new Date().toISOString();
   return { txt, dif };
 }
 /* Agregados del helado terminado (baño, dulce de leche, almendras…): lo que descontó la producción sin contar envases. */
@@ -2064,7 +2064,7 @@ V['prod-ver'] = (st) => {
           const anular = ajs.filter((x, i) => document.getElementById('ib-aj-' + i)?.checked);
           setTimeout(() => verificarIdentidad('Corregir ingredientes', () => {
             const r = ponerIngredientesBase(p, gs, motivo); if (!r) return;
-            for (const x of anular) { x.a.anulada = true; x.a.anuladaPor = { motivo: 'corrección de ingredientes de la base ' + loteDe(p), fecha: new Date().toISOString() }; }
+            for (const x of anular) { x.a.anulada = true; x.a.editado = new Date().toISOString(); x.a.anuladaPor = { motivo: 'corrección de ingredientes de la base ' + loteDe(p), fecha: new Date().toISOString() }; }
             guardar(); toast('Ingredientes corregidos' + (anular.length ? ' y ajuste anulado' : ''), 'ok'); render();
           }), 80);
         });
@@ -3757,18 +3757,33 @@ async function archivoDrive() {
 }
 /* Control de varios equipos (21/12/2026: un equipo con datos viejos pisó la copia buena). config.drive.visto = fecha de la copia de Drive
    que este equipo subió o trajo por última vez. Si la de Drive es otra, la guardó otro equipo: no se pisa sin preguntar. */
-async function fechaDrive() { const f = await archivoDrive(); if (!f) return null; return (await (await dFetch(`https://www.googleapis.com/drive/v3/files/${f.id}?fields=id,modifiedTime`)).json()).modifiedTime || null; }
+async function metaDrive() { const f = await archivoDrive(); if (!f) return null; return (await (await dFetch(`https://www.googleapis.com/drive/v3/files/${f.id}?fields=id,modifiedTime,appProperties`)).json()); }
+async function fechaDrive() { const m = await metaDrive(); DRV.equipoDrive = m?.appProperties?.equipo || null; return m?.modifiedTime || null; }
+/* Falsa alarma del 24/12/2026: el mismo celular subió dos veces seguidas y después se creyó "otro equipo".
+   Cada equipo tiene su id (solo en este dispositivo, no viaja en el respaldo) y lo anota en el archivo de Drive al subir.
+   Si la copia de Drive la subió este mismo equipo, no es de otro. Y si la de Drive no tiene nada que falte acá, tampoco hay riesgo. */
+const EQUIPO = (() => { try { let id = localStorage.getItem('fatto-equipo'); if (!id) { id = 'eq-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); localStorage.setItem('fatto-equipo', id); } return id; } catch (e) { return 'eq-sin-id'; } })();
+function driveIncluidoAca(d) {
+  if (!d || !Array.isArray(d.bases)) return true;
+  if (faltantes(d, S) !== 'ningún movimiento') return false;
+  const clave = (xs, f) => new Set((xs || []).map(f));
+  const bA = clave(S.bases, (b) => b.id + '|' + b.version), hA = clave(S.helados, (h) => h.id + '|' + (h.version || 1)), mA = clave(S.mps, (m) => m.id);
+  return (d.bases || []).every((b) => bA.has(b.id + '|' + b.version)) && (d.helados || []).every((h) => hA.has(h.id + '|' + (h.version || 1))) && (d.mps || []).every((m) => mA.has(m.id));
+}
 function guardoOtroEquipo(fecha) {
   if (!fecha) return false;
   const c = S.config.drive || {}; if (c.visto) return c.visto !== fecha;
   return !c.ultimaSubida || new Date(fecha) - new Date(c.ultimaSubida) > 120000; /* equipos que todavía no anotaron "visto" */
 }
 const MSG_OTRO = 'Otro equipo guardó cambios en Drive. Tocá "Sincronizar ahora" antes de seguir cargando.';
-async function subirDrive(forzar) {
-  if (!forzar && guardoOtroEquipo(await fechaDrive())) { DRV.otro = true; throw new Error(MSG_OTRO); }
+/* Una sola subida a la vez (24/12/2026: al salir de la app se lanzaban dos juntas). */
+function subirDrive(forzar) { const prev = DRV.cola || Promise.resolve(); const t = prev.catch(() => {}).then(() => subirDriveYa(forzar)); DRV.cola = t; return t; }
+async function subirDriveYa(forzar) {
+  if (!forzar) { const fd = await fechaDrive();
+    if (guardoOtroEquipo(fd) && DRV.equipoDrive !== EQUIPO) { const d = await bajarDrive(); if (!driveIncluidoAca(d)) { DRV.otro = true; throw new Error(MSG_OTRO); } } }
   try { await subirComprobantes(); } catch (e) { DRV.error = 'Comprobantes: ' + e.message; }
   const f = await archivoDrive(); const b = 'fatto' + Date.now();
-  const meta = f ? {} : { name: DRIVE_FILE, mimeType: 'application/json', description: 'Respaldo automático de la app Fatto in Casa' };
+  const meta = { ...(f ? {} : { name: DRIVE_FILE, mimeType: 'application/json', description: 'Respaldo automático de la app Fatto in Casa' }), appProperties: { equipo: EQUIPO } };
   const cuerpo = `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${b}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify({ ...sinBloqueo(S), historial: HIST || undefined })}\r\n--${b}--`;
   const r = await (await dFetch(`https://www.googleapis.com/upload/drive/v3/files${f ? '/' + f.id : ''}?uploadType=multipart&fields=id,modifiedTime`, { method: f ? 'PATCH' : 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + b }, body: cuerpo })).json();
   DRV.fileId = r.id; const ahora = new Date().toISOString();
@@ -3843,9 +3858,10 @@ async function sincronizarDrive(luego) {
     const mD = ultMov(d), mA = ultMov(S), otro = hay && guardoOtroEquipo(DRV.fechaBajada);
     const fh = (iso) => (iso ? fFecha(iso) + ' ' + new Date(iso).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) : 'ninguno');
     const traer = () => { aplicarRespaldo(d); toast('Datos traídos de Drive', 'ok'); pila = [{ v: 'inicio' }]; render(); };
-    const propios = mA > (S.config.drive?.ultMovSubido || ''); /* este equipo tiene movimientos sin subir */
-    if (otro && propios) { conflictoDrive(d, traer); return; }
-    if (hay && (otro || mD > mA)) {
+    const propios = mA > (S.config.drive?.ultMovSubido || '') || !!S.config.drive?.pendiente; /* este equipo tiene cambios sin subir */
+    const mio = DRV.equipoDrive === EQUIPO, incluido = hay && driveIncluidoAca(d);
+    if (hay && (otro && !mio) && !incluido && propios) { conflictoDrive(d, traer); return; }
+    if (hay && !incluido && !propios && ((otro && !mio) || mD > mA)) {
       confirmar('Hay datos más nuevos en Drive', `Otro equipo guardó en Drive. Su último movimiento es del <b>${fh(mD)}</b>; en este equipo el último es del ${fh(mA)}.<br>¿Traigo la copia de Drive? Reemplaza lo de este equipo.`, 'Traer de Drive', traer);
       return;
     }
