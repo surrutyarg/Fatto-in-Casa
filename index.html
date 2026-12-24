@@ -217,7 +217,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v148';
+const APP_VERSION = '2.1 (etapa 3) · v150';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -1541,6 +1541,21 @@ function ponerHuevosUsados(p, enteros, yemas) {
   p.correcciones = [...(p.correcciones || []), { fecha: new Date().toISOString(), motivo: `huevos usados: ${txtHuevos(c.huevos.enteros, c.huevos.yemas)} → ${txtHuevos(enteros, yemas)}`, antes }];
   return true;
 }
+/* Corregir ingredientes de una base ya registrada (pedido del usuario 24/12/2026: hizo la Base Frutilla sin jugo de limón porque no consiguió).
+   gs = gramos de verdad, en el orden de ingrBaseEditables(p); 0 = no se usó. Reasigna lotes y corrige stock y costo. El peso de la tanda
+   (rendimiento esperado) baja o sube lo mismo que cambian los ingredientes. La receta no se toca. Lo anterior queda en p.correcciones. */
+const ingrBaseEditables = (p) => (p.consumos || []).filter((c) => c.mp !== HUEVOS_ID && (c.unidad === 'g' || c.unidad === 'ml'));
+function ponerIngredientesBase(p, gs, motivo) {
+  const eds = ingrBaseEditables(p); const cambiados = eds.filter((c, k) => gs[k] !== c.g); if (!cambiados.length) return null;
+  const antes = { baseVersion: p.baseVersion, consumos: p.consumos, rendimientoEsperado: p.rendimientoEsperado, sinDescontar: p.sinDescontar || [] };
+  const dif = eds.reduce((a, c, k) => a + (c.unidad === 'g' ? gs[k] - c.g : 0), 0);
+  const an = p.anulada; p.anulada = true; let nuevos;
+  try { const usado = consumosPorCompra(); nuevos = p.consumos.map((c) => { const k = eds.indexOf(c); if (k < 0 || !cambiados.includes(c)) return c; return gs[k] > 0 ? { ...c, g: gs[k], ...asignarFIFO(c.mp, gs[k], usado), chico: c.unidad === 'g' && gs[k] < 5, editado: true } : null; }).filter(Boolean); } finally { p.anulada = an; }
+  p.consumos = nuevos; if (p.rendimientoEsperado) p.rendimientoEsperado = Math.max(0, p.rendimientoEsperado + dif);
+  const txt = cambiados.map((c) => { const k = eds.indexOf(c); return `${mpNombre(c.mp)} ${fCant(c.g, c.unidad)} → ${gs[k] ? fCant(gs[k], c.unidad) : 'no se usó'}`; }).join(', ');
+  p.correcciones = [...(p.correcciones || []), { fecha: new Date().toISOString(), motivo: `ingredientes: ${txt}${motivo ? ' (' + motivo + ')' : ''}`, antes }];
+  return { txt, dif };
+}
 /* Agregados del helado terminado (baño, dulce de leche, almendras…): lo que descontó la producción sin contar envases. */
 const agregadosDe = (p) => (p.consumos || []).filter((c) => !c.envase);
 /* Corregir cuánto agregado se usó (pedido del usuario 21/12/2026): gs en el orden de agregadosDe. Reasigna lotes; 0 = no se usó. */
@@ -2003,6 +2018,11 @@ V['prod-ver'] = (st) => {
       <p class="hint">Poné los que usaste de verdad. Corrige el stock y el costo; el peso de la base no cambia.</p>
       <div class="two">${lleva('entero') ? `<div><label for="hc-e">Huevos enteros</label><input id="hc-e" inputmode="numeric" autocomplete="off" value="${h.enteros}"></div>` : ''}${lleva('yema') ? `<div><label for="hc-y">Yemas</label><input id="hc-y" inputmode="numeric" autocomplete="off" value="${h.yemas}"></div>` : ''}</div>
       <button class="btn primary" id="hc-ok">${h.confirmado ? 'Corregir' : 'Confirmar'}</button></details>`; })() : ''}
+    ${p.tipo === 'base' && !p.anulada && ingrBaseEditables(p).length ? `<details class="card"><summary><b>Corregir ingredientes usados</b> <small class="mut">(si faltó o sobró algo)</small></summary><div class="form">
+      <p class="hint">Poné lo que usaste de verdad en esta tanda; 0 = no se usó. Corrige el stock, el costo y el peso de la base (y con eso la merma y el costo de los helados hechos con ella). La receta no cambia.</p>
+      ${ingrBaseEditables(p).map((c, k) => `<label for="ib-${k}">${esc(mpNombre(c.mp))} <small class="mut">(${c.unidad})</small></label><input id="ib-${k}" inputmode="decimal" autocomplete="off" value="${fNum(c.g)}">`).join('')}
+      <label for="ib-m">Motivo</label><input id="ib-m" autocomplete="off" placeholder="ej.: no conseguí limones">
+      <button class="btn primary" id="ib-ok">Guardar corrección</button></div></details>` : ''}
     ${(p.correcciones || []).length ? `<p class="lbl">Correcciones</p><div class="list">${p.correcciones.map((c) => `<div class="li static"><span>${fFecha(c.fecha.slice(0, 10))} · ${esc(c.motivo)}</span><span class="mut">antes v${c.antes.baseVersion} · ${fG(c.antes.rendimientoEsperado || c.antes.consumos.filter((x) => x.unidad === 'g').reduce((a, x) => a + x.g, 0))}</span></div>`).join('')}</div>` : ''}
     ${p.consumos?.length ? `<p class="lbl">Materias primas y lotes</p><div class="tbl-wrap"><table class="tbl"><tbody>${p.consumos.map((c) => `<tr><td>${esc(mpNombre(c.mp))}${c.chico ? '<small class="warn-t"> · &lt;5 g</small>' : ''}<br><small class="mut">${c.lotes?.length ? esc(c.lotes.map((l) => marcaDe(l.compra)).join(' + ')) : mpPor(c.mp)?.controlStock === false ? 'sin control de stock' : 'sin lote'}${c.sinLote > 0 ? ' · ' + fCant(c.sinLote, c.unidad) + ' sin compra' : ''}</small></td><td class="n">${fCant(c.g, c.unidad)}</td></tr>`).join('')}</tbody></table></div>` : ''}
     ${p.nota ? `<p>${esc(p.nota)}</p>` : ''}</div>
@@ -2032,6 +2052,23 @@ V['prod-ver'] = (st) => {
       const rti = $('#rs-tirar'); if (rti) rti.onclick = () => confirmar('Tirar el resto', `Los ${fG(p.resto.g)} pasan a merma de esta producción.`, 'Se tiró', () => { p.resto.tirado = { fecha: hoy(), creado: new Date().toISOString() }; guardar(); render(); }, true);
       const rvu = $('#rs-vuelve'); if (rvu) rvu.onclick = () => { delete p.resto.tirado; guardar(); render(); };
       const vb = $('#vb-ok'); if (vb) vb.onclick = () => { const ids = [...document.querySelectorAll('.vb')].filter((c) => c.checked).map((c) => c.value); if (!ids.length) { toast('Marcá la base', 'err'); return; } vincularBases(p, [...basesDe(p), ...ids]); const h = heladoPor(p.helado); if (h && !h.base) h.base = S.producciones.find((x) => x.id === ids[0]).base; guardar(); toast('Base vinculada', 'ok'); render(); };
+      const ib = $('#ib-ok'); if (ib) ib.onclick = () => {
+        const eds = ingrBaseEditables(p); const gs = eds.map((c, k) => { const t = $('#ib-' + k).value.trim(); return t === '' ? NaN : numIn(t); });
+        if (gs.some((g) => !(g >= 0))) { toast('Completá cada ingrediente con un número (0 si no se usó)', 'err'); return; }
+        const cambios = eds.map((c, k) => ({ c, g: gs[k] })).filter((x) => x.g !== x.c.g); if (!cambios.length) { toast('No cambiaste nada'); return; }
+        const motivo = $('#ib-m').value.trim();
+        /* Si ya había corregido el stock a mano por esto (ej.: lo puso en 0), ese ajuste quedaría de más: se ofrece anularlo. */
+        const ajs = cambios.map((x) => { const dev = x.c.g - x.g; if (!(dev > 0)) return null; const a = (S.ajustes || []).filter((y) => y.tipo === 'mp' && y.ref === x.c.mp && !y.anulada && y.fecha >= p.fecha && y.delta > 0 && Math.abs(y.delta - dev) <= Math.max(5, dev * 0.05)).sort((a1, b1) => b1.fecha.localeCompare(a1.fecha))[0]; return a ? { a, dev, mp: x.c.mp } : null; }).filter(Boolean);
+        const lista = cambios.map((x) => `${esc(mpNombre(x.c.mp))}: ${fCant(x.c.g, x.c.unidad)} → <b>${x.g ? fCant(x.g, x.c.unidad) : 'no se usó'}</b>`).join('<br>');
+        confirmar('Corregir ingredientes de esta tanda', `${lista}${ajs.length ? `<p class="note warn" style="margin-top:8px">Ya habías corregido el stock a mano:</p>${ajs.map((x, i) => `<label class="check"><input type="checkbox" id="ib-aj-${i}" checked> Anular el ajuste de ${esc(mpNombre(x.mp))} del ${fFecha(x.a.fecha)} (${fCant(x.a.delta, mpPor(x.mp)?.unidad || 'g')}${x.a.motivo ? ', ' + esc(x.a.motivo) : ''}). Si no, el stock queda con eso de más.</label>`).join('')}` : ''}<br><small>Lo anterior queda en "Correcciones".</small>`, 'Corregir', () => {
+          const anular = ajs.filter((x, i) => document.getElementById('ib-aj-' + i)?.checked);
+          setTimeout(() => verificarIdentidad('Corregir ingredientes', () => {
+            const r = ponerIngredientesBase(p, gs, motivo); if (!r) return;
+            for (const x of anular) { x.a.anulada = true; x.a.anuladaPor = { motivo: 'corrección de ingredientes de la base ' + loteDe(p), fecha: new Date().toISOString() }; }
+            guardar(); toast('Ingredientes corregidos' + (anular.length ? ' y ajuste anulado' : ''), 'ok'); render();
+          }), 80);
+        });
+      };
       const hc = $('#hc-ok'); if (hc) hc.onclick = () => { const v = (id) => { const el = $(id); return !el ? 0 : /^\d+$/.test(el.value.trim()) ? +el.value : NaN; }; const e = v('#hc-e'), y = v('#hc-y'); if (!(e + y > 0)) { toast('Anotá cuántos huevos usaste (número entero)', 'err'); return; } ponerHuevosUsados(p, e, y); guardar(); toast('Huevos confirmados: ' + txtHuevos(e, y), 'ok'); render(); };
       const cv = $('#cv-ok'); if (cv) cv.onclick = () => { const ver = +$('#cv-v').value; confirmar('Corregir la versión', `Esta tanda pasa a la versión ${ver}: se devuelven al stock los ingredientes de la v${p.baseVersion} y se descuentan los de la v${ver}. Cambian el peso de la base, lo que queda para los sabores y la merma. Lo anterior queda guardado en "Correcciones".`, 'Corregir', () => { corregirVersionBase(p, ver); guardar(); toast('Tanda corregida', 'ok'); render(); }); };
       const pw = $('#pv-w-ok'); if (pw) pw.onclick = () => { let k = 0;
@@ -2444,6 +2481,7 @@ V.vender = () => {
       <button class="tile t-prod" data-go="venta-gastro"><span class="tile-k">Gastronomía</span><span class="tile-s">Venta facturada: cliente y factura</span></button>
       <button class="tile" data-go="cierre"><span class="tile-k">Cierre del lunes</span><span class="tile-s">${ultCierre ? 'Último: ' + fFecha(ultCierre.fecha) : 'Contar stock y calcular la venta del local'}</span></button>
     </div>
+    <button class="li" data-go="cierre-prov"><span>Conteo provisorio</span><span class="mut">cuánto vendiste hasta hoy, sin cerrar la semana ›</span></button>
     <button class="li" data-go="facturas-venta"><span>Facturas de gastronomía</span><span class="mut">todas las cargadas, con sus ítems ›</span></button>
     <button class="li" data-go="baja"><span>Baja de stock</span><span class="mut">consumo propio, regalo, rotura ›</span></button>
     <button class="li" data-go="informe" data-tipo="ventas" data-per="semana"><span>Informe de ventas</span><span class="mut">día, semana, mes, temporada · PDF ›</span></button>
@@ -2606,11 +2644,15 @@ V.cierre = (st) => {
   const hs = S.helados.filter((h) => h.activa !== false || ENVASES.some((e) => stockHelado(h.id, e.id) !== 0));
   const prev = (S.cierres || []).filter((c) => !c.anulado).sort((a, b) => b.fecha.localeCompare(a.fecha));
   if (!hs.length) return { titulo: 'Cierre del lunes', html: '<div class="empty"><p>Primero cargá los sabores en Helados terminados.</p><button class="btn primary" data-go="helado-edit">Cargar helado</button></div>' };
-  if (S.conteoBorrador && !S.conteoBorrador.lugares) delete S.conteoBorrador;
-  const B = (S.conteoBorrador = S.conteoBorrador || { fecha: lunesDe(hoy()), lugares: true, vals: {}, listo: {} });
+  /* Conteo provisorio (pedido del usuario 24/12/2026): mismo conteo por freezer, con su propio borrador (S.conteoProv).
+     Solo informa cuánto se vendió desde el último cierre: no guarda cierre, ventas ni ajustes, y no toca el conteo del lunes. */
+  const PROV = !!st.prov, VN = PROV ? 'cierre-prov' : 'cierre';
+  if (PROV && S.conteoProv && S.conteoProv.fecha < hoy()) delete S.conteoProv; /* el provisorio es del día: uno de un día anterior se descarta */
+  if (!PROV && S.conteoBorrador && !S.conteoBorrador.lugares) delete S.conteoBorrador;
+  const B = PROV ? (S.conteoProv = S.conteoProv || { fecha: hoy(), lugares: true, vals: {}, listo: {} }) : (S.conteoBorrador = S.conteoBorrador || { fecha: lunesDe(hoy()), lugares: true, vals: {}, listo: {} });
   /* Error del 21/12/2026: el borrador se había creado la semana anterior (fecha 14/12) y el conteo de hoy quedó con esa fecha.
      Si la fecha del borrador ya tiene cierre guardado y es de una semana pasada, pasa sola al lunes de esta semana. */
-  if (B.fecha < lunesDe(hoy()) && S.cierres.some((c) => !c.anulado && c.fecha === B.fecha)) B.fecha = lunesDe(hoy());
+  if (!PROV && B.fecha < lunesDe(hoy()) && S.cierres.some((c) => !c.anulado && c.fecha === B.fecha)) B.fecha = lunesDe(hoy());
   const tab = st.tab || B.tab || 'f1';
   const esp = (h, e) => stockHelado(h, e);
   const cnt = (l, h, e) => B.vals[l + '|' + h + '|' + e] || 0;
@@ -2623,7 +2665,8 @@ V.cierre = (st) => {
   const segs = `<div class="seg" role="tablist" style="margin-bottom:10px">${[...LUGARES, ['res', 'Resumen']].map(([k, t]) => `<button role="tab" aria-selected="${tab === k}" data-tab-set="${k}">${B.listo[k] ? '✓ ' : ''}${t}</button>`).join('')}</div>`;
   const filas = () => { const out = []; for (const h of hs) for (const e of ENVASES) { const calc = esp(h.id, e.id), cont = total(h.id, e.id); if (calc === 0 && cont === 0) continue; const por = {}; LUGARES.forEach(([l]) => { const n = cnt(l, h.id, e.id); if (n) por[l] = n; }); out.push({ helado: h.id, envase: e.id, calculado: calc, contado: cont, dif: calc - cont, por }); } return out; };
   let body = '';
-  if (tab === 'res') {
+  if (PROV && tab === 'res') body = resumenProvisorio(filas(), B, prev[0]);
+  else if (tab === 'res') {
     const fs = filas(); const vend = fs.filter((f) => f.envase === 'pote' && f.dif > 0).reduce((a, f) => a + f.dif, 0); const pv = precioVigente('pote', B.fecha);
     const faltan = LUGARES.filter(([l]) => !B.listo[l]).map(([l]) => lugarNom(l));
     body = `<div class="form"><label for="ci-f">Fecha del conteo</label><input id="ci-f" type="date" value="${B.fecha}"></div>
@@ -2646,8 +2689,8 @@ V.cierre = (st) => {
       ${st.todos ? '' : '<button type="button" class="btn ghost wide" id="ci-todos">Mostrar baldes y potecitos</button>'}
       <div class="ci-bar"><div id="ci-res" class="ci-res"></div><button class="btn primary wide" id="ci-listo">${B.listo[tab] ? '✓ Terminado · ir al siguiente' : 'Terminé este freezer'}</button></div>`;
   }
-  return { titulo: 'Cierre del lunes', html: `${segs}${body}
-    ${prev.length && tab === 'res' ? `<h2 class="sec">Cierres anteriores</h2><div class="list">${prev.slice(0, 10).map((c) => `<button class="li" data-go="cierre-ver" data-id="${c.id}"><span>${fFecha(c.fecha)}</span><span class="mut">${c.inicial ? 'stock inicial' : c.ventaLocal + ' potes vendidos'}</span></button>`).join('')}</div>` : ''}`,
+  return { titulo: PROV ? 'Conteo provisorio' : 'Cierre del lunes', html: `${PROV ? `<p class="note">Conteo provisorio: solo para ver cuánto vendiste hasta ahora. <b>No se guarda como cierre</b> ni cambia el stock, y no toca el conteo del lunes.</p>` : ''}${segs}${body}
+    ${!PROV && prev.length && tab === 'res' ? `<h2 class="sec">Cierres anteriores</h2><div class="list">${prev.slice(0, 10).map((c) => `<button class="li" data-go="cierre-ver" data-id="${c.id}"><span>${fFecha(c.fecha)}</span><span class="mut">${c.inicial ? 'stock inicial' : c.ventaLocal + ' potes vendidos'}</span></button>`).join('')}</div>` : ''}`,
     after() {
       if (B.tab !== tab) { B.tab = tab; guardar(); }
       let tm = null; const guardarLuego = () => { clearTimeout(tm); tm = setTimeout(guardar, 400); };
@@ -2664,14 +2707,15 @@ V.cierre = (st) => {
           inp.addEventListener('input', () => { if (inp.value.trim() === '') return; poner(h, e, Math.max(0, Math.round(numIn(inp.value)))); });
           inp.addEventListener('focus', () => inp.select());
         });
-        const qi = $('#ci-q'); let tq = null; qi.oninput = () => { clearTimeout(tq); tq = setTimeout(() => { reemplazar('cierre', { tab, todos: st.todos, q: qi.value }); const n = $('#ci-q'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 300); };
-        const t = $('#ci-todos'); if (t) t.onclick = () => reemplazar('cierre', { tab, todos: true, q: st.q });
-        $('#ci-listo').onclick = () => { B.listo[tab] = true; guardar(); const i = LUGARES.findIndex(([l]) => l === tab); const sig = LUGARES.slice(i + 1).find(([l]) => !B.listo[l]) || LUGARES.find(([l]) => !B.listo[l]); window.scrollTo(0, 0); reemplazar('cierre', { tab: sig ? sig[0] : 'res' }); };
+        const qi = $('#ci-q'); let tq = null; qi.oninput = () => { clearTimeout(tq); tq = setTimeout(() => { reemplazar(VN, { tab, todos: st.todos, q: qi.value }); const n = $('#ci-q'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 300); };
+        const t = $('#ci-todos'); if (t) t.onclick = () => reemplazar(VN, { tab, todos: true, q: st.q });
+        $('#ci-listo').onclick = () => { B.listo[tab] = true; guardar(); const i = LUGARES.findIndex(([l]) => l === tab); const sig = LUGARES.slice(i + 1).find(([l]) => !B.listo[l]) || LUGARES.find(([l]) => !B.listo[l]); window.scrollTo(0, 0); reemplazar(VN, { tab: sig ? sig[0] : 'res' }); };
         pintar();
         return;
       }
+      if (PROV) { const pdf = $('#cp-pdf'); if (pdf) pdf.onclick = () => imprimirHorizontal(`Fatto in Casa - Conteo provisorio ${fFecha(hoy())}`); $('#cp-borrar').onclick = () => confirmar('Empezar de nuevo', 'Se borra lo que llevás contado en el conteo provisorio. El conteo del lunes no se toca.', 'Borrar', () => { delete S.conteoProv; guardar(); reemplazar(VN, {}); }, true); return; }
       $('#ci-f').onchange = () => { B.fecha = $('#ci-f').value || lunesDe(hoy()); guardar(); render(); };
-      $('#ci-borrar').onclick = () => confirmar('Empezar de nuevo', 'Se borra lo que llevás contado en los tres freezers (no los cierres anteriores).', 'Borrar', () => { delete S.conteoBorrador; guardar(); reemplazar('cierre', {}); }, true);
+      $('#ci-borrar').onclick = () => confirmar('Empezar de nuevo', 'Se borra lo que llevás contado en los tres freezers (no los cierres anteriores).', 'Borrar', () => { delete S.conteoBorrador; guardar(); reemplazar(VN, {}); }, true);
       $('#ci-ok').onclick = () => {
         const fecha = B.fecha; const fs = filas();
         if (S.cierres.some((c) => !c.anulado && c.fecha === fecha)) { toast(`Ya hay un cierre guardado con fecha ${fFecha(fecha)}: cambiá la fecha del conteo arriba`, 'err'); return; }
@@ -2694,6 +2738,28 @@ V.cierre = (st) => {
       };
     } };
 };
+V['cierre-prov'] = (st) => V.cierre({ ...st, prov: true });
+/* Resumen del conteo provisorio: desde el último cierre hasta hoy. Vendido = lo que falta en el conteo (potes del local y lo no facturado)
+   + facturas y remitos cargados desde el lunes del cierre (las reservas incluidas). Valorizado a precio de venta vigente. */
+function resumenProvisorio(fs, B, ult) {
+  const desde = ult ? ult.fecha : null; const pos = posConteo();
+  const fac = {}; if (desde) for (const v of ventasValidas()) { if (v.tipo === 'local' || v.fecha < desde || v.fecha > hoy()) continue; const k = v.helado + '|' + v.envase; fac[k] = (fac[k] || 0) + v.cantidad; }
+  const faltan = LUGARES.filter(([l]) => !B.listo[l]).map(([l]) => lugarNom(l));
+  const secs = ENVASES.map((e) => {
+    const ids = [...new Set([...fs.filter((f) => f.envase === e.id).map((f) => f.helado), ...Object.keys(fac).filter((k) => k.endsWith('|' + e.id)).map((k) => k.split('|')[0])])].sort((a, b) => pos(a) - pos(b));
+    const rows = ids.map((h) => { const f = fs.find((x) => x.helado === h && x.envase === e.id) || { calculado: 0, contado: 0, dif: 0 }; const fa = fac[h + '|' + e.id] || 0; return { h, f, fa, falta: Math.max(0, f.dif), sobra: Math.max(0, -f.dif), vend: Math.max(0, f.dif) + fa }; }).filter((x) => x.vend || x.f.contado || x.sobra);
+    if (!rows.length) return '';
+    const pv = precioVigente(e.id, hoy()); const tv = rows.reduce((a, x) => a + x.vend, 0);
+    return `<p class="lbl">${e.nombre}: <b>${tv}</b> vendidos${pv ? ' · ' + fPesos(tv * pv.precio) : ''}</p><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Sabor</th><th class="n">Vendido</th><th class="n">Faltan en el conteo</th><th class="n">Facturado</th><th class="n">Stock contado</th></tr></thead><tbody>${rows.map((x) => `<tr><td>${esc(heladoPor(x.h)?.nombre || '?')}${x.sobra ? `<br><small class="mut">sobran ${x.sobra}</small>` : ''}</td><td class="n"><b>${x.vend}</b></td><td class="n">${x.falta}</td><td class="n">${x.fa}</td><td class="n">${x.f.contado}</td></tr>`).join('')}</tbody><tfoot><tr><td>Total</td><td class="n"><b>${tv}</b></td><td class="n">${rows.reduce((a, x) => a + x.falta, 0)}</td><td class="n">${rows.reduce((a, x) => a + x.fa, 0)}</td><td class="n">${rows.reduce((a, x) => a + x.f.contado, 0)}</td></tr></tfoot></table></div>`;
+  }).join('');
+  return `<div class="solo-print" style="flex-direction:column"><p class="lbl" style="margin:0">Fatto in Casa · Conteo provisorio</p></div>
+    <p class="big-name">Vendido ${desde ? `del ${fFecha(desde)} al ${fFecha(hoy())}` : '(sin cierre anterior)'}</p>
+    ${faltan.length ? `<p class="note warn no-print">Falta terminar: ${esc(faltan.join(', '))}. Lo que no contaste ahí cuenta como 0.</p>` : ''}
+    ${secs || '<p class="hint">Todavía no contaste nada.</p>'}
+    <p class="hint">Vendido = lo que falta en el conteo (potes del local, y lo que no tenga factura) + facturas y remitos cargados desde el ${desde ? fFecha(desde) : 'último cierre'} (incluye reservas). Es provisorio: no se guarda como cierre ni cambia el stock; el lunes contás de nuevo en el Cierre del lunes.</p>
+    <button class="btn primary wide no-print" id="cp-pdf">Guardar PDF</button>
+    <button type="button" class="linkbtn no-print" id="cp-borrar">Empezar el conteo provisorio de nuevo</button>`;
+}
 /* Resumen del cierre por presentación (pedido del usuario 14/12/2026): pote ½ kg, balde 3 kg y potecito 180 g.
    Venta del local = solo potes (diferencia del conteo). Baldes y potecitos se venden por gastronomía (facturas de la semana);
    su diferencia de conteo queda como ajuste. */
