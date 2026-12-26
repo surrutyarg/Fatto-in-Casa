@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v152';
+const APP_VERSION = '2.1 (etapa 3) · v153';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -330,7 +330,7 @@ V.stock = (st) => {
     filas.forEach((f) => { const pr = ultimoPrecio(f.m.id); f.pr = pr; f.val = pr && f.s > 0 ? (f.s * pr.porKg) / 1000 : 0; });
     const totVal = filas.reduce((a, f) => a + f.val, 0), sinPr = filas.filter((f) => f.s > 0 && !f.pr).length;
     body = `<div class="card"><div class="row-between"><span>Valor de las materias primas en stock</span><b style="white-space:nowrap">${fPesos(totVal)}</b></div><p class="hint" style="margin:4px 0 0">Al último precio de compra de cada una.${sinPr ? ` ${sinPr} con stock sin precio: no suman.` : ''} Lo que está en negativo no suma.</p></div>
-    <button class="btn ghost wide" data-go="conteo-mp">${conteoMpPendiente() ? '⚠ ' : ''}Conteo mensual de materias primas (${fFecha(fechaConteoMp(hoy()))})</button>
+    <button class="btn ghost wide" data-go="conteo-mp">${conteoMpPendiente() ? '⚠ ' : ''}Conteo mensual de materias primas (${fFecha(proxConteoMp())})</button>
     <p class="hint">Calculado con compras, producciones y ajustes. Tocá una fila para corregir la cantidad o el precio.</p>
     <div class="tbl-wrap"><table class="tbl tbl-mp"><thead><tr><th>Materia prima</th><th class="n">Stock</th><th class="n">Último precio</th><th class="n">Valor</th></tr></thead><tbody>${filas.map(({ m, s, pr, val }) => {
       /* En tabla (pedido del usuario 11/12/2026): nombre, stock, último precio por kg/l/unidad y valor. */
@@ -2701,7 +2701,17 @@ function fechaConteoMp(iso) { /* último viernes/sábado del mes de iso */
   const [y, m] = iso.split('-').map(Number); const f = new Date(y, m, 0, 12); while (f.getDay() !== d[2]) f.setDate(f.getDate() - 1);
   return `${f.getFullYear()}-${String(f.getMonth() + 1).padStart(2, '0')}-${String(f.getDate()).padStart(2, '0')}`;
 }
-function conteoMpPendiente() { const f = fechaConteoMp(hoy()); if (hoy() < f) return null; return (S.conteosMp || []).some((c) => !c.anulado && c.fecha >= isoMas(f, -7) && c.fecha.slice(0, 7) === f.slice(0, 7)) ? null : f; }
+/* Meses con el conteo movido a otra fecha (pedido del usuario 26/12/2026): el de diciembre 2026 se hace el lunes 4/1/2027, con el cierre de año.
+   Los demás meses siguen en el último sábado. S.config.conteoMpMovido puede agregar otros. */
+const CONTEO_MP_MOVIDO = { '2026-12': '2027-01-04' };
+const movidosMp = () => ({ ...CONTEO_MP_MOVIDO, ...(S.config?.conteoMpMovido || {}) });
+const mesAnt = (mes) => { const [y, m] = mes.split('-').map(Number); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`; };
+function fechaMesMp(mes) { return movidosMp()[mes] || fechaConteoMp(mes + '-15'); }
+function conteoHecho(mes) { const f = fechaMesMp(mes); return (S.conteosMp || []).some((c) => !c.anulado && (c.mes ? c.mes === mes : c.fecha.slice(0, 7) === f.slice(0, 7) && c.fecha >= isoMas(f, -7))); }
+/* Mes del próximo conteo que toca: el del mes anterior si se movió a este mes y no se hizo; si no, el de este mes. */
+function mesConteoActual() { const m = hoy().slice(0, 7), a = mesAnt(m); if (movidosMp()[a] && !conteoHecho(a)) return a; return m; }
+function proxConteoMp() { return fechaMesMp(mesConteoActual()); }
+function conteoMpPendiente() { const mes = mesConteoActual(), f = fechaMesMp(mes); if (hoy() < f) return null; return conteoHecho(mes) ? null : f; }
 const uRefMp = (m) => (m.unidad === 'g' ? 'kg' : m.unidad === 'ml' ? 'l' : 'u.');
 const precioRefU = (m, pr) => (pr ? (m.unidad === 'g' || m.unidad === 'ml' ? pr.porKg : pr.porKg / 1000) : null);
 /* Foto del stock de materias primas: cantidad, precio de última compra y valor (negativos no suman). */
@@ -2761,7 +2771,7 @@ V['reportes-guardados'] = () => {
 };
 /* Conteo físico mensual de materias primas: se anota lo contado (kg, l o unidades); se guarda a medias en S.conteoMpBorrador. */
 V['conteo-mp'] = () => {
-  const f0 = fechaConteoMp(hoy()); const B = (S.conteoMpBorrador = S.conteoMpBorrador || { fecha: hoy() >= f0 ? f0 : hoy(), vals: {} });
+  const f0 = proxConteoMp(); const B = (S.conteoMpBorrador = S.conteoMpBorrador || { fecha: hoy() >= f0 ? f0 : hoy(), vals: {} });
   if (!Object.keys(B.vals).length && B.fecha < hoy()) B.fecha = hoy() >= f0 ? f0 : hoy(); /* sin nada anotado, la fecha no queda vieja */
   const ms = S.mps.filter((m) => m.controlStock).sort((a, b) => a.nombre.localeCompare(b.nombre));
   const aU = (m, v) => (m.unidad === 'g' || m.unidad === 'ml' ? v / 1000 : v), deU = (m, v) => (m.unidad === 'g' || m.unidad === 'ml' ? v * 1000 : v);
@@ -2791,7 +2801,7 @@ V['conteo-mp'] = () => {
         confirmar('Cerrar conteo del ' + fFecha(B.fecha), `${filas.length} contadas, ${dif.length} con diferencia.${dif.length ? '<br>' + dif.map((f) => `${esc(mpNombre(f.mp))}: ${f.delta > 0 ? '+' : ''}${fCant(f.delta, mpPor(f.mp).unidad)}`).join('<br>') : ''}${sin.length ? `<br><b>Sin contar (${sin.length}):</b> ${esc(sin.map((m) => m.nombre).join(', '))}. Quedan con lo que calcula la app.` : ''}<br>Las diferencias quedan como ajuste de stock "Conteo mensual".`, 'Cerrar conteo', () => {
           const id = uid('cm'); const ahora = new Date().toISOString(); const calcAntes = fotoMps();
           for (const f of dif) S.ajustes.push({ id: uid('aj'), tipo: 'mp', ref: f.mp, envase: null, fecha: B.fecha, contado: f.contado, calculado: f.calculado, delta: f.delta, motivo: 'Conteo mensual', conteoMp: id, nota: '', creado: ahora });
-          S.conteosMp = S.conteosMp || []; S.conteosMp.push({ id, fecha: B.fecha, filas, creado: ahora });
+          S.conteosMp = S.conteosMp || []; S.conteosMp.push({ id, fecha: B.fecha, mes: B.fecha >= isoMas(proxConteoMp(), -7) ? mesConteoActual() : null, filas, creado: ahora });
           const cont = Object.fromEntries(filas.map((f) => [f.mp, f.contado])); const mps = fotoMps(cont).map((x) => ({ ...x, calculado: calcAntes.find((y) => y.mp === x.mp)?.calculado ?? x.calculado, contado: x.mp in cont ? cont[x.mp] : null }));
           const r = guardarReporte('mp-mensual', B.fecha, { conteo: id, mps, valMps: M2(mps.reduce((a, x) => a + x.val, 0)), valCalc: M2(calcAntes.reduce((a, x) => a + x.val, 0)), contadas: filas.length, noContadas: sin.length });
           delete S.conteoMpBorrador; guardar(); toast('Conteo cerrado y reporte guardado', 'ok'); reemplazar('reporte-ver', { id: r.id, auto: 1 });
