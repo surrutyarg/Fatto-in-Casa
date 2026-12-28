@@ -217,7 +217,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v154';
+const APP_VERSION = '2.1 (etapa 3) · v155';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -551,7 +551,7 @@ V.stock = (st) => {
     const hs = S.helados.filter((h) => h.activa !== false || ENVASES.some((e) => stockHelado(h.id, e.id) !== 0)).sort((a, b) => a.nombre.localeCompare(b.nombre));
     body = hs.length || S.helados.length ? `<p class="hint">Unidades por sabor y envase. Tocá un número para corregir con el conteo. Para un pote que sale sin venderse: <button class="linkbtn" data-go="baja">Baja de stock</button>.</p>
       <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Sabor</th>${ENVASES.map((e) => `<th class="n">${e.col}</th>`).join('')}</tr></thead><tbody>
-      ${hs.map((h) => `<tr><td>${esc(h.nombre)}</td>${ENVASES.map((e) => { const s = stockHelado(h.id, e.id); return `<td class="n"><button class="cell ${s < 0 ? 'crit-t' : ''}" data-go="ajuste" data-tipo="helado" data-ref="${h.id}" data-env="${e.id}" aria-label="${esc(h.nombre)}, ${e.nombre}: ${s}">${s}</button></td>`; }).join('')}</tr>`).join('')}
+      ${hs.map((h) => `<tr><td>${esc(h.nombre)}</td>${ENVASES.map((e) => { const s = stockHelado(h.id, e.id); return `<td class="n"><button class="cell ${s < 0 ? 'crit-t' : ''}" data-go="ajuste" data-tipo="helado" data-ref="${h.id}" data-env="${e.id}" aria-label="${esc(h.nombre)}, ${e.nombre}: ${s}">${s}</button>${reservado(h.id, e.id) ? `<br><small class="warn-t">${reservado(h.id, e.id)} reserv.</small>` : ''}</td>`; }).join('')}</tr>`).join('')}
       </tbody><tfoot><tr><td>Total</td>${ENVASES.map((e) => `<td class="n">${hs.reduce((a, h) => a + stockHelado(h.id, e.id), 0)}</td>`).join('')}</tr></tfoot></table></div>
       <p class="foot">Aprox. ${fG(hs.reduce((a, h) => a + ENVASES.reduce((b, e) => b + Math.max(0, stockHelado(h.id, e.id)) * pesoEnvase(h, e.id).g, 0), 0))} de helado</p>` : `<div class="empty"><p>Todavía no hay helados terminados cargados.</p><button class="btn primary" data-go="helado-edit">Cargar el primer helado</button></div>`;
   }
@@ -2485,6 +2485,7 @@ V.vender = () => {
       <button class="tile t-prod" data-go="venta-gastro"><span class="tile-k">Gastronomía</span><span class="tile-s">Venta facturada: cliente y factura</span></button>
       <button class="tile" data-go="cierre"><span class="tile-k">Cierre del lunes</span><span class="tile-s">${ultCierre ? 'Último: ' + fFecha(ultCierre.fecha) : 'Contar stock y calcular la venta del local'}</span></button>
     </div>
+    <button class="li" data-go="reservas"><span>Reservas</span><span class="mut">${(() => { const n = reservasActivas().length; return n ? n + (n === 1 ? ' activa' : ' activas') : 'apartar helado para alguien'; })()} ›</span></button>
     <button class="li" data-go="cierre-prov"><span>Conteo provisorio</span><span class="mut">cuánto vendiste hasta hoy, sin cerrar la semana ›</span></button>
     <button class="li" data-go="facturas-venta"><span>Facturas de gastronomía</span><span class="mut">todas las cargadas, con sus ítems ›</span></button>
     <button class="li" data-go="baja"><span>Baja de stock</span><span class="mut">consumo propio, regalo, rotura ›</span></button>
@@ -2560,6 +2561,53 @@ V['baja-mp'] = (st) => {
         if (g > actual) confirmar('Stock insuficiente', `Según la app hay ${fCant(actual, m.unidad)} y das de baja ${fCant(g, m.unidad)}: el stock queda en negativo. ¿Registrar igual?`, 'Registrar', hacer); else hacer();
       };
       document.querySelectorAll('.bm-del').forEach((b) => (b.onclick = () => confirmar('Anular baja', 'La materia prima vuelve al stock. La baja queda en la lista como anulada.', 'Anular', () => { const a = S.ajustes.find((x) => x.id === b.dataset.id); if (a) { a.anulada = true; a.editado = new Date().toISOString(); } guardar(); render(); }, true)));
+    } };
+};
+/* Reservas (pedido del usuario 28/12/2026): potes apartados para un cliente. No cambian el stock calculado: el helado sigue en el freezer
+   hasta que lo retiran, y cuando lo retiran el cierre del lunes lo ve como faltante (venta del local). La reserva solo separa lo
+   "disponible" (stock − reservado) y deja anotado a quién es. Estados: activa, retirada, cancelada (con motivo). Nada se borra. */
+const reservasActivas = () => (S.reservas || []).filter((r) => r.estado === 'activa');
+function reservado(hid, env) { return reservasActivas().reduce((a, r) => a + r.items.filter((i) => i.helado === hid && i.envase === env).reduce((b, i) => b + i.cantidad, 0), 0); }
+V.reservas = (st) => {
+  const hs = S.helados.filter((h) => h.activa !== false).sort((a, b) => a.nombre.localeCompare(b.nombre));
+  const d = st.d || { cliente: '', retiro: '', nota: '', items: [{ helado: '', envase: 'pote', cantidad: '' }] };
+  const act = reservasActivas().sort((a, b) => (a.retiro || a.fecha).localeCompare(b.retiro || b.fecha));
+  const otras = (S.reservas || []).filter((r) => r.estado !== 'activa').sort((a, b) => (b.cerrada?.fecha || b.creado).localeCompare(a.cerrada?.fecha || a.creado)).slice(0, 20);
+  const nomE = (id, n) => ({ pote: ['pote', 'potes'], balde: ['balde', 'baldes'], potecito: ['potecito', 'potecitos'] }[id] || [id, id])[n === 1 ? 0 : 1];
+  const txtItems = (r) => r.items.map((i) => `${i.cantidad} ${nomE(i.envase, i.cantidad)} ${esc(heladoPor(i.helado)?.nombre || '?')}`).join(', ');
+  const tot = {}; for (const r of act) for (const i of r.items) { const k = i.helado + '|' + i.envase; tot[k] = (tot[k] || 0) + i.cantidad; }
+  return { titulo: 'Reservas', html: `
+    <p class="hint">Helado apartado para alguien. El stock no cambia (sigue en el freezer hasta que lo retiran), pero se ve como <b>reservado</b> y no disponible. Cuando lo retiran podés tocar "Retirada". Si no, en el cierre del lunes las reservas que no cancelaste y cuyo retiro ya pasó quedan como vendidas (venta del local). Las canceladas vuelven a estar disponibles.</p>
+    ${act.length ? `<h2 class="sec">Reservas activas (${act.length})</h2><div class="list">${act.map((r) => `<div class="li static" style="flex-direction:column;align-items:stretch;gap:4px"><div class="row-between"><b>${esc(r.cliente)}</b><small class="mut">${r.retiro ? 'retira ' + fFecha(r.retiro) : 'cargada ' + fFecha(r.fecha)}</small></div><span>${txtItems(r)}</span>${r.nota ? `<small class="mut">${esc(r.nota)}</small>` : ''}<div style="display:flex;gap:6px"><button class="btn primary" style="flex:1" data-rr="${r.id}">Retirada</button><button class="btn ghost danger-t" data-rc="${r.id}">Cancelar</button></div></div>`).join('')}</div>
+      <p class="lbl">Total reservado</p><div class="list">${Object.entries(tot).map(([k, n]) => { const [h, e] = k.split('|'); const stv = stockHelado(h, e); return `<div class="li static"><span>${esc(heladoPor(h)?.nombre || '?')} · ${nomE(e, 2)}</span><span class="qty">${n} reservados<br><small class="${stv - reservado(h, e) < 0 ? 'crit-t' : 'mut'}">stock ${stv} · disponible ${stv - reservado(h, e)}</small></span></div>`; }).join('')}</div>` : '<p class="hint">No hay reservas activas.</p>'}
+    <form id="f-rs" class="form"><h2 class="sec">Nueva reserva</h2>
+      <label for="rs-cl">A nombre de</label><input id="rs-cl" value="${esc(d.cliente)}" autocomplete="off" required placeholder="ej.: Ana Pérez">
+      ${d.items.map((it, k) => `<fieldset><legend>Ítem ${k + 1}</legend><label for="rs-h-${k}">Sabor</label><select id="rs-h-${k}"><option value="">Elegí…</option>${hs.map((h) => `<option value="${h.id}" ${it.helado === h.id ? 'selected' : ''}>${esc(h.nombre)}</option>`).join('')}</select>
+        <div class="two"><div><label for="rs-e-${k}">Envase</label><select id="rs-e-${k}">${ENVASES.map((e) => `<option value="${e.id}" ${it.envase === e.id ? 'selected' : ''}>${e.nombre}</option>`).join('')}</select></div><div><label for="rs-c-${k}">Cantidad</label><input id="rs-c-${k}" inputmode="numeric" autocomplete="off" value="${esc(String(it.cantidad))}"></div></div><small class="mut" id="rs-s-${k}"></small></fieldset>`).join('')}
+      <button type="button" class="btn ghost" id="rs-add">Agregar otro sabor</button>
+      <label for="rs-r">Retira el (opcional)</label><input id="rs-r" type="date" value="${esc(d.retiro)}">
+      <label for="rs-n">Nota (opcional)</label><input id="rs-n" value="${esc(d.nota)}" autocomplete="off" placeholder="ej.: pagó por Mercado Pago">
+      <button class="btn primary wide" type="submit">Guardar reserva</button></form>
+    ${otras.length ? `<h2 class="sec">Retiradas y canceladas</h2><div class="list">${otras.map((r) => `<div class="li static ${r.estado === 'cancelada' ? 'anul' : ''}"><span><b>${esc(r.cliente)}</b> · ${txtItems(r)}<br><small class="mut">${r.estado === 'retirada' ? 'retirada' : 'cancelada'} el ${fFecha(r.cerrada.fecha)}${r.cerrada.motivo ? ' · ' + esc(r.cerrada.motivo) : ''}</small></span>${r.estado !== 'activa' ? `<button class="chip" data-ra="${r.id}">Volver a activa</button>` : ''}</div>`).join('')}</div>` : ''}`,
+    after() {
+      const leer = () => ({ cliente: $('#rs-cl').value, retiro: $('#rs-r').value, nota: $('#rs-n').value, items: d.items.map((x, k) => ({ helado: $('#rs-h-' + k).value, envase: $('#rs-e-' + k).value, cantidad: $('#rs-c-' + k).value })) });
+      const ver = () => d.items.forEach((x, k) => { const h = $('#rs-h-' + k).value, e = $('#rs-e-' + k).value; $('#rs-s-' + k).textContent = h ? `Stock ${stockHelado(h, e)} · ya reservados ${reservado(h, e)} · disponible ${stockHelado(h, e) - reservado(h, e)}` : ''; });
+      ['change', 'input'].forEach((ev) => $('#f-rs').addEventListener(ev, ver)); ver();
+      $('#rs-add').onclick = () => { const n = leer(); n.items.push({ helado: '', envase: 'pote', cantidad: '' }); reemplazar('reservas', { d: n }); };
+      $('#f-rs').onsubmit = (e) => {
+        e.preventDefault(); const n = leer(); const cl = n.cliente.trim(); if (!cl) { toast('Poné a nombre de quién', 'err'); return; }
+        const its = n.items.filter((i) => i.helado || String(i.cantidad).trim());
+        if (!its.length) { toast('Agregá al menos un sabor', 'err'); return; }
+        const mal = its.find((i) => !i.helado || !(Math.round(numIn(i.cantidad)) > 0)); if (mal) { toast('Cada ítem necesita sabor y cantidad (o borrale la cantidad para dejarlo vacío)', 'err'); return; }
+        const items = its.map((i) => ({ helado: i.helado, envase: i.envase, cantidad: Math.round(numIn(i.cantidad)) }));
+        const falta = items.filter((i) => stockHelado(i.helado, i.envase) - reservado(i.helado, i.envase) < i.cantidad);
+        const hacer = () => { S.reservas = S.reservas || []; S.reservas.push({ id: uid('rs'), cliente: cl, fecha: hoy(), retiro: n.retiro || '', nota: n.nota.trim(), items, estado: 'activa', creado: new Date().toISOString() }); guardar(); toast('Reserva guardada', 'ok'); reemplazar('reservas', {}); };
+        if (falta.length) confirmar('No alcanza el stock disponible', `${falta.map((i) => `${esc(heladoPor(i.helado)?.nombre)}: disponible ${stockHelado(i.helado, i.envase) - reservado(i.helado, i.envase)}, reservás ${i.cantidad}`).join('<br>')}<br>¿Guardar igual? (por ejemplo, si lo vas a fabricar)`, 'Guardar', hacer); else hacer();
+      };
+      const cerrar = (r, estado, motivo) => { r.historial = [...(r.historial || []), { estado: r.estado, cerrada: r.cerrada || null, hasta: new Date().toISOString() }]; r.estado = estado; r.cerrada = estado === 'activa' ? null : { fecha: hoy(), motivo: motivo || '', creado: new Date().toISOString() }; r.editado = new Date().toISOString(); guardar(); render(); };
+      document.querySelectorAll('[data-rr]').forEach((b) => (b.onclick = () => { const r = S.reservas.find((x) => x.id === b.dataset.rr); confirmar('Reserva retirada', `${esc(r.cliente)} se llevó su reserva. Queda como venta del local en el próximo cierre del lunes (por el conteo).`, 'Retirada', () => cerrar(r, 'retirada')); }));
+      document.querySelectorAll('[data-rc]').forEach((b) => (b.onclick = () => { const r = S.reservas.find((x) => x.id === b.dataset.rc); confirmar('Cancelar reserva', `La reserva de ${esc(r.cliente)} se cancela y el helado vuelve a estar disponible.<label for="rc-m" style="display:block;margin-top:8px">Motivo (opcional)</label><input id="rc-m" style="width:100%" autocomplete="off">`, 'Cancelar reserva', () => cerrar(r, 'cancelada', (document.getElementById('rc-m')?.value || '').trim()), true); }));
+      document.querySelectorAll('[data-ra]').forEach((b) => (b.onclick = () => { const r = S.reservas.find((x) => x.id === b.dataset.ra); confirmar('Volver a activa', `La reserva de ${esc(r.cliente)} vuelve a estar activa.`, 'Volver a activa', () => cerrar(r, 'activa')); }));
     } };
 };
 V['venta-gastro'] = (st) => {
@@ -2716,6 +2764,7 @@ V.cierre = (st) => {
       ${[...fs].sort((a, b) => pos(a.helado) - pos(b.helado) || ENVASES.findIndex((x) => x.id === a.envase) - ENVASES.findIndex((x) => x.id === b.envase)).map((f) => `<tr><td>${esc(heladoPor(f.helado).nombre)}${f.envase !== 'pote' ? ' <small class="mut">(' + envPal[f.envase][1] + ')</small>' : ''}${Object.keys(f.por).length ? `<br><small class="mut">${Object.entries(f.por).map(([l, n]) => lugarCorto(l) + ' ' + n).join(' · ')}</small>` : ''}</td><td class="n">${f.calculado}</td><td class="n">${f.contado}</td><td class="n ${f.dif ? 'strong' : 'mut'}">${f.dif > 0 ? '−' + f.dif : f.dif < 0 ? '+' + -f.dif : '0'}</td></tr>`).join('') || '<tr><td colspan="4" class="mut">Nada para mostrar todavía.</td></tr>'}
       </tbody></table></div>
       <p class="big-name">${vend} potes vendidos en el local${pv && vend ? ' · ' + fPesos(vend * pv.precio) : ''}</p>
+      ${reservasActivas().length ? `<p class="note">Hay ${reservasActivas().length} ${reservasActivas().length === 1 ? 'reserva activa' : 'reservas activas'}. Contá también los potes reservados que siguen en el freezer. Las reservas que tenían que retirarse antes de hoy quedan como vendidas con este cierre; las de retiro posterior siguen activas. <button type="button" class="linkbtn" data-go="reservas">Ver reservas</button></p>` : ''}
       <p class="hint">Los potes que faltan contra lo esperado se registran como venta del local. Baldes y potecitos quedan como ajuste (se venden con factura). Las bajas de stock ya cargadas no cuentan como venta.</p>
       <button class="btn primary wide" id="ci-ok">Guardar cierre</button>
       <button type="button" class="linkbtn" id="ci-borrar">Empezar el conteo de nuevo</button>`;
@@ -2772,6 +2821,9 @@ V.cierre = (st) => {
           for (const f of venta) S.ventas.push({ id: uid('ve'), tipo: 'local', cierre: id, fecha, helado: f.helado, envase: 'pote', cantidad: f.dif, precioUnit: pv?.precio || 0, creado: new Date().toISOString() });
           for (const f of ajustes) S.ajustes.push({ id: uid('aj'), tipo: 'helado', ref: f.helado, envase: f.envase, fecha, contado: f.contado, calculado: f.calculado, delta: -f.dif, motivo: 'Cierre del lunes', cierre: id, nota: '', creado: new Date().toISOString() });
           S.cierres.push({ id, fecha, filas: fs, ventaLocal: totVenta, lugares: true, creado: new Date().toISOString() });
+          /* Reservas (regla del usuario 28/12/2026): la no cancelada es venta del local. Las que ya tenían que retirarse antes del conteo
+             quedan "retiradas" con este cierre (si faltan en el freezer, el conteo ya las tomó como venta). Las de retiro posterior siguen activas. */
+          for (const r of reservasActivas()) if ((r.retiro || r.fecha) < fecha) { r.historial = [...(r.historial || []), { estado: r.estado, cerrada: null, hasta: new Date().toISOString() }]; r.estado = 'retirada'; r.cerrada = { fecha, motivo: 'con el cierre del lunes', cierre: id, creado: new Date().toISOString() }; r.editado = new Date().toISOString(); }
           delete S.conteoBorrador;
           const rp = reporteSemanal(S.cierres[S.cierres.length - 1]); /* reporte automático (pedido del usuario 15/12/2026) */
           guardar(); toast('Cierre guardado', 'ok'); reemplazar('reporte-ver', { id: rp.id, auto: 1 });
