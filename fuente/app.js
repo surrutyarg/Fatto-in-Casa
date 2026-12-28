@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v155';
+const APP_VERSION = '2.1 (etapa 3) · v156';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -3160,8 +3160,8 @@ function ventaEstimada(L) {
   const p4 = promSemanas(L, 4), ant = promSemanas(L, 1);
   const La = refAnt(L); const anio = promSemanas(La, 4); const proxA = ventaSemanaReal(La, refFijada(L));
   /* Fiestas (pedido del usuario 20/12/2026: "tendría en cuenta la semana del año pasado, principalmente Navidad y Año Nuevo"):
-     semanas que empiezan del 14/12 al 10/1 suman la venta real de la semana equivalente del año pasado (refAnt) con peso propio. */
-  const md = L.slice(5); const fiestas = md >= '12-14' || md <= '01-10';
+     semanas que empiezan del 14/12 al 31/12 (y un lunes 1/1) suman la venta real de la semana equivalente del año pasado (refAnt) con peso propio. */
+  const md = L.slice(5); const fiestas = md >= '12-14' || md === '01-01'; /* 28/12/2026, el usuario: desde el primer lunes del año vuelve la planificación habitual (antes iba hasta el 10/1) */
   const W = fiestas ? { ...PESOS_FIESTAS, ...(S.config.pesosFiestas || {}) } : { ...pesosPlan(), sem: 0 };
   const tot = (r, e) => Object.values(r).reduce((a, o) => a + (o[e] || 0), 0);
   const tend = proxA && !proxA.cerrada && anio.semanas.length && tot(anio.res, 'pote') > 0 ? tot(proxA.res, 'pote') / tot(anio.res, 'pote') : null;
