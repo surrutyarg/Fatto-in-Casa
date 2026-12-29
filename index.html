@@ -217,7 +217,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v156';
+const APP_VERSION = '2.1 (etapa 3) · v157';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -549,9 +549,9 @@ V.stock = (st) => {
     }).join('')}</tbody><tfoot><tr><td>Total</td><td></td><td></td><td class="n" style="white-space:nowrap">${fPesos(totVal)}</td></tr></tfoot></table></div>`;
   } else {
     const hs = S.helados.filter((h) => h.activa !== false || ENVASES.some((e) => stockHelado(h.id, e.id) !== 0)).sort((a, b) => a.nombre.localeCompare(b.nombre));
-    body = hs.length || S.helados.length ? `<p class="hint">Unidades por sabor y envase. Tocá un número para corregir con el conteo. Para un pote que sale sin venderse: <button class="linkbtn" data-go="baja">Baja de stock</button>.</p>
+    body = hs.length || S.helados.length ? `<p class="hint">Unidades por sabor y envase: lo que hay en el freezer${reservasActivas().length ? ' (si hay reservas, abajo dice cuántas y cuántas quedan disponibles)' : ''}. Tocá un número para corregir con el conteo. Para un pote que sale sin venderse: <button class="linkbtn" data-go="baja">Baja de stock</button>.</p>
       <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Sabor</th>${ENVASES.map((e) => `<th class="n">${e.col}</th>`).join('')}</tr></thead><tbody>
-      ${hs.map((h) => `<tr><td>${esc(h.nombre)}</td>${ENVASES.map((e) => { const s = stockHelado(h.id, e.id); return `<td class="n"><button class="cell ${s < 0 ? 'crit-t' : ''}" data-go="ajuste" data-tipo="helado" data-ref="${h.id}" data-env="${e.id}" aria-label="${esc(h.nombre)}, ${e.nombre}: ${s}">${s}</button>${reservado(h.id, e.id) ? `<br><small class="warn-t">${reservado(h.id, e.id)} reserv.</small>` : ''}</td>`; }).join('')}</tr>`).join('')}
+      ${hs.map((h) => `<tr><td>${esc(h.nombre)}</td>${ENVASES.map((e) => { const s = stockHelado(h.id, e.id); return `<td class="n"><button class="cell ${s < 0 ? 'crit-t' : ''}" data-go="ajuste" data-tipo="helado" data-ref="${h.id}" data-env="${e.id}" aria-label="${esc(h.nombre)}, ${e.nombre}: ${s}">${s}</button>${reservado(h.id, e.id) ? (() => { const r = reservado(h.id, e.id); return `<br><small class="mut" style="white-space:nowrap">en freezer</small><br><small class="warn-t" style="white-space:nowrap">${r} ${r === 1 ? 'reservado' : 'reservados'}</small><br><small class="${s - r < 0 ? 'crit-t' : 'ok-t'}" style="white-space:nowrap"><b>${s - r}</b> ${s - r === 1 ? 'disponible' : 'disponibles'}</small>`; })() : ''}</td>`; }).join('')}</tr>`).join('')}
       </tbody><tfoot><tr><td>Total</td>${ENVASES.map((e) => `<td class="n">${hs.reduce((a, h) => a + stockHelado(h.id, e.id), 0)}</td>`).join('')}</tr></tfoot></table></div>
       <p class="foot">Aprox. ${fG(hs.reduce((a, h) => a + ENVASES.reduce((b, e) => b + Math.max(0, stockHelado(h.id, e.id)) * pesoEnvase(h, e.id).g, 0), 0))} de helado</p>` : `<div class="empty"><p>Todavía no hay helados terminados cargados.</p><button class="btn primary" data-go="helado-edit">Cargar el primer helado</button></div>`;
   }
