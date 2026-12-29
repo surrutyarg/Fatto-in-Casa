@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v158';
+const APP_VERSION = '2.1 (etapa 3) · v159';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -255,7 +255,9 @@ function modalSalir(alAbrir) {
 }
 /* En la PC (y en el navegador): cerrar la ventana con cambios sin subir pide confirmación (el texto lo pone el navegador). */
 window.addEventListener('beforeunload', (e) => { if (driveSinGuardar() && !SALIR_IGUAL && navigator.onLine !== false) { e.preventDefault(); e.returnValue = ''; } });
-function reemplazar(v, datos = {}) { pila[pila.length - 1] = { v, ...datos }; render(); window.scrollTo(0, 0); }
+/* Al redibujar el mismo formulario (elegir un sabor, agregar un ítem) no se vuelve arriba de todo (revisión 29/12/2026: en el celular se perdía dónde estaba). */
+function reemplazar(v, datos = {}) { const mismo = pila[pila.length - 1]?.v === v && 'd' in datos, y = window.scrollY; const foco = datos.foco; delete datos.foco; pila[pila.length - 1] = { v, ...datos }; render(); window.scrollTo(0, mismo ? y : 0);
+  if (foco) { const el = document.querySelector(foco); if (el) { el.focus({ preventScroll: true }); el.scrollIntoView({ block: 'nearest' }); } } }
 
 function toast(msg, tipo = '') {
   const t = $('#toast'); t.textContent = msg; t.className = 'toast show ' + tipo;
@@ -277,7 +279,10 @@ const V = {};
 
 V.inicio = () => {
   const bajos = S.mps.filter((m) => m.controlStock && m.minimo > 0 && stockMP(m.id) < m.minimo).length;
-  const negativos = S.mps.filter((m) => m.controlStock && stockMP(m.id) < 0).length;
+  const negL = S.mps.filter((m) => m.controlStock && stockMP(m.id) < 0), negativos = negL.length;
+  /* Revisión 29/12/2026 (ofrecido el 24/12): el aviso dice cuál es y abre la pestaña donde está (la fruta preparada está en Semielaborados). */
+  const negJugo = negL.length && negL.every((m) => FRUTAS.some((x) => x.jugo.id === m.id));
+  const negTxt = negativos <= 2 ? negL.map((m) => m.nombre).join(' y ') + ' en negativo' : negativos + ' materias primas en negativo';
   const basesPend = prodsValidas().filter(baseAbierta).length;
   const ult = S.config.ultimoRespaldo;
   const dias = ult ? Math.floor((Date.now() - new Date(ult).getTime()) / 864e5) : null;
@@ -285,7 +290,7 @@ V.inicio = () => {
     titulo: 'Fatto in Casa', inicio: true, html: `
     <div class="grid-main">
       <button class="tile t-prod" data-go="producir"><span class="tile-k">Producir</span><span class="tile-s">Base, helado o fruta preparada</span></button>
-      <button class="tile" data-go="stock"><span class="tile-k">Stock</span><span class="tile-s">${negativos ? `<b class="crit-t">${negativos} materias primas en negativo</b>` : bajos ? `<b class="warn-t">${bajos} bajo el mínimo</b>` : 'Materias primas, bases y helado'}</span></button>
+      <button class="tile" data-go="stock"${negativos ? ` data-tab="${negJugo ? 'semi' : 'mp'}"` : ''}><span class="tile-k">Stock</span><span class="tile-s">${negativos ? `<b class="crit-t">${esc(negTxt)}</b>` : bajos ? `<b class="warn-t">${bajos} bajo el mínimo</b>` : 'Materias primas, bases y helado'}</span></button>
       <button class="tile" data-go="compras"><span class="tile-k">Compras</span><span class="tile-s">Registrar lo que entra, con marca</span></button>
       <button class="tile" data-go="vender"><span class="tile-k">Vender</span><span class="tile-s">${cierrePendiente() ? '<b class="warn-t">Falta el cierre del lunes</b>' : 'Gastronomía y cierre del lunes'}</span></button>
     </div>
@@ -541,6 +546,7 @@ V['compra-nueva'] = (st) => {
         if (esOtro && mpPor(mpId)) { const mu = mpPor(mpId).unidad, eb = prSel.u === 'kg' || prSel.u === 'g' ? 'g' : prSel.u === 'l' || prSel.u === 'ml' ? 'ml' : 'unidad'; if (mu !== eb) { toast(`${mpPor(mpId).nombre} se maneja en ${mu === 'g' ? 'kilos' : mu === 'ml' ? 'litros' : 'unidades'}: poné el contenido del envase en esa unidad`, 'err'); return; } }
         if (prSel) u = esOtro ? (prSel.u === 'kg' || prSel.u === 'g' ? 'g' : prSel.u === 'l' || prSel.u === 'ml' ? 'ml' : 'unidad') : mpPor(mpId).unidad === 'g' ? 'g' : mpPor(mpId).unidad === 'ml' ? 'ml' : 'unidad';
         const unidadBase = u === 'kg' || u === 'g' ? 'g' : u === 'l' || u === 'ml' ? 'ml' : 'unidad';
+        if (!ed && mpId && (mpId !== '__nueva' || $('#c-nn').value.trim()) && numIn($('#c-cant').value) > 0 && !(numIn($('#c-p').value) > 0) && !e.sinPrecioOk) { confirmar('Falta el precio', 'No pusiste el precio total pagado. Se guarda igual, y para el costo se sigue usando el precio de la compra anterior. Podés ponérselo después con Modificar.', 'Guardar sin precio', () => setTimeout(() => { const ev = new Event('submit', { cancelable: true }); ev.sinPrecioOk = true; $('#f-compra').dispatchEvent(ev); }, 50)); return; }
         if (mpId === '__nueva') {
           const n = $('#c-nn').value.trim(); if (!n) { toast('Escribí el nombre de la materia prima', 'err'); return; }
           const ex = S.mps.find((m) => m.nombre.toLowerCase() === n.toLowerCase() || m.alias.some((a) => a.toLowerCase() === n.toLowerCase()));
@@ -553,7 +559,8 @@ V['compra-nueva'] = (st) => {
         if (m.unidad !== unidadBase) { toast(`Ojo: ${m.nombre} se maneja en ${m.unidad}. Guardé igual.`, 'warn'); }
         if (esOtro && $('#c-eg').checked && !presDe(m).some((x) => x.nombre === prSel.nombre && x.cant === prSel.cant)) { m.presentacionesHist = [...(m.presentacionesHist || []), { hasta: new Date().toISOString(), presentaciones: m.presentaciones || [] }]; m.presentaciones = [...presDe(m), { nombre: prSel.nombre, cant: prSel.cant }]; }
         let datos = { mp: mpId, marca: $('#c-marca').value.trim(), cantidad, precio: numIn($('#c-p').value), fecha: $('#c-f').value, nota: $('#c-n').value.trim(), ...(prSel ? { presentacion: { nombre: prSel.nombre, cant: prSel.cant, n: c } } : {}) };
-        try { datos = await conFoto(datos); } catch (er) { toast('No se pudo guardar la foto en este dispositivo', 'err'); return; }
+        const fc = $('#f-compra'); if (fc.dataset.busy) return; fc.dataset.busy = '1';
+        try { datos = await conFoto(datos); } catch (er) { delete fc.dataset.busy; toast('No se pudo guardar la foto en este dispositivo', 'err'); return; } delete fc.dataset.busy;
         if (ed && !datos.comprobante && ed.comprobante) datos.comprobante = ed.comprobante;
         if (ed) {
           const usado = prodsValidas().reduce((a, p) => a + (p.consumos || []).reduce((b, k) => b + (k.lotes || []).filter((l) => l.compra === ed.id).reduce((x, l) => x + l.g, 0), 0), 0);
@@ -749,8 +756,8 @@ V['compra-multi'] = (st) => {
       const leer = () => ({ proveedor: $('#cm-pv').value, fecha: $('#cm-f').value, tipo: $('#cm-t').value, nro: $('#cm-nro').value, nota: $('#cm-n').value, lineas: d.lineas.map((l0, k) => ({ mp: $('#cm-mp-' + k).value, marca: $('#cm-ma-' + k).value, cant: $('#cm-c-' + k).value, u: $('#cm-u-' + k).value, precio: $('#cm-p-' + k).value, ...(l0.ia ? { ia: l0.ia } : {}) })) });
       const tot = () => { const n = leer(); const t = n.lineas.reduce((a, l) => a + numIn(l.precio), 0); $('#cm-tot').innerHTML = `Total del recibo: ${fPesos(t)} (${n.lineas.length} ${n.lineas.length === 1 ? 'ítem' : 'ítems'})` + (IA?.total ? (Math.abs(IA.total - t) < 1 ? ' <span class="ok-t">· coincide con el total leído</span>' : ` <span class="warn-t">· el comprobante dice ${fPesos(IA.total)}: revisá</span>`) : ''); };
       $('#f-cm').addEventListener('input', tot); tot();
-      document.querySelectorAll('.cm-mp').forEach((s) => (s.onchange = () => { const n = leer(); const k = +s.dataset.k; n.lineas[k].u = unidadesDe(mpPor(n.lineas[k].mp))[0]?.[0] || ''; reemplazar('compra-multi', { d: n, fotos: FL, ia: IA }); }));
-      $('#cm-add').onclick = () => { const n = leer(); n.lineas.push({ mp: '', marca: '', cant: '', u: '', precio: '' }); reemplazar('compra-multi', { d: n, fotos: FL, ia: IA }); };
+      document.querySelectorAll('.cm-mp').forEach((s) => (s.onchange = () => { const n = leer(); const k = +s.dataset.k; n.lineas[k].u = unidadesDe(mpPor(n.lineas[k].mp))[0]?.[0] || ''; reemplazar('compra-multi', { d: n, fotos: FL, ia: IA, foco: '#cm-c-' + k }); }));
+      $('#cm-add').onclick = () => { const n = leer(); n.lineas.push({ mp: '', marca: '', cant: '', u: '', precio: '' }); reemplazar('compra-multi', { d: n, fotos: FL, ia: IA, foco: '#cm-mp-' + (n.lineas.length - 1) }); };
       document.querySelectorAll('.cm-del').forEach((b) => (b.onclick = () => { const n = leer(); n.lineas.splice(+b.dataset.k, 1); reemplazar('compra-multi', { d: n, fotos: FL, ia: IA }); }));
       const FOTOS = fotosForm('#cm-foto', '#cm-foto-h', FL);
       $('#cm-ia').onclick = async () => {
@@ -777,14 +784,20 @@ V['compra-multi'] = (st) => {
       };
       $('#f-cm').onsubmit = async (e) => {
         e.preventDefault(); const n = leer();
-        const ls = n.lineas.filter((l) => l.mp || l.cant);
+        /* Ningún ítem se descarta en silencio (revisión 29/12/2026): uno con solo precio o marca también se revisa. */
+        const lk = n.lineas.map((l, k) => ({ l, k })).filter(({ l }) => l.mp || String(l.cant).trim() || String(l.precio).trim() || l.marca.trim()); const ls = lk.map((x) => x.l);
         if (!ls.length) { toast('Cargá al menos un ítem', 'err'); return; }
-        for (const [k, l] of ls.entries()) { if (!mpPor(l.mp)) { toast(`Ítem ${k + 1}: elegí la materia prima`, 'err'); return; } if (!(numIn(l.cant) > 0)) { toast(`Ítem ${k + 1}: la cantidad tiene que ser mayor que cero`, 'err'); return; } }
+        for (const { k, l } of lk) { if (!mpPor(l.mp)) { toast(`Ítem ${k + 1}: elegí la materia prima`, 'err'); return; } if (!(numIn(l.cant) > 0)) { toast(`Ítem ${k + 1}: la cantidad tiene que ser mayor que cero`, 'err'); return; } }
+        const sinP = lk.filter(({ l }) => !(numIn(l.precio) > 0));
+        const grabar = async () => {
+        const f = $('#f-cm'); if (!f || f.dataset.busy) return; f.dataset.busy = '1';
         let comp = null;
-        try { comp = await FOTOS.guardar(); } catch (er) { toast('No se pudo guardar la foto en este dispositivo', 'err'); return; }
+        try { comp = await FOTOS.guardar(); } catch (er) { delete f.dataset.busy; toast('No se pudo guardar la foto en este dispositivo', 'err'); return; }
         const rid = uid('rc'); const ahora = new Date().toISOString();
         for (const l of ls) { const m = mpPor(l.mp); S.compras.push({ id: uid('co'), mp: m.id, marca: l.marca.trim(), ...cantBase(m, numIn(l.cant), l.u || unidadesDe(m)[0][0]), precio: numIn(l.precio), fecha: n.fecha, nota: n.nota.trim(), recibo: rid, proveedor: n.proveedor.trim(), compTipo: n.tipo, compNro: n.nro.trim(), ...(comp ? { comprobante: comp } : {}), creado: ahora }); }
         guardar(); toast(`Compra guardada: ${ls.length} ${ls.length === 1 ? 'ítem' : 'ítems'}. Stock y precios actualizados.`, 'ok'); pila.pop(); reemplazar('recibo-ver', { id: rid });
+        };
+        if (sinP.length) confirmar('Falta el precio', `${sinP.length === ls.length ? (ls.length === 1 ? 'El ítem no tiene' : 'Ningún ítem tiene') : 'Ítem ' + sinP.map((x) => x.k + 1).join(', ') + (sinP.length === 1 ? ' no tiene' : ' no tienen')} precio. Se guarda igual, y para el costo se sigue usando el precio de la compra anterior. Podés ponérselo después con Modificar.`, 'Guardar sin precio', () => setTimeout(grabar, 50)); else grabar();
       };
     } };
 };
@@ -2387,7 +2400,7 @@ V.reservas = (st) => {
       const leer = () => ({ cliente: $('#rs-cl').value, retiro: $('#rs-r').value, nota: $('#rs-n').value, items: d.items.map((x, k) => ({ helado: $('#rs-h-' + k).value, envase: $('#rs-e-' + k).value, cantidad: $('#rs-c-' + k).value })) });
       const ver = () => d.items.forEach((x, k) => { const h = $('#rs-h-' + k).value, e = $('#rs-e-' + k).value; $('#rs-s-' + k).textContent = h ? `Stock ${stockHelado(h, e)} · ya reservados ${reservado(h, e)} · disponible ${stockHelado(h, e) - reservado(h, e)}` : ''; });
       ['change', 'input'].forEach((ev) => $('#f-rs').addEventListener(ev, ver)); ver();
-      $('#rs-add').onclick = () => { const n = leer(); n.items.push({ helado: '', envase: 'pote', cantidad: '' }); reemplazar('reservas', { d: n }); };
+      $('#rs-add').onclick = () => { const n = leer(); n.items.push({ helado: '', envase: n.items.at(-1)?.envase || 'pote', cantidad: '' }); reemplazar('reservas', { d: n, foco: '#rs-h-' + (n.items.length - 1) }); };
       $('#f-rs').onsubmit = (e) => {
         e.preventDefault(); const n = leer(); const cl = n.cliente.trim(); if (!cl) { toast('Poné a nombre de quién', 'err'); return; }
         const its = n.items.filter((i) => i.helado || String(i.cantidad).trim());
@@ -2433,7 +2446,7 @@ V['venta-gastro'] = (st) => {
       const tot = () => { const n = leer(); const t = n.lineas.reduce((a, l) => a + (precioVigente(l.envase, n.fecha)?.precio || 0) * (parseInt(l.cantidad) || 0), 0); $('#vg-tot').textContent = t ? 'Total: ' + fPesos(t) : ''; };
       $('#f-vg').addEventListener('input', tot); tot();
       document.querySelectorAll('#f-vg select, #vg-f').forEach((x) => x.addEventListener('change', () => reemplazar('venta-gastro', { grupo: st.grupo, d: leer() })));
-      $('#vg-add').onclick = () => { const n = leer(); n.lineas.push({ helado: '', envase: n.lineas.at(-1)?.envase || 'balde', cantidad: '' }); reemplazar('venta-gastro', { grupo: st.grupo, d: n }); };
+      $('#vg-add').onclick = () => { const n = leer(); n.lineas.push({ helado: '', envase: n.lineas.at(-1)?.envase || 'balde', cantidad: '' }); reemplazar('venta-gastro', { grupo: st.grupo, d: n, foco: `[data-k="${n.lineas.length - 1}"][data-f="helado"]` }); };
       document.querySelectorAll('[data-del]').forEach((x) => (x.onclick = () => { const n = leer(); n.lineas.splice(+x.dataset.del, 1); if (!n.lineas.length) n.lineas.push({ helado: '', envase: 'balde', cantidad: '' }); reemplazar('venta-gastro', { grupo: st.grupo, d: n }); }));
       $('#f-vg').onsubmit = (e) => {
         e.preventDefault();
@@ -2565,7 +2578,7 @@ V.cierre = (st) => {
   } else {
     const q = (st.q || '').trim();
     const lista = hs.filter((h) => !q || norm(h.nombre).includes(norm(q))).sort((a, b) => pos(a.id) - pos(b.id) || a.nombre.localeCompare(b.nombre));
-    const visible = (h, e) => e.id === 'pote' || cnt(tab, h.id, e.id) > 0 || st.todos;
+    const visible = (h, e) => e.id === 'pote' || cnt(tab, h.id, e.id) > 0 || esp(h.id, e.id) > 0 || st.todos; /* revisión 29/12/2026: si la app espera baldes o potecitos de ese sabor, el renglón aparece solo */
     body = `<p class="hint">Contá lo que hay en el <b>${lugarNom(tab)}</b> con − y +. Los sabores van en el orden del freezer (<button type="button" class="linkbtn" data-go="orden-conteo">cambiar el orden</button>). Se guarda solo.</p>
       <input id="ci-q" type="search" placeholder="Buscar sabor…" value="${esc(q)}" autocomplete="off" style="margin-bottom:8px">
       <div class="ci-list">${lista.map((h) => `<div class="card ci-card ${tieneAca(tab, h) ? 'ci-ok' : ''}" data-h="${h.id}"><div class="ci-head"><span class="ci-nom">${esc(h.nombre)}</span><small class="mut">esperado: ${ENVASES.filter((e) => esp(h.id, e.id)).map((e) => nEnv(esp(h.id, e.id), e.id)).join(' · ') || '0'}</small></div>
