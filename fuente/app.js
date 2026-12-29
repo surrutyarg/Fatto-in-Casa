@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v159';
+const APP_VERSION = '2.1 (etapa 3) · v160';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -214,13 +214,24 @@ let pila = [{ v: 'inicio' }];
 const vista = () => pila[pila.length - 1];
 function ir(v, datos = {}) { pila.push({ v, ...datos }); render(); window.scrollTo(0, 0); }
 function atras() { if (pila.length > 1) pila.pop(); render(); window.scrollTo(0, 0); }
+/* Atrás con un formulario a medio cargar (pedido del usuario 29/12/2026): pregunta antes de salir. Solo el Atrás que toca él
+   (el de arriba y el del celular); después de guardar, la app vuelve sin preguntar. Las pantallas que se guardan solas no preguntan. */
+let SUCIO = false, MANTENER_SUCIO = false;
+const AUTOGUARDA = new Set(['cierre', 'cierre-prov', 'conteo-mp', 'orden-conteo', 'respaldo']);
+function marcarSucio(e) { const t = e.target; if (!t || !t.closest || !t.closest('#main') || t.type === 'search' || !t.closest('form, .form') || AUTOGUARDA.has(vista().v)) return; SUCIO = true; }
+document.addEventListener('input', marcarSucio); document.addEventListener('change', marcarSucio);
+function atrasUsuario() {
+  if (!SUCIO) { atras(); return; }
+  confirmar('¿Salir sin guardar?', 'Cargaste datos en esta pantalla y todavía no los guardaste. Si salís, se pierden.', 'Salir sin guardar', () => { SUCIO = false; atras(); }, true);
+  const no = $('#m-no'); if (no) no.textContent = 'Seguir cargando';
+}
 /* Botón Atrás del celular (pedido del usuario 6/12/2026): vuelve a la pantalla anterior de la app; en Inicio pide un segundo toque para salir. */
 let atrasSalir = 0;
 try { history.replaceState({ fatto: 'base' }, ''); history.pushState({ fatto: 'guarda' }, ''); } catch (e) {}
 window.addEventListener('popstate', () => {
   const m = $('#modal');
   if (m && !m.hidden) { m.hidden = true; history.pushState({ fatto: 'guarda' }, ''); return; }
-  if (pila.length > 1) { atras(); history.pushState({ fatto: 'guarda' }, ''); return; }
+  if (pila.length > 1) { atrasUsuario(); history.pushState({ fatto: 'guarda' }, ''); return; }
   if (driveSinGuardar() && !SALIR_IGUAL) { history.pushState({ fatto: 'guarda' }, ''); modalSalir(); return; } /* pedido del usuario 22/12/2026: no salir sin guardar en Drive */
   if (Date.now() - atrasSalir < 2500) { history.back(); return; }
   /* Pedido del usuario 24/12/2026: a veces la cerraba sin querer. Atrás en Inicio pregunta en un cartel; solo sale con el botón. */
@@ -256,7 +267,7 @@ function modalSalir(alAbrir) {
 /* En la PC (y en el navegador): cerrar la ventana con cambios sin subir pide confirmación (el texto lo pone el navegador). */
 window.addEventListener('beforeunload', (e) => { if (driveSinGuardar() && !SALIR_IGUAL && navigator.onLine !== false) { e.preventDefault(); e.returnValue = ''; } });
 /* Al redibujar el mismo formulario (elegir un sabor, agregar un ítem) no se vuelve arriba de todo (revisión 29/12/2026: en el celular se perdía dónde estaba). */
-function reemplazar(v, datos = {}) { const mismo = pila[pila.length - 1]?.v === v && 'd' in datos, y = window.scrollY; const foco = datos.foco; delete datos.foco; pila[pila.length - 1] = { v, ...datos }; render(); window.scrollTo(0, mismo ? y : 0);
+function reemplazar(v, datos = {}) { const mismo = pila[pila.length - 1]?.v === v && 'd' in datos, y = window.scrollY; const foco = datos.foco; delete datos.foco; pila[pila.length - 1] = { v, ...datos }; MANTENER_SUCIO = mismo; render(); window.scrollTo(0, mismo ? y : 0);
   if (foco) { const el = document.querySelector(foco); if (el) { el.focus({ preventScroll: true }); el.scrollIntoView({ block: 'nearest' }); } } }
 
 function toast(msg, tipo = '') {
@@ -299,30 +310,33 @@ V.inicio = () => {
     ${basesPend ? `<button class="aviso" data-go="producir" data-tab="helado"><b>${basesPend} ${basesPend === 1 ? 'base hecha espera' : 'bases hechas esperan'}</b> convertirse en helado.</button>` : ''}
     <h2 class="sec">Recetas y datos</h2>
     <div class="list">
+      <button class="li" data-go="mps"><span>Materias primas</span><span class="mut">${S.mps.length}</span></button>
       <button class="li" data-go="bases"><span>Bases</span><span class="mut">${basesActivas().length} activas</span></button>
       <button class="li" data-go="helados"><span>Helados terminados</span><span class="mut">${(() => { const n = S.helados.filter((h) => h.activa !== false).length; return n === 1 ? '1 cargado' : n + ' cargados'; })()}</span></button>
-      <button class="li" data-go="mps"><span>Materias primas</span><span class="mut">${S.mps.length}</span></button>
+      <button class="li" data-go="historial"><span>Historial de producciones</span><span class="mut">${prodsValidas().length}</span></button>
+      <button class="li" data-go="reportes"><span>Reportes</span><span class="mut">producción, ventas, compras y mermas</span></button>
+      <button class="li" data-go="reportes-guardados"><span>Reportes guardados</span><span class="mut">stock semanal y conteo mensual · PDF</span></button>
+      <button class="li" data-go="compras-lista"><span>Lista de compras</span><span class="mut">semana y próximas 4</span></button>
+      <button class="li" data-go="respaldo"><span>Respaldo</span><span class="mut ${dias === null || dias > 7 ? 'warn-t' : ''}">${ult ? 'Último: ' + fFecha(ult) : 'Sin respaldo todavía'}</span></button>
+    </div>
+    <details class="in-mas" id="in-mas"${localStorage.getItem('fatto-inicio-mas') === '1' ? ' open' : ''}><summary class="sec" style="cursor:pointer">Más ▾ <small class="mut" style="text-transform:none;letter-spacing:0;font-weight:400">tocá para ver costos, precios, pesajes, mermas y más</small></summary>
+    <div class="list">
       <button class="li" data-go="costos"><span>Costos y márgenes</span><span class="mut">por sabor y envase</span></button>
       <button class="li" data-go="nutri"><span>Información nutricional</span><span class="mut">rótulo y balance técnico</span></button>
       <button class="li" data-go="precios"><span>Precios de venta</span><span class="mut">${(() => { const p = precioVigente('pote', hoy()); return p ? 'Pote ' + fPesos(p.precio) : 'sin cargar'; })()}</span></button>
       <button class="li" data-go="hist-ventas"><span>Historial de ventas 2021-2026</span><span class="mut">${HIST ? fNum(HIST.filas.length) + ' registros' : 'sin importar'}</span></button>
       <button class="li" data-go="plan"><span>Plan de producción</span><span class="mut">${planDe(lunesDe(hoy()))?.confirmado ? 'semana confirmada' : 'provisorio'}</span></button>
-      <button class="li" data-go="compras-lista"><span>Lista de compras</span><span class="mut">semana y próximas 4</span></button>
       <button class="li" data-go="stock-1dic"><span>Stock inicial</span><span class="mut ${(() => { const l = lotesIni(); return l.some((c) => c.cantidad > 0 && !(c.precio > 0)) ? 'warn-t' : ''; })()}">${(() => { const l = lotesIni(); const sp = l.filter((c) => c.cantidad > 0 && !(c.precio > 0)).length; return l.length ? l.length + ' insumos' + (sp ? ', ' + sp + ' sin precio' : '') : 'cargar lo que había al 1/12'; })()}</span></button>
       <button class="li" data-go="reportes" data-tipo="resultados"><span>Hoja de resultados</span><span class="mut">dónde ganás y dónde ajustar</span></button>
-      <button class="li" data-go="reportes-guardados"><span>Reportes guardados</span><span class="mut">stock semanal y conteo mensual · PDF</span></button>
-      <button class="li" data-go="reportes"><span>Reportes</span><span class="mut">producción, ventas, compras y mermas</span></button>
       <button class="li" data-go="gastos"><span>Gastos fijos</span><span class="mut">luz, gas, alquiler, sueldos</span></button>
       <button class="li" data-go="mermas"><span>Mermas</span><span class="mut">por sabor y por mes</span></button>
       <button class="li" data-go="envases-peso"><span>Pesaje de envases</span><span class="mut">${ENVASES.map((e) => { const t = promTara(e.id); return e.col + ' ' + (t ? fNum(t.g, 1) + ' g' : '–'); }).join(' · ')}</span></button>
       <button class="li" data-go="informe-pesos"><span>Pesos promedio por sabor</span><span class="mut">pote, balde, potecito · PDF ›</span></button>
       <button class="li" data-go="huevos"><span>Pesaje de huevos</span><span class="mut">huevo ${fNum(promHuevo('entero').g, 1)} g · yema ${fNum(promHuevo('yema').g, 1)} g</span></button>
-      <button class="li" data-go="historial"><span>Historial de producciones</span><span class="mut">${prodsValidas().length}</span></button>
-      <button class="li" data-go="respaldo"><span>Respaldo</span><span class="mut ${dias === null || dias > 7 ? 'warn-t' : ''}">${ult ? 'Último: ' + fFecha(ult) : 'Sin respaldo todavía'}</span></button>
-    </div>
+    </div></details>
     ${S.config.drive?.conectado ? (driveSinGuardar() ? `<button class="btn primary wide" id="in-gc" style="margin-top:14px">Guardar en Drive para poder cerrar</button><button class="btn ghost wide" disabled>Cerrar la app</button>` : `<button class="btn ghost wide" id="in-cerrar" style="margin-top:14px">Cerrar la app <small class="mut">(todo guardado en Drive${S.config.drive.ultimaSubida ? ' el ' + fFecha(S.config.drive.ultimaSubida.slice(0, 10)) + ' ' + new Date(S.config.drive.ultimaSubida).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) : ''})</small></button>`) : ''}
     <p class="foot">Versión ${APP_VERSION}. Los datos se guardan en este dispositivo${S.config.drive?.ultimaSubida ? ' y en tu Drive' : ''}.</p>`,
-    after() { const d = $('#in-drive'); if (d) d.onclick = () => sincronizarDrive(); const g = $('#in-gc'); if (g) g.onclick = () => sincronizarDrive(() => cerrarApp()); const c = $('#in-cerrar'); if (c) c.onclick = cerrarApp; } };
+    after() { const mas = $('#in-mas'); if (mas) mas.ontoggle = () => { try { localStorage.setItem('fatto-inicio-mas', mas.open ? '1' : '0'); } catch (e) {} }; const d = $('#in-drive'); if (d) d.onclick = () => sincronizarDrive(); const g = $('#in-gc'); if (g) g.onclick = () => sincronizarDrive(() => cerrarApp()); const c = $('#in-cerrar'); if (c) c.onclick = cerrarApp; } };
 };
 
 /* ----- Stock ----- */
@@ -477,7 +491,7 @@ V.compras = () => {
   const usado = consumosPorCompra();
   const cs = S.compras.filter((c) => !c.anulada).sort((a, b) => (b.fecha + b.creado).localeCompare(a.fecha + a.creado)).slice(0, 60);
   return { titulo: 'Compras', html: `
-    <div class="row-btns"><button class="btn primary" data-go="compra-nueva">Registrar compra</button><button class="btn ghost" data-go="compra-multi">Varios ítems (un recibo)</button></div>
+    <button class="btn primary wide" data-go="compra-multi">Registrar compra</button>
     <button class="li" data-go="compras-resumen"><span>Resumen de compras</span><span class="mut">semana, mes, temporada · PDF y Excel ›</span></button>
     <p class="hint">Cada compra es un lote: guarda la marca y el precio. Las producciones usan primero el lote más viejo.</p>
     ${(() => { const hg = comprasHuevoEnGramos(); return hg.length ? `<div class="note warn"><b>${hg.length === 1 ? 'Una compra de huevos quedó' : hg.length + ' compras de huevos quedaron'} en gramos</b> (como "${esc(HUEVOS.entero.nombre)}" o "Yema"). Los huevos se compran como <b>Huevos</b>, en unidades. Abrila, tocá Modificar, elegí "Huevos" y poné la cantidad en unidades:<br>${hg.map((c) => `<button class="chip" data-go="compra-ver" data-id="${c.id}">${fFecha(c.fecha)} · ${fCant(c.cantidad, 'g')}</button>`).join(' ')}</div>` : ''; })()}
@@ -727,7 +741,7 @@ V['compra-multi'] = (st) => {
   const d = st.d || { proveedor: '', fecha: hoy(), tipo: 'factura', nro: '', nota: '', lineas: [{ mp: '', marca: '', cant: '', u: '', precio: '' }] };
   const mopts = (sel) => `<option value="">Elegí…</option>` + [...S.mps].filter((m) => seCompra(m, sel)).sort((a, b) => a.nombre.localeCompare(b.nombre)).map((m) => `<option value="${m.id}" ${m.id === sel ? 'selected' : ''}>${esc(m.nombre)}</option>`).join('');
   const provs = [...new Set(S.compras.map((c) => c.proveedor).filter(Boolean))];
-  return { titulo: 'Compra con varios ítems', html: `
+  return { titulo: 'Registrar compra', html: `
     <form id="f-cm" class="form">
       <label for="cm-foto">Foto del recibo o factura (opcional)</label><input id="cm-foto" type="file" accept="image/*,application/pdf" multiple>
       <p class="hint" id="cm-foto-h">Fotos para todo el recibo: si es un ticket largo, sacá varias, en orden.</p>
@@ -740,11 +754,12 @@ V['compra-multi'] = (st) => {
       <label for="cm-nro">Número de comprobante (opcional)</label><input id="cm-nro" value="${esc(d.nro)}" autocomplete="off">
       ${d.lineas.map((l, k) => { const m = mpPor(l.mp); const us = unidadesDe(m); return `<fieldset><legend>Ítem ${k + 1}</legend>
         ${l.ia ? `<p class="hint">Leído: «${esc(l.ia.texto || '…')}»</p>${l.ia.duda ? `<p class="note warn">Revisar: ${esc(l.ia.duda)}</p>` : ''}` : ''}
-        <label for="cm-mp-${k}">Materia prima</label><select id="cm-mp-${k}" data-k="${k}" class="cm-mp">${mopts(l.mp)}</select>
+        <label for="cm-mp-${k}">Materia prima</label><select id="cm-mp-${k}" data-k="${k}" class="cm-mp">${mopts(l.mp)}<option value="__nueva">+ Nueva materia prima…</option></select>
         <label for="cm-ma-${k}">Marca</label><input id="cm-ma-${k}" value="${esc(l.marca)}" list="marcas" autocomplete="off">
         <div class="three"><div><label for="cm-c-${k}">Cantidad</label><input id="cm-c-${k}" inputmode="decimal" value="${esc(l.cant)}" autocomplete="off"></div>
-        <div><label for="cm-u-${k}">Unidad</label><select id="cm-u-${k}">${us.map(([v, t]) => `<option value="${v}" ${l.u === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
+        <div><label for="cm-u-${k}">Unidad</label><select id="cm-u-${k}" class="cm-u" data-k="${k}">${us.map(([v, t]) => `<option value="${v}" ${l.u === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}${m ? '<option value="otro-env">otro envase…</option>' : ''}</select></div>
         <div><label for="cm-p-${k}">Precio ($)</label><input id="cm-p-${k}" inputmode="decimal" value="${esc(l.precio)}" autocomplete="off"></div></div>
+        <p class="hint cm-pk" id="cm-pk-${k}"></p>
         ${d.lineas.length > 1 ? `<button type="button" class="linkbtn cm-del" data-k="${k}">Quitar este ítem</button>` : ''}</fieldset>`; }).join('')}
       <datalist id="marcas">${[...new Set(S.compras.map((c) => c.marca).filter(Boolean))].map((m) => `<option value="${esc(m)}">`).join('')}</datalist>
       <button type="button" class="btn ghost" id="cm-add">Agregar otro ítem</button>
@@ -756,7 +771,26 @@ V['compra-multi'] = (st) => {
       const leer = () => ({ proveedor: $('#cm-pv').value, fecha: $('#cm-f').value, tipo: $('#cm-t').value, nro: $('#cm-nro').value, nota: $('#cm-n').value, lineas: d.lineas.map((l0, k) => ({ mp: $('#cm-mp-' + k).value, marca: $('#cm-ma-' + k).value, cant: $('#cm-c-' + k).value, u: $('#cm-u-' + k).value, precio: $('#cm-p-' + k).value, ...(l0.ia ? { ia: l0.ia } : {}) })) });
       const tot = () => { const n = leer(); const t = n.lineas.reduce((a, l) => a + numIn(l.precio), 0); $('#cm-tot').innerHTML = `Total del recibo: ${fPesos(t)} (${n.lineas.length} ${n.lineas.length === 1 ? 'ítem' : 'ítems'})` + (IA?.total ? (Math.abs(IA.total - t) < 1 ? ' <span class="ok-t">· coincide con el total leído</span>' : ` <span class="warn-t">· el comprobante dice ${fPesos(IA.total)}: revisá</span>`) : ''); };
       $('#f-cm').addEventListener('input', tot); tot();
-      document.querySelectorAll('.cm-mp').forEach((s) => (s.onchange = () => { const n = leer(); const k = +s.dataset.k; n.lineas[k].u = unidadesDe(mpPor(n.lineas[k].mp))[0]?.[0] || ''; reemplazar('compra-multi', { d: n, fotos: FL, ia: IA, foco: '#cm-c-' + k }); }));
+      /* Una sola pantalla de compra (pedido del usuario 29/12/2026): lo que tenía "Registrar compra" de a un ítem también está acá. */
+      const pk = () => leer().lineas.forEach((l, k) => { const el = $('#cm-pk-' + k), m = mpPor(l.mp), c = numIn(l.cant), pr = numIn(l.precio); if (!el) return; if (!m || !(c > 0) || !(pr > 0) || !l.u || l.u === 'otro-env') { el.textContent = ''; return; } const g = cantBase(m, c, l.u).cantidad; el.textContent = m.unidad === 'unidad' ? `${fCant(g, 'unidad')} · ${fPesos(pr / g)} por unidad` : `${fCant(g, m.unidad)} · ${fPesos((pr / g) * 1000)} por ${m.unidad === 'ml' ? 'litro' : 'kg'}`; });
+      $('#f-cm').addEventListener('input', pk); $('#f-cm').addEventListener('change', pk); pk();
+      const nuevaMp = (k) => { const n0 = leer(); n0.lineas[k].mp = ''; confirmar('Nueva materia prima', `<label for="nm-n" style="display:block">Nombre</label><input id="nm-n" style="width:100%" autocomplete="off" placeholder="ej.: Coco rallado"><label for="nm-u" style="display:block;margin-top:8px">Se maneja en</label><select id="nm-u" style="width:100%"><option value="g">kilos</option><option value="ml">litros</option><option value="unidad">unidades</option></select>`, 'Agregar', () => {
+          const nom = (document.getElementById('nm-n')?.value || '').trim(), u = document.getElementById('nm-u')?.value || 'g';
+          if (!nom) { toast('Escribí el nombre de la materia prima', 'err'); reemplazar('compra-multi', { d: n0, fotos: FL, ia: IA }); return; }
+          const ex = S.mps.find((m) => m.nombre.toLowerCase() === nom.toLowerCase() || (m.alias || []).some((a) => a.toLowerCase() === nom.toLowerCase()));
+          let id = ex?.id; if (!ex) { id = uid('mp'); S.mps.push({ id, nombre: nom, alias: [], unidad: u, controlStock: true, minimo: 0, unificado: false, nota: '', creado: new Date().toISOString() }); guardar(); toast('Materia prima agregada', 'ok'); } else toast(`Ya existía: ${ex.nombre}`);
+          n0.lineas[k].mp = id; n0.lineas[k].u = unidadesDe(mpPor(id))[0]?.[0] || ''; reemplazar('compra-multi', { d: n0, fotos: FL, ia: IA, foco: '#cm-c-' + k }); });
+        setTimeout(() => document.getElementById('nm-n')?.focus(), 50); };
+      const otroEnv = (k) => { const n0 = leer(); const m = mpPor(n0.lineas[k].mp); n0.lineas[k].u = unidadesDe(m)[0]?.[0] || ''; const ub = m.unidad === 'g' ? [['kg', 'kg'], ['g', 'g']] : m.unidad === 'ml' ? [['l', 'litros'], ['ml', 'ml']] : [['unidad', 'unidades']];
+        confirmar('¿En qué envase vino?', `<label for="oe-n" style="display:block">Envase</label><input id="oe-n" style="width:100%" list="envs-c" autocomplete="off" placeholder="ej.: bolsa"><datalist id="envs-c">${['bolsa', 'caja', 'bidón', 'balde', 'lata', 'paquete', 'botella', 'sachet', 'maple', 'frasco', 'pote'].map((x) => `<option value="${x}">`).join('')}</datalist><label for="oe-c" style="display:block;margin-top:8px">Cuánto trae cada uno</label><div style="display:flex;gap:6px"><input id="oe-c" inputmode="decimal" style="flex:1;min-width:0" autocomplete="off" placeholder="ej.: 25"><select id="oe-u">${ub.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></div><p class="hint">Queda guardado en "Cómo viene" de ${esc(m.nombre)}.</p>`, 'Usar este envase', () => {
+          const nom = (document.getElementById('oe-n')?.value || '').trim().toLowerCase(), q = numIn(document.getElementById('oe-c')?.value), u = document.getElementById('oe-u')?.value;
+          if (!nom || !(q > 0)) { toast('Escribí el envase y cuánto trae cada uno', 'err'); reemplazar('compra-multi', { d: n0, fotos: FL, ia: IA }); return; }
+          const cant = u === 'kg' || u === 'l' ? q * 1000 : q; let i = presDe(m).findIndex((x) => x.nombre === nom && x.cant === cant);
+          if (i < 0) { m.presentacionesHist = [...(m.presentacionesHist || []), { hasta: new Date().toISOString(), presentaciones: m.presentaciones || [] }]; m.presentaciones = [...presDe(m), { nombre: nom, cant }]; guardar(); i = presDe(m).length - 1; }
+          n0.lineas[k].u = 'pres:' + i; reemplazar('compra-multi', { d: n0, fotos: FL, ia: IA, foco: '#cm-c-' + k }); });
+        setTimeout(() => document.getElementById('oe-n')?.focus(), 50); };
+      document.querySelectorAll('.cm-u').forEach((s) => s.addEventListener('change', () => { if (s.value === 'otro-env') otroEnv(+s.dataset.k); }));
+      document.querySelectorAll('.cm-mp').forEach((s) => (s.onchange = () => { if (s.value === '__nueva') { nuevaMp(+s.dataset.k); return; } const n = leer(); const k = +s.dataset.k; n.lineas[k].u = unidadesDe(mpPor(n.lineas[k].mp))[0]?.[0] || ''; reemplazar('compra-multi', { d: n, fotos: FL, ia: IA, foco: '#cm-c-' + k }); }));
       $('#cm-add').onclick = () => { const n = leer(); n.lineas.push({ mp: '', marca: '', cant: '', u: '', precio: '' }); reemplazar('compra-multi', { d: n, fotos: FL, ia: IA, foco: '#cm-mp-' + (n.lineas.length - 1) }); };
       document.querySelectorAll('.cm-del').forEach((b) => (b.onclick = () => { const n = leer(); n.lineas.splice(+b.dataset.k, 1); reemplazar('compra-multi', { d: n, fotos: FL, ia: IA }); }));
       const FOTOS = fotosForm('#cm-foto', '#cm-foto-h', FL);
@@ -787,7 +821,7 @@ V['compra-multi'] = (st) => {
         /* Ningún ítem se descarta en silencio (revisión 29/12/2026): uno con solo precio o marca también se revisa. */
         const lk = n.lineas.map((l, k) => ({ l, k })).filter(({ l }) => l.mp || String(l.cant).trim() || String(l.precio).trim() || l.marca.trim()); const ls = lk.map((x) => x.l);
         if (!ls.length) { toast('Cargá al menos un ítem', 'err'); return; }
-        for (const { k, l } of lk) { if (!mpPor(l.mp)) { toast(`Ítem ${k + 1}: elegí la materia prima`, 'err'); return; } if (!(numIn(l.cant) > 0)) { toast(`Ítem ${k + 1}: la cantidad tiene que ser mayor que cero`, 'err'); return; } }
+        for (const { k, l } of lk) { if (!mpPor(l.mp)) { toast(`Ítem ${k + 1}: elegí la materia prima`, 'err'); return; } if (!(numIn(l.cant) > 0)) { toast(`Ítem ${k + 1}: la cantidad tiene que ser mayor que cero`, 'err'); return; } if (l.u === 'otro-env') { toast(`Ítem ${k + 1}: elegí la unidad`, 'err'); return; } }
         const sinP = lk.filter(({ l }) => !(numIn(l.precio) > 0));
         const grabar = async () => {
         const f = $('#f-cm'); if (!f || f.dataset.busy) return; f.dataset.busy = '1';
@@ -795,7 +829,7 @@ V['compra-multi'] = (st) => {
         try { comp = await FOTOS.guardar(); } catch (er) { delete f.dataset.busy; toast('No se pudo guardar la foto en este dispositivo', 'err'); return; }
         const rid = uid('rc'); const ahora = new Date().toISOString();
         for (const l of ls) { const m = mpPor(l.mp); S.compras.push({ id: uid('co'), mp: m.id, marca: l.marca.trim(), ...cantBase(m, numIn(l.cant), l.u || unidadesDe(m)[0][0]), precio: numIn(l.precio), fecha: n.fecha, nota: n.nota.trim(), recibo: rid, proveedor: n.proveedor.trim(), compTipo: n.tipo, compNro: n.nro.trim(), ...(comp ? { comprobante: comp } : {}), creado: ahora }); }
-        guardar(); toast(`Compra guardada: ${ls.length} ${ls.length === 1 ? 'ítem' : 'ítems'}. Stock y precios actualizados.`, 'ok'); pila.pop(); reemplazar('recibo-ver', { id: rid });
+        guardar(); toast(`Compra guardada: ${ls.length} ${ls.length === 1 ? 'ítem' : 'ítems'}. Stock y precios actualizados.`, 'ok'); reemplazar('recibo-ver', { id: rid });
         };
         if (sinP.length) confirmar('Falta el precio', `${sinP.length === ls.length ? (ls.length === 1 ? 'El ítem no tiene' : 'Ningún ítem tiene') : 'Ítem ' + sinP.map((x) => x.k + 1).join(', ') + (sinP.length === 1 ? ' no tiene' : ' no tienen')} precio. Se guarda igual, y para el costo se sigue usando el precio de la compra anterior. Podés ponérselo después con Modificar.`, 'Guardar sin precio', () => setTimeout(grabar, 50)); else grabar();
       };
@@ -4621,7 +4655,7 @@ V.bloqueo = () => {
     } };
 };
 function render() {
-  KGH = new Map();
+  KGH = new Map(); SUCIO = MANTENER_SUCIO && SUCIO; MANTENER_SUCIO = false;
   if (bloqueo() && !DESBLOQUEADA) { pantallaBloqueo(); return; }
   const st = vista();
   let out;
@@ -4644,7 +4678,7 @@ document.addEventListener('click', (e) => {
   if (d.ver) d.ver = +d.ver;
   ir(v, d);
 });
-document.getElementById('back').onclick = atras;
+document.getElementById('back').onclick = atrasUsuario;
 window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#modal').hidden) $('#modal').hidden = true; });
 
 /* Unificaciones confirmadas por el usuario el 2/12/2026 (para datos guardados antes) */
