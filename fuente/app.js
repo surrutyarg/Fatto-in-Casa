@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v157';
+const APP_VERSION = '2.1 (etapa 3) · v158';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -1555,7 +1555,9 @@ function prodHelado(st, seg) {
       <p class="hint">Este sabor descuenta la base que usa; lo que sobra queda para otro sabor. Cuando termines con esa base, cerrala: lo que quede es merma y se reparte entre todos los sabores.</p></fieldset>
       ${ls.length ? `<p class="lbl">Extras de ${esc(h.nombre)}</p><div class="list">${ls.map((l, k) => `<div class="li static"><span>${esc(mpNombre(l.mp))}${l.lotes.length ? `<small class="mut"> · ${esc(l.lotes.map((x) => marcaDe(x.compra)).join(' + '))}</small>` : ''}</span><span class="qty"><input class="px-x" id="ph-x-${k}" data-k="${k}" inputmode="decimal" aria-label="${esc(mpNombre(l.mp))} real" value="${l.g}" style="width:6em;text-align:right"> ${l.unidad}</span></div>`).join('')}</div><p class="hint">La fórmula indica ${h.extras.map((x) => fCant(x.cant, mpPor(x.mp)?.unidad || 'g') + ' de ' + esc(mpNombre(x.mp))).join(', ')} por tanda; se propone según las tandas que van a este sabor. <b>Si pusiste otra cantidad, corregila acá</b>: se descuenta del stock y entra en el costo y la merma.</p>` : ''}
       <fieldset><legend>Envases llenados</legend>
-      <div class="three">${ENVASES.map((e) => `<div><label for="ph-e-${e.id}">${e.corto}</label><input id="ph-e-${e.id}" class="ph-env" inputmode="numeric" placeholder="0" autocomplete="off"></div>`).join('')}</div>
+      <p class="hint">Cuántos hiciste de cada envase y, al lado, el peso total de esos envases llenos (<b>con el envase</b>). El peso es opcional.</p>
+      ${ENVASES.map((e) => { const t = promTara(e.id); return `<p class="lbl">${e.nombre} <small class="mut">${t ? '· vacío ' + fNum(t.g, 1) + ' g' : '· falta pesar el envase vacío'}</small></p><div class="ph-vs" id="ph-vs-${e.id}" data-e="${e.id}"></div><p class="hint" id="ph-wi-${e.id}"></p>`; }).join('')}
+      <p class="hint">Con los pesos sale el peso promedio de cada sabor (descuenta el envase vacío de Inicio → Pesaje de envases).</p>
       <p class="hint" id="ph-esp"></p></fieldset>
       <fieldset><legend>Resto de helado</legend>
       ${restosDisponibles(h.id).map((r) => `<label class="check"><input type="checkbox" class="rs-sel" value="${r.id}" checked> Usar el resto guardado, lote ${loteDe(r)} <small class="mut">(${fG(restoG(r))})</small></label>`).join('')}
@@ -1566,9 +1568,6 @@ function prodHelado(st, seg) {
       <button type="button" class="btn ghost" id="ph-add">Agregar otro sabor</button>
       <p class="hint">Ej.: 2 tandas de Base Chocolate → 2 baldes de Chocolate y 1 balde de Chocolate con Almendras. Los extras del otro sabor se calculan por la parte de tanda que le toca (podés corregirlos). La merma se calcula sobre el total.</p></fieldset>
       <p class="big-name" id="ph-merma"></p>
-      <details open><summary><b>Pesar envases llenos</b> (para el peso promedio del sabor)</summary>
-      <p class="hint">Pesá varios envases llenos juntos, <b>con el envase</b>, y anotá cuántos y el peso total. La app descuenta el peso de los envases vacíos (Inicio → Pesaje de envases).</p>
-      ${ENVASES.map((e) => { const t = promTara(e.id); return `<p class="lbl">${e.nombre} <small class="mut">${t ? '· vacío ' + fNum(t.g, 1) + ' g' : '· falta pesar el envase vacío'}</small></p><div class="two"><div><label for="ph-wn-${e.id}">Cuántos</label><input id="ph-wn-${e.id}" inputmode="numeric" autocomplete="off" placeholder="ej.: 10"></div><div><label for="ph-wg-${e.id}">Peso total (g)</label><input id="ph-wg-${e.id}" inputmode="decimal" autocomplete="off"></div></div><label for="ph-wl-${e.id}">o uno por uno (g, con envase, separados por coma)</label><input id="ph-wl-${e.id}" inputmode="decimal" autocomplete="off" placeholder="ej.: 548, 552, 561">`; }).join('')}</details>
       <label for="ph-f">Fecha</label><input id="ph-f" type="date" value="${hoy()}">
       <label for="ph-n">Nota (opcional)</label><input id="ph-n" autocomplete="off">
       <button class="btn primary wide" id="ph-save">Registrar helado</button>`;
@@ -1579,7 +1578,11 @@ function prodHelado(st, seg) {
       $('#ph-h').onchange = (e) => reemplazar('producir', { tab: 'helado', helado: e.target.value });
       const sv = $('#ph-save'); if (!sv) return;
       const leerSel = () => [...document.querySelectorAll('.pb-sel')].filter((c) => c.checked).map((c) => c.value);
-      const leerEnv = () => Object.fromEntries(ENVASES.map((e) => [e.id, Math.max(0, Math.round(numIn($('#ph-e-' + e.id).value)))]));
+      const filasV = (eid) => [...document.querySelectorAll(`#ph-vs-${eid} .ph-v`)].map((r) => ({ n: Math.max(0, Math.round(numIn(r.querySelector('.ph-vn').value))), g: Math.max(0, numIn(r.querySelector('.ph-vg').value)) }));
+      const leerEnv = () => Object.fromEntries(ENVASES.map((e) => [e.id, filasV(e.id).reduce((a, v) => a + v.n, 0)]));
+      const infoPeso = (eid) => { const el = $('#ph-wi-' + eid); const vs = filasV(eid), tot = vs.reduce((a, v) => a + v.n, 0), pes = vs.filter((v) => v.n > 0 && v.g > 0), n = pes.reduce((a, v) => a + v.n, 0), g = pes.reduce((a, v) => a + v.g, 0), t = promTara(eid); const malas = vs.filter((v) => !v.n && v.g > 0).length; el.innerHTML = (n ? `Promedio ${fNum(g / n - (t ? t.g : 0), 0)} g ${t ? 'de helado' : 'con envase'}` : '') + (malas ? ` <span class="crit-t">· hay un peso sin cantidad</span>` : ''); };
+      const agregarV = (eid) => { const d = document.createElement('div'); d.className = 'two ph-v'; const e = ENVASES.find((x) => x.id === eid); d.innerHTML = `<div><label>Cuántos</label><input class="ph-vn" inputmode="numeric" placeholder="0" autocomplete="off" aria-label="${e.nombre}, cantidad"></div><div><label>Peso total (g)</label><input class="ph-vg" inputmode="decimal" autocomplete="off" placeholder="opcional" aria-label="${e.nombre}, peso total"></div>`; $('#ph-vs-' + eid).appendChild(d); d.querySelectorAll('input').forEach((x) => x.addEventListener('input', () => { infoPeso(eid); calc(); })); return d; };
+      ENVASES.forEach((e) => agregarV(e.id));
       const otrosOpts = hs.filter((x) => x.id !== h.id).sort((a, b) => (a.base === h.base ? -1 : 0) - (b.base === h.base ? -1 : 0) || a.nombre.localeCompare(b.nombre));
       const filasOtros = () => [...document.querySelectorAll('.ot-row')];
       const leerOtro = (row) => { const oh = heladoPor(row.querySelector('.ot-h').value); const env = Object.fromEntries(ENVASES.map((e) => [e.id, Math.max(0, Math.round(numIn(row.querySelector(`.ot-e[data-e="${e.id}"]`).value)))])); const xs = oh ? oh.extras.map((x, k) => { const inp = row.querySelector(`.ot-x[data-k="${k}"]`); return { mp: x.mp, g: inp ? numIn(inp.value) : 0, unidad: mpPor(x.mp)?.unidad || 'g' }; }) : []; return { oh, env, xs }; };
@@ -1614,12 +1617,12 @@ function prodHelado(st, seg) {
         $('#ph-esp').innerHTML = rin.length && tandas ? 'Según la fórmula: ' + rin.map(([k, v]) => { const n = Math.round(v * tandas * 10) / 10; const e = ENVASES.find((x) => x.id === k); return `${fNum(n, n % 1 ? 1 : 0)} ${(n === 1 ? e.nombre : e.corto).toLowerCase()}`; }).join(' o ') + ` con ${fMult(tandas)} ${tandas === 1 ? 'tanda' : 'tandas'}${h.vueltasPorTanda ? ` (${fNum(tandas * h.vueltasPorTanda, 0)} vueltas de máquina)` : ''}.` : '';
         $('#ph-merma').innerHTML = !ids.length || !sale ? '' : `Usa ${fG(sale - (entra - gBase))} de base${cj.usada > 0 ? ` (había ${fG(cj.gBase)}, otros sabores ya usaron ${fG(cj.usada)})` : ` de ${fG(gBase)}`}<br><small class="mut">helado ${fG(sale)}${rG ? ' (con ' + fG(rG) + ' de resto guardado)' : ''} − agregados ${fG(entra - gBase - rU)}${rU ? ' − resto anterior ' + fG(rU) : ''}</small><br><span class="${entra - sale < 0 ? 'crit-t' : ''}">${entra - sale < 0 ? 'Falta base: ' + fG(sale - entra) + ' más de lo que queda. Revisá los envases o el peso.' : 'Queda ' + fG(entra - sale) + ' de base para otro sabor o merma al cerrar'}</span>${ENVASES.some((e) => env[e.id] && pesoEnvase(h, e.id).prov) ? '<br><small class="mut">con peso provisorio de envase</small>' : ''}`;
       };
-      document.querySelectorAll('.pb-sel, .ph-env, #ph-r').forEach((x) => x.addEventListener('input', calc)); document.querySelectorAll('.rs-sel').forEach((x) => x.addEventListener('change', calc)); document.querySelectorAll('.pb-sel').forEach((x) => x.addEventListener('change', calc)); calc();
+      document.querySelectorAll('.pb-sel, #ph-r').forEach((x) => x.addEventListener('input', calc)); document.querySelectorAll('.rs-sel').forEach((x) => x.addEventListener('change', calc)); document.querySelectorAll('.pb-sel').forEach((x) => x.addEventListener('change', calc)); calc();
       sv.onclick = () => {
         const envases = leerEnv();
         if (!Object.values(envases).some((n) => n > 0)) { toast('Anotá cuántos envases llenaste', 'err'); return; }
         const pesajesLlenos = {};
-        for (const e of ENVASES) { const ul = unoPorUno($('#ph-wl-' + e.id).value); if (ul) { pesajesLlenos[e.id] = { n: ul.n, g: ul.g, uno: ul.xs }; continue; } const n = Math.round(numIn($('#ph-wn-' + e.id).value)), g = numIn($('#ph-wg-' + e.id).value); if (!n && !g) continue; if (!(n > 0) || !(g > 0)) { toast(`${e.nombre}: anotá cuántos pesaste y el peso total`, 'err'); return; } pesajesLlenos[e.id] = { n, g }; }
+        for (const e of ENVASES) { const vs = filasV(e.id); if (vs.some((v) => !v.n && v.g > 0)) { toast(`${e.nombre}: hay un peso sin la cantidad de envases`, 'err'); return; } const pes = vs.filter((v) => v.n > 0 && v.g > 0); if (pes.length) pesajesLlenos[e.id] = { n: pes.reduce((a, v) => a + v.n, 0), g: pes.reduce((a, v) => a + v.g, 0) }; }
         const ids = leerSel(); const rG = Math.round(Math.max(0, numIn($('#ph-r').value))), rUs = leerRestos();
         const otros = filasOtros().map(leerOtro).filter((o) => o.oh && Object.values(o.env).some((n) => n > 0));
         if (filasOtros().some((r) => !r.querySelector('.ot-h').value)) { toast('Elegí el sabor de cada fila o quitala', 'err'); return; }
