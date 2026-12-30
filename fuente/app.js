@@ -488,10 +488,11 @@ const plural = (t) => (/[aeiou]$/i.test(t) || /et$/i.test(t) ? t + 's' : /ón$/i
 const ENV_NOMBRES = ['bolsa', 'caja', 'tarro', 'balde', 'bidón', 'lata', 'paquete', 'botella', 'sachet', 'maple', 'frasco', 'pote', 'tira'];
 const fEx = (g, u) => (u !== 'unidad' && Math.abs(g) >= 1000 ? (g / 1000).toLocaleString('es-AR', { maximumFractionDigits: 3 }) + (u === 'ml' ? '\u00a0l' : '\u00a0kg') : g.toLocaleString('es-AR', { maximumFractionDigits: 3 }) + ' ' + (u === 'unidad' ? (g === 1 ? 'unidad' : 'unidades') : u));
 /* Líquidos que la fórmula usa en gramos (esencias, Marsala): el envase viene en litros. x.vol = ml del envase; x.cant = gramos.
-   volProv = todavía no se pesó: 1 litro = 1 kg provisorio, se corrige en la ficha. */
+   volProv = todavía no se pesó: true = 1 litro = 1 kg provisorio; 'web' = densidad de referencia (m.densidad { v en kg/l, ref }). Se corrige en la ficha. */
+const pesoVol = (vol, dens) => (dens > 0 ? { cant: r5(vol * dens), vol, volProv: 'web' } : { cant: vol, vol, volProv: true });
 const contEnv = (x, u) => (x.vol ? fEx(x.vol, 'ml') : fEx(x.cant, u));
-const provTxt = (x) => (x.vol ? `${x.volProv ? 'provisorio: ' : ''}pesa ${fEx(x.cant, 'g')}` : '');
-const datosEnv = (x) => ({ nombre: x.nombre, cant: x.cant, ...(x.vol ? { vol: x.vol, ...(x.volProv ? { volProv: true } : {}) } : {}) });
+const provTxt = (x) => (x.vol ? `${x.volProv === 'web' ? 'referencia web: ' : x.volProv ? 'provisorio: ' : ''}pesa ${fEx(x.cant, 'g')}` : '');
+const datosEnv = (x) => ({ nombre: x.nombre, cant: x.cant, ...(x.vol ? { vol: x.vol, ...(x.volProv ? { volProv: x.volProv } : {}) } : {}) });
 const nEnvC = (n, nombre) => `${n.toLocaleString('es-AR', { maximumFractionDigits: 3 })} ${n === 1 ? nombre : plural(nombre)}`;
 const traeTxt = (m, x) => (x.trae?.n > 0 ? `${nEnvC(x.trae.n, x.trae.nombre)} de ${fEx(x.cant / x.trae.n, m.unidad)}` : '');
 const uBasica = (m) => (m.unidad === 'g' ? 'gramos' : m.unidad === 'ml' ? 'mililitros' : 'unidades');
@@ -501,7 +502,7 @@ const precioGrande = (m, pr) => (m.unidad === 'unidad' ? pr.porKg / 1000 : pr.po
 const precioEnv = (x, pr) => (x.cant * pr.porKg) / 1000;
 const mismoEnv = (a, b) => !!a && !!b && a.nombre === b.nombre && a.cant === b.cant;
 function guardarEnvs(m, ps) {
-  const limpio = (xs) => JSON.stringify((xs || []).map((x) => [x.nombre, x.cant, x.trae?.n || 0, x.trae?.nombre || '', x.vol || 0, !!x.volProv]));
+  const limpio = (xs) => JSON.stringify((xs || []).map((x) => [x.nombre, x.cant, x.trae?.n || 0, x.trae?.nombre || '', x.vol || 0, x.volProv || '']));
   if (limpio(ps) === limpio(m.presentaciones)) return false;
   m.presentacionesHist = [...(m.presentacionesHist || []), { hasta: new Date().toISOString(), presentaciones: m.presentaciones || [] }]; m.presentaciones = ps; return true;
 }
@@ -509,23 +510,23 @@ function guardarEnvs(m, ps) {
 const compraEnvTxt = (c, m) => (c.presentacion?.n ? `${nEnvC(c.presentacion.n, c.presentacion.nombre)} de ${contEnv(c.presentacion, m?.unidad || 'g')}` : '');
 const unidadesEnv = (u) => (u === 'g' ? [['kg', 'kg'], ['g', 'g'], ['l', 'litros'], ['ml', 'ml']] : u === 'ml' ? [['l', 'litros'], ['ml', 'ml']] : [['unidad', 'unidades']]);
 /* Lee un envase escrito en pantalla. Devuelve { env } o { error }. */
-function armarEnv(d, um) {
+function armarEnv(d, um, dens) {
   const nombre = d.nombre.trim().toLowerCase(), q = numIn(d.q), tn = numIn(d.tn), tnom = d.tnom.trim().toLowerCase();
   if (!nombre) return { error: 'Escribí el nombre del envase' }; if (!(q > 0)) return { error: `Poné cuánto trae ${nombre}` };
   if (String(d.tn).trim() && !(tn > 0)) return { error: `Revisá cuántos trae adentro ${nombre}` };
   if (!!tnom !== tn > 0) return { error: `En ${nombre}, poné cuántos trae adentro y de qué (ej.: 10 bolsas)` };
   const vol = um === 'g' && (d.u === 'l' || d.u === 'ml') ? (d.u === 'l' ? q * 1000 : q) : 0, pe = numIn(d.pe || ''); if (vol && String(d.pe || '').trim() && !(pe > 0)) return { error: `Revisá cuánto pesa ${nombre}` };
   const sing = singular(tnom);
-  return { env: { nombre: singular(nombre), cant: vol && pe > 0 ? Math.round(pe * 1000) : Math.round((d.u === 'kg' || d.u === 'l' ? q * 1000 : q) * 1000) / 1000, ...(vol ? { vol, ...(pe > 0 ? {} : { volProv: true }) } : {}), ...(tn > 0 ? { trae: { n: tn, nombre: sing } } : {}) } };
+  return { env: { nombre: singular(nombre), cant: vol && pe > 0 ? Math.round(pe * 1000) : Math.round((d.u === 'kg' || d.u === 'l' ? q * 1000 : q) * 1000) / 1000, ...(vol ? (pe > 0 ? { vol } : pesoVol(vol, dens)) : {}), ...(tn > 0 ? { trae: { n: tn, nombre: sing } } : {}) } };
 }
 const envFila = (x0, u) => { const x = x0?.vol ? { ...x0, cant: x0.vol } : x0; return { pe: x0?.vol && !x0.volProv ? String(x0.cant / 1000).replace('.', ',') : '', nombre: x?.nombre || '', q: x ? String(u !== 'unidad' && x.cant >= 1000 ? x.cant / 1000 : x.cant).replace('.', ',') : '', u: u === 'unidad' ? 'unidad' : x?.vol ? (x.vol < 1000 ? 'ml' : 'l') : x && x.cant < 1000 ? u : u === 'ml' ? 'l' : 'kg', tn: x?.trae ? String(x.trae.n).replace('.', ',') : '', tnom: x?.trae ? (x.trae.n === 1 ? x.trae.nombre : plural(x.trae.nombre)) : '' }; };
-function camposEnv(d, u, k) {
+function camposEnv(d, u, k, dens) {
   return `<div class="three"><div><label for="ev-n-${k}">Envase</label><input id="ev-n-${k}" class="ev-n" list="envs-l" value="${esc(d.nombre)}" autocomplete="off" placeholder="ej.: caja"></div>
     <div><label for="ev-q-${k}">Trae en total</label><input id="ev-q-${k}" class="ev-q" inputmode="decimal" value="${esc(d.q)}" autocomplete="off" placeholder="ej.: ${u === 'unidad' ? '30' : '8'}"></div>
     <div><label for="ev-u-${k}">Unidad</label><select id="ev-u-${k}" class="ev-u">${unidadesEnv(u).map(([v, t]) => `<option value="${v}" ${d.u === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div></div>
     <div class="two"><div><label for="ev-tn-${k}">Adentro trae</label><input id="ev-tn-${k}" class="ev-tn" inputmode="decimal" value="${esc(d.tn)}" autocomplete="off" placeholder="ej.: 10"></div>
     <div><label for="ev-tm-${k}">¿De qué? (si aplica)</label><input id="ev-tm-${k}" class="ev-tm" list="envs-l" value="${esc(d.tnom)}" autocomplete="off" placeholder="ej.: bolsas"></div></div>
-    ${u === 'g' ? `<div class="ev-pw" ${d.u === 'l' || d.u === 'ml' ? '' : 'hidden'}><label for="ev-pe-${k}">Cuánto pesa lo que trae, en kg (opcional)</label><input id="ev-pe-${k}" class="ev-pe" inputmode="decimal" value="${esc(d.pe || '')}" autocomplete="off" placeholder="si no lo sabés, dejalo vacío"><p class="hint">Vacío: se toma 1 litro = 1 kg, como dato provisorio.</p></div>` : ''}
+    ${u === 'g' ? `<div class="ev-pw" ${d.u === 'l' || d.u === 'ml' ? '' : 'hidden'}><label for="ev-pe-${k}">Cuánto pesa lo que trae, en kg (opcional)</label><input id="ev-pe-${k}" class="ev-pe" inputmode="decimal" value="${esc(d.pe || '')}" autocomplete="off" placeholder="si no lo sabés, dejalo vacío"><p class="hint">${dens > 0 ? `Vacío: se toma 1 litro = ${dens.toLocaleString('es-AR', { maximumFractionDigits: 3 })} kg, referencia web.` : 'Vacío: se toma 1 litro = 1 kg, como dato provisorio.'}</p></div>` : ''}
     <p class="hint ev-eq"></p>`;
 }
 const verPeso = (el) => { const w = el.querySelector('.ev-pw'); if (w) w.hidden = !['l', 'ml'].includes(el.querySelector('.ev-u').value); };
@@ -535,14 +536,14 @@ const leerFilaEnv = (el) => ({ nombre: el.querySelector('.ev-n').value, q: el.qu
 function editorEnvs(m, unidad, precio) {
   const box = $('#ev-box'); let filas = presDe(m).map((x) => envFila(x, m.unidad)); if (!filas.length) filas = [envFila(null, unidad())];
   const leer = () => [...box.querySelectorAll('.ev-f')].map(leerFilaEnv);
-  const eq = () => box.querySelectorAll('.ev-f').forEach((el) => { verPeso(el); const r = armarEnv(leerFilaEnv(el), unidad()), pr = precio(); el.querySelector('.ev-eq').textContent = r.env ? [`1 ${r.env.nombre} = ${r.env.vol ? fEx(r.env.vol, 'ml') + ', ' + provTxt(r.env) : fEx(r.env.cant, unidad())}`, traeTxt({ unidad: unidad() }, r.env), pr ? fPesos(precioEnv(r.env, pr)) + ' cada uno a precio de hoy' : ''].filter(Boolean).join(' · ') : ''; });
-  const pintar = () => { box.innerHTML = DL_ENVS + filas.map((d, k) => `<fieldset class="ev-f"><legend>Envase ${k + 1}${k === 0 && filas.length > 1 ? ' (el de la lista de compras)' : ''}</legend>${camposEnv(d, unidad(), k)}<div class="chips">${k > 0 ? `<button type="button" class="linkbtn ev-1" data-k="${k}">Poner primero</button>` : ''}<button type="button" class="linkbtn ev-x" data-k="${k}">Quitar este envase</button></div></fieldset>`).join('') + '<button type="button" class="btn ghost" id="ev-add">Agregar otro envase</button>';
+  const eq = () => box.querySelectorAll('.ev-f').forEach((el) => { verPeso(el); const r = armarEnv(leerFilaEnv(el), unidad(), m.densidad?.v), pr = precio(); el.querySelector('.ev-eq').textContent = r.env ? [`1 ${r.env.nombre} = ${r.env.vol ? fEx(r.env.vol, 'ml') + ', ' + provTxt(r.env) : fEx(r.env.cant, unidad())}`, traeTxt({ unidad: unidad() }, r.env), pr ? fPesos(precioEnv(r.env, pr)) + ' cada uno a precio de hoy' : ''].filter(Boolean).join(' · ') : ''; });
+  const pintar = () => { box.innerHTML = DL_ENVS + filas.map((d, k) => `<fieldset class="ev-f"><legend>Envase ${k + 1}${k === 0 && filas.length > 1 ? ' (el de la lista de compras)' : ''}</legend>${camposEnv(d, unidad(), k, m.densidad?.v)}<div class="chips">${k > 0 ? `<button type="button" class="linkbtn ev-1" data-k="${k}">Poner primero</button>` : ''}<button type="button" class="linkbtn ev-x" data-k="${k}">Quitar este envase</button></div></fieldset>`).join('') + '<button type="button" class="btn ghost" id="ev-add">Agregar otro envase</button>';
     box.querySelectorAll('.ev-x').forEach((b) => (b.onclick = () => { filas = leer(); filas.splice(+b.dataset.k, 1); SUCIO = true; pintar(); }));
     box.querySelectorAll('.ev-1').forEach((b) => (b.onclick = () => { filas = leer(); filas.unshift(filas.splice(+b.dataset.k, 1)[0]); SUCIO = true; pintar(); }));
     $('#ev-add').onclick = () => { filas = [...leer(), envFila(null, unidad())]; pintar(); $('#ev-n-' + (filas.length - 1)).focus(); }; eq(); };
   box.addEventListener('input', eq); box.addEventListener('change', eq); pintar();
   return { repintar: () => { filas = leer().map((d) => ({ ...d, u: unidadesEnv(unidad())[0][0] })); pintar(); },
-    leer: () => { const ps = []; for (const d of leer()) { if (![d.nombre, d.q, d.tn, d.tnom].some((t) => t.trim())) continue; const r = armarEnv(d, unidad()); if (r.error) return r; if (ps.some((x) => mismoEnv(x, r.env))) return { error: `${r.env.nombre} de ${fEx(r.env.cant, unidad())} está dos veces` }; ps.push(r.env); } return { ps }; } };
+    leer: () => { const ps = []; for (const d of leer()) { if (![d.nombre, d.q, d.tn, d.tnom].some((t) => t.trim())) continue; const r = armarEnv(d, unidad(), m.densidad?.v); if (r.error) return r; if (ps.some((x) => mismoEnv(x, r.env))) return { error: `${r.env.nombre} de ${fEx(r.env.cant, unidad())} está dos veces` }; ps.push(r.env); } return { ps }; } };
 }
 /* Cuántas presentaciones hacen falta para cubrir una cantidad (redondeando para arriba, con la presentación más chica que alcance la mejor) */
 function enPres(m, cant) { const ps = presDe(m); if (!ps.length || !(cant > 0)) return ''; const x = ps[0]; const n = Math.ceil(cant / x.cant - 1e-9); return `${n} ${n === 1 ? x.nombre : plural(x.nombre)} de ${contEnv(x, m.unidad)}`; }
@@ -594,7 +595,7 @@ V['compra-nueva'] = (st) => {
         $('#c-cant').value = String(m0?.unidad === 'unidad' ? ed.cantidad : ed.cantidad / 1000).replace('.', ',');
       }
       /* Envase que no estaba cargado (pedido del usuario 8/12/2026): nombre + cuánto trae + unidad. Se guarda en la compra y, si querés, en "Cómo viene". */
-      const envOtro = () => { const n = $('#c-en').value.trim().toLowerCase(), q = numIn($('#c-ec').value), eu = $('#c-eu').value; if (!n || !(q > 0)) return null; if (mpPor(sel.value)?.unidad === 'g' && (eu === 'l' || eu === 'ml')) { const v = eu === 'l' ? q * 1000 : q; return { nombre: n, cant: v, vol: v, volProv: true, u: 'g' }; } return { nombre: n, cant: eu === 'kg' || eu === 'l' ? q * 1000 : q, u: eu }; };
+      const envOtro = () => { const n = $('#c-en').value.trim().toLowerCase(), q = numIn($('#c-ec').value), eu = $('#c-eu').value; if (!n || !(q > 0)) return null; if (mpPor(sel.value)?.unidad === 'g' && (eu === 'l' || eu === 'ml')) { const v = eu === 'l' ? q * 1000 : q; return { nombre: n, ...pesoVol(v, mpPor(sel.value).densidad?.v), u: 'g' }; } return { nombre: n, cant: eu === 'kg' || eu === 'l' ? q * 1000 : q, u: eu }; };
       const upd = () => {
         $('#c-nueva').hidden = sel.value !== '__nueva';
         const m = mpPor(sel.value);
@@ -847,7 +848,7 @@ V['compra-multi'] = (st) => {
       const pk = () => leer().lineas.forEach((l, k) => { const el = $('#cm-pk-' + k), m = mpPor(l.mp), c = numIn(l.cant), t = totalLinea(l); if (!el) return;
         const op = $('#cm-pt-' + k).options[1], cu = m && l.u && l.u !== 'otro-env' ? porCual(m, l.u) : ''; op.textContent = cu ? 'de cada ' + cu : 'de cada uno';
         if (!m || !(c > 0) || !l.u || l.u === 'otro-env') { el.textContent = ''; return; }
-        const q = cantBase(m, c, l.u), g = q.cantidad; const a = [q.presentacion ? `${compraEnvTxt(q, m)} = ${fEx(g, m.unidad)}${q.presentacion.volProv ? ' (provisorio)' : ''}` : fEx(g, m.unidad)];
+        const q = cantBase(m, c, l.u), g = q.cantidad; const a = [q.presentacion ? `${compraEnvTxt(q, m)} = ${fEx(g, m.unidad)}${q.presentacion.volProv === 'web' ? ' (peso de referencia web)' : q.presentacion.volProv ? ' (provisorio)' : ''}` : fEx(g, m.unidad)];
         if (t > 0) { if (l.pt === 'cada') a.push(`total ${fPesos(t)}`); if (q.presentacion) a.push(`${fPesos(t / c)} cada ${q.presentacion.nombre}`); a.push(`${fPesos((t / g) * (m.unidad === 'unidad' ? 1 : 1000))} por ${uGrande(m)}`); }
         el.textContent = a.join(' · '); });
       $('#f-cm').addEventListener('input', pk); $('#f-cm').addEventListener('change', pk); pk();
@@ -859,8 +860,8 @@ V['compra-multi'] = (st) => {
           n0.lineas[k].mp = id; n0.lineas[k].u = uDefecto(mpPor(id)); reemplazar('compra-multi', { d: n0, fotos: FL, ia: IA, foco: '#cm-c-' + k }); });
         setTimeout(() => document.getElementById('nm-n')?.focus(), 50); };
       const otroEnv = (k, d0) => { const n0 = leer(); const m = mpPor(n0.lineas[k].mp); n0.lineas[k].u = uDefecto(m); const volver = (foco) => reemplazar('compra-multi', { d: n0, fotos: FL, ia: IA, ...(foco ? { foco } : {}) });
-        confirmar('¿En qué envase vino?', `</p>${DL_ENVS}<div id="oe" class="form">${camposEnv(d0 || envFila(null, m.unidad), m.unidad, 'x').replace('<p class="hint ev-eq"></p>', '')}</div><p class="hint">Queda guardado en los envases de ${esc(m.nombre)}.`, 'Usar este envase', () => {
-          const d1 = leerFilaEnv(document.getElementById('oe')), r = armarEnv(d1, m.unidad);
+        confirmar('¿En qué envase vino?', `</p>${DL_ENVS}<div id="oe" class="form">${camposEnv(d0 || envFila(null, m.unidad), m.unidad, 'x', m.densidad?.v).replace('<p class="hint ev-eq"></p>', '')}</div><p class="hint">Queda guardado en los envases de ${esc(m.nombre)}.`, 'Usar este envase', () => {
+          const d1 = leerFilaEnv(document.getElementById('oe')), r = armarEnv(d1, m.unidad, m.densidad?.v);
           if (r.error) { toast(r.error, 'err'); setTimeout(() => otroEnv(k, d1), 0); return; }
           let i = presDe(m).findIndex((x) => mismoEnv(x, r.env));
           if (i < 0) { guardarEnvs(m, [...presDe(m), r.env]); guardar(); i = presDe(m).length - 1; }
@@ -5039,7 +5040,9 @@ function migrarEnvases() {
   suma('mp-leche-en-polvo', { nombre: 'bolsa', cant: 25000 }); suma(HUEVOS_ID, { nombre: 'maple', cant: 30 }); suma('mp-chocolate-para-granizado', { nombre: 'balde', cant: 10000 });
   suma('mp-esencia-de-menta', { nombre: 'botella', cant: 1000, vol: 1000, volProv: true }); suma('mp-esencia-de-vainilla', { nombre: 'botella', cant: 1000, vol: 1000, volProv: true });
   suma('mp-neutro', { nombre: 'paquete', cant: 6000 }); suma('mp-pasta-100-pistacho', { nombre: 'balde', cant: 5000 }); suma('mp-pulpa-de-frutos-del-bosque', { nombre: 'lata', cant: 940 });
-  suma('mp-vino-marsala', { nombre: 'bidón', cant: 20000, vol: 20000, volProv: true });
+  /* Densidad del Marsala: el usuario pidió buscarla (30/12/2026). Marsala dulce a granel, 8,56 lb por galón de EE. UU. = 1,026 kg/l. Es de otra marca. */
+  { const m = mpPor('mp-vino-marsala'); if (m && !m.densidad) m.densidad = { v: 1.026, ref: 'https://www.bulkwinery.com/specifications/marsala/', fuente: 'web', fecha: '2026-12-30' }; }
+  suma('mp-vino-marsala', { nombre: 'bidón', ...pesoVol(20000, 1.026) });
   suma(ENV_MP.pote.id, { nombre: 'paquete', cant: 100, trae: { n: 5, nombre: 'tira' } }); suma(ENV_MP.balde.id, { nombre: 'bolsa', cant: 10 }); suma(ENV_MP.potecito.id, { nombre: 'paquete', cant: 200 });
   for (const id of ['mp-almendras', 'mp-pistachos-tostados', 'mp-neutro-fruta']) { const m = mpPor(id); if (m) m.porPeso = true; }
   for (const e of ENVASES) { const m = mpPor(ENV_MP[e.id].id); if (m && !/tapa/i.test(m.nota || '')) m.nota = ((m.nota || '') + ' Se compra con la tapa incluida.').trim(); }
