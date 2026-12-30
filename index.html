@@ -217,7 +217,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v162';
+const APP_VERSION = '2.1 (etapa 3) · v163';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -337,9 +337,12 @@ function stockHelado(hId, env) {
   for (const v of S.ventas || []) if (v.helado === hId && v.envase === env && !v.anulada) s -= v.cantidad;
   return s;
 }
+/* Muestra gratis (esencia de menta, confirmado por el usuario 30/12/2026): stock inicial cargado a mano con precio 0.
+   Vale $ 0,00 hasta la primera compra con precio. Un precio vacío, o un 0 en una compra común, sigue siendo "sin precio". */
+const esGratis = (c) => !!c && c.inicial === true && c.precioCargado === true && c.precio === 0 && c.cantidad > 0;
 function ultimoPrecio(mpId) {
-  const cs = S.compras.filter((c) => c.mp === mpId && !c.anulada && c.precio > 0 && c.cantidad > 0).sort((a, b) => (b.fecha + b.creado).localeCompare(a.fecha + a.creado));
-  const c = cs[0] ? { porKg: (cs[0].precio / cs[0].cantidad) * 1000, fecha: cs[0].fecha, marca: cs[0].marca, compra: cs[0].id } : null;
+  const cs = S.compras.filter((c) => c.mp === mpId && !c.anulada && (c.precio > 0 || esGratis(c)) && c.cantidad > 0).sort((a, b) => (b.fecha + b.creado).localeCompare(a.fecha + a.creado));
+  const c = cs[0] ? { porKg: (cs[0].precio / cs[0].cantidad) * 1000, fecha: cs[0].fecha, marca: cs[0].marca, compra: cs[0].id, ...(esGratis(cs[0]) ? { gratis: true } : {}) } : null;
   /* Precio de referencia (sin compra): vale hasta que haya una compra con precio de esa fecha o posterior */
   const r = mpPor(mpId)?.precioRef; const ref = r?.porKg > 0 ? { porKg: r.porKg, fecha: r.fecha, marca: '', ref: true } : null;
   let best = c && ref ? (ref.fecha > c.fecha || (ref.fecha === c.fecha && r.creado && r.creado > (cs[0].creado || '')) ? ref : c) : c || ref;
@@ -535,7 +538,7 @@ V.inicio = () => {
       <button class="li" data-go="precios"><span>Precios de venta</span><span class="mut">${(() => { const p = precioVigente('pote', hoy()); return p ? 'Pote ' + fPesos(p.precio) : 'sin cargar'; })()}</span></button>
       <button class="li" data-go="hist-ventas"><span>Historial de ventas 2021-2026</span><span class="mut">${HIST ? fNum(HIST.filas.length) + ' registros' : 'sin importar'}</span></button>
       <button class="li" data-go="plan"><span>Plan de producción</span><span class="mut">${planDe(lunesDe(hoy()))?.confirmado ? 'semana confirmada' : 'provisorio'}</span></button>
-      <button class="li" data-go="stock-1dic"><span>Stock inicial</span><span class="mut ${(() => { const l = lotesIni(); return l.some((c) => c.cantidad > 0 && !(c.precio > 0)) ? 'warn-t' : ''; })()}">${(() => { const l = lotesIni(); const sp = l.filter((c) => c.cantidad > 0 && !(c.precio > 0)).length; return l.length ? l.length + ' insumos' + (sp ? ', ' + sp + ' sin precio' : '') : 'cargar lo que había al 1/12'; })()}</span></button>
+      <button class="li" data-go="stock-1dic"><span>Stock inicial</span><span class="mut ${(() => { const l = lotesIni(); return l.some((c) => c.cantidad > 0 && !(c.precio > 0) && !esGratis(c)) ? 'warn-t' : ''; })()}">${(() => { const l = lotesIni(); const sp = l.filter((c) => c.cantidad > 0 && !(c.precio > 0) && !esGratis(c)).length; return l.length ? l.length + ' insumos' + (sp ? ', ' + sp + ' sin precio' : '') : 'cargar lo que había al 1/12'; })()}</span></button>
       <button class="li" data-go="reportes" data-tipo="resultados"><span>Hoja de resultados</span><span class="mut">dónde ganás y dónde ajustar</span></button>
       <button class="li" data-go="gastos"><span>Gastos fijos</span><span class="mut">luz, gas, impuestos, limpieza</span></button>
       <button class="li" data-go="equipos"><span>Equipos y su desgaste</span><span class="mut">freezers, máquinas</span></button>
@@ -706,7 +709,7 @@ V.compras = () => {
     <button class="li" data-go="compras-resumen"><span>Resumen de compras</span><span class="mut">semana, mes, temporada · PDF y Excel ›</span></button>
     <p class="hint">Cada compra es un lote: guarda la marca y el precio. Las producciones usan primero el lote más viejo.</p>
     ${(() => { const hg = comprasHuevoEnGramos(); return hg.length ? `<div class="note warn"><b>${hg.length === 1 ? 'Una compra de huevos quedó' : hg.length + ' compras de huevos quedaron'} en gramos</b> (como "${esc(HUEVOS.entero.nombre)}" o "Yema"). Los huevos se compran como <b>Huevos</b>, en unidades. Abrila, tocá Modificar, elegí "Huevos" y poné la cantidad en unidades:<br>${hg.map((c) => `<button class="chip" data-go="compra-ver" data-id="${c.id}">${fFecha(c.fecha)} · ${fCant(c.cantidad, 'g')}</button>`).join(' ')}</div>` : ''; })()}
-    ${cs.length ? `<div class="list">${cs.map((c) => { const m = mpPor(c.mp); const r = restanteCompra(c, usado); return `<button class="li" data-go="compra-ver" data-id="${c.id}"><span>${esc(m?.nombre)}<small class="mut"> · ${c.inicial ? 'stock inicial' + (c.precio > 0 ? '' : ', sin precio') : esc(c.marca || 'sin marca')}${c.proveedor ? ' · ' + esc(c.proveedor) : ''} · ${fFecha(c.fecha)}${c.comprobante ? ' · 📎' : ''}</small></span><span class="qty">${fCant(c.cantidad, m?.unidad)}<small>${r <= 0 ? 'usado' : 'quedan ' + fCant(r, m?.unidad)}</small></span></button>`; }).join('')}</div>`
+    ${cs.length ? `<div class="list">${cs.map((c) => { const m = mpPor(c.mp); const r = restanteCompra(c, usado); return `<button class="li" data-go="compra-ver" data-id="${c.id}"><span>${esc(m?.nombre)}<small class="mut"> · ${c.inicial ? 'stock inicial' + (c.precio > 0 ? '' : esGratis(c) ? ', muestra gratis' : ', sin precio') : esc(c.marca || 'sin marca')}${c.proveedor ? ' · ' + esc(c.proveedor) : ''} · ${fFecha(c.fecha)}${c.comprobante ? ' · 📎' : ''}</small></span><span class="qty">${fCant(c.cantidad, m?.unidad)}<small>${r <= 0 ? 'usado' : 'quedan ' + fCant(r, m?.unidad)}</small></span></button>`; }).join('')}</div>`
       : `<div class="empty"><p>Todavía no hay compras. Los precios se empiezan a cargar con cada compra desde el 1/12/2026.</p></div>`}` };
 };
 /* Huevos (error del 23/12/2026): "Huevo entero" y "Yema" son de las recetas, en gramos. Lo que se compra es "Huevos", en unidades.
@@ -816,7 +819,7 @@ V['compra-ver'] = (st) => {
   return { titulo: 'Compra', html: `
     <div class="card"><p class="big-name">${esc(m?.nombre)}</p>
       <dl class="dl"><dt>Marca</dt><dd>${esc(c.marca || 'sin marca')}</dd><dt>Fecha</dt><dd>${fFecha(c.fecha)}</dd><dt>Cantidad</dt><dd>${c.presentacion?.n ? `${fNum(c.presentacion.n, c.presentacion.n % 1 ? 1 : 0)} ${c.presentacion.n === 1 ? esc(c.presentacion.nombre) : esc(plural(c.presentacion.nombre))} de ${fCant(c.presentacion.cant, m?.unidad)} = ` : ''}${fCant(c.cantidad, m?.unidad)}</dd>
-      <dt>Precio</dt><dd>${c.precio ? fPesos(c.precio) + (m?.unidad !== 'unidad' ? ` (${fPesos((c.precio / c.cantidad) * 1000)} por ${m?.unidad === 'ml' ? 'litro' : 'kg'})` : '') : 'sin precio'}</dd>${c.nota ? `<dt>Nota</dt><dd>${esc(c.nota)}</dd>` : ''}</dl></div>
+      <dt>Precio</dt><dd>${c.precio ? fPesos(c.precio) + (m?.unidad !== 'unidad' ? ` (${fPesos((c.precio / c.cantidad) * 1000)} por ${m?.unidad === 'ml' ? 'litro' : 'kg'})` : '') : esGratis(c) ? '$ 0,00 (muestra gratis)' : 'sin precio'}</dd>${c.nota ? `<dt>Nota</dt><dd>${esc(c.nota)}</dd>` : ''}</dl></div>
     ${c.recibo ? (() => { const n = S.compras.filter((x) => x.recibo === c.recibo).length; return `<button class="li" data-go="recibo-ver" data-id="${c.recibo}"><span>Parte de un recibo${c.proveedor ? ' de ' + esc(c.proveedor) : ''}${c.compTipo ? ' · ' + esc(TIPO_COMP[c.compTipo]) + (c.compNro ? ' Nº ' + esc(c.compNro) : '') : ''}</span><span class="mut">${n} ${n === 1 ? 'ítem' : 'ítems'} ›</span></button>`; })() : ''}
     <h2 class="sec">Comprobante</h2>
     ${c.comprobante ? `<div class="card" id="cp-box"><p class="mut">Cargando…</p></div>` : `<p class="hint">Sin foto del recibo.${c.anulada ? '' : ' Tocá Modificar para agregarla.'}</p>`}
@@ -1101,7 +1104,7 @@ V.mps = () => {
   const ms = [...S.mps].sort((a, b) => a.nombre.localeCompare(b.nombre));
   return { titulo: 'Materias primas', html: `
     <p class="hint">Nombre genérico; la marca va en cada compra. Si dos nombres son el mismo producto, abrí uno y usá "Unificar".</p>
-    <div class="list">${ms.map((m) => { const p = ultimoPrecio(m.id); return `<button class="li" data-go="mp-edit" data-id="${m.id}"><span>${esc(m.nombre)}${m.alias.length ? `<small class="mut"> · también: ${esc(m.alias.join(', '))}</small>` : ''}</span><span class="mut">${!m.controlStock ? 'sin control de stock' : p ? fPesos(m.unidad === 'unidad' ? p.porKg / 1000 : p.porKg) + '/' + (m.unidad === 'ml' ? 'l' : m.unidad === 'unidad' ? 'u' : 'kg') + (p.ref ? ' (ref.)' : '') : 'sin precio'}</span></button>`; }).join('')}</div>
+    <div class="list">${ms.map((m) => { const p = ultimoPrecio(m.id); return `<button class="li" data-go="mp-edit" data-id="${m.id}"><span>${esc(m.nombre)}${m.alias.length ? `<small class="mut"> · también: ${esc(m.alias.join(', '))}</small>` : ''}</span><span class="mut">${!m.controlStock ? 'sin control de stock' : p ? fPesos(m.unidad === 'unidad' ? p.porKg / 1000 : p.porKg) + '/' + (m.unidad === 'ml' ? 'l' : m.unidad === 'unidad' ? 'u' : 'kg') + (p.ref ? ' (ref.)' : p.gratis ? ' (muestra gratis)' : '') : 'sin precio'}</span></button>`; }).join('')}</div>
     <button class="btn ghost wide" data-go="mp-pres">Cómo viene cada una (bultos de compra)</button>
     <button class="btn ghost wide" data-go="mp-edit" data-id="">Agregar materia prima</button>` };
 };
@@ -1618,6 +1621,19 @@ function ponerAgregados(p, gs) {
   const usado = consumosPorCompra();
   p.consumos = [...ags.map((c, k) => (cambiados.includes(c) ? { ...c, g: gs[k], ...asignarFIFO(c.mp, gs[k], usado), chico: false, editado: true } : c)).filter((c) => c.g > 0), ...envs];
 }
+/* Control de mermas (aprobado por el usuario 30/12/2026): una merma mayor al límite (15 %, editable), o más helado que el que entró
+   (menos de −5 %), es "fuera de lo común": se avisa al cerrar y no entra en el costo normal. Queda a la vista en Mermas, con su causa.
+   Si la causa es "Es normal", vuelve a contar. Nada se borra: la causa anterior queda en b.mermaCausaHist. */
+const MERMA_NEG = -0.05, CAUSA_NORMAL = 'Es normal: contarla en el costo';
+const CAUSAS_MERMA = ['Pérdida real (se tiró, se rompió)', 'Faltó cargar algo (envases, agregados o resto)', 'Error de pesada o de cantidad', CAUSA_NORMAL, 'Otra'];
+const mermaLimite = () => (S.config?.mermaLimite > 0 ? S.config.mermaLimite : 15) / 100;
+const mermaRara = (pct) => pct > mermaLimite() + 1e-9 || pct < MERMA_NEG - 1e-9;
+const causaMerma = (bases) => bases.find((b) => b.mermaCausa)?.mermaCausa || null;
+function ponerCausaMerma(bases, motivo, nota) {
+  const b = bases.find((x) => x.mermaCausa) || bases[0]; if (!b) return; const ahora = new Date().toISOString();
+  if (b.mermaCausa) b.mermaCausaHist = [...(b.mermaCausaHist || []), b.mermaCausa];
+  b.mermaCausa = { motivo, nota: nota || '', creado: ahora }; b.editado = ahora;
+}
 function cerrarBases(ids, fecha) { for (const id of ids) { const pb = S.producciones.find((x) => x.id === id); if (pb && !pb.usadaEn && !pb.cerrada) pb.cerrada = { fecha: fecha || hoy(), creado: new Date().toISOString() }; } }
 /* Reabrir una base cerrada (pedido del usuario 17/12/2026: la cerró y le faltaba cargar un sabor). Con huella/PIN.
    No borra nada: el cierre anterior queda en p.reaperturas; la merma vuelve a quedar abierta hasta que la cierre de nuevo
@@ -1627,13 +1643,15 @@ function reabrirBase(ids) {
   const usadas = c.bases.filter((b) => b.usadaEn); if (usadas.length) { toast('Esta base es de la regla anterior (entera por sabor): no se puede reabrir', 'err'); return; }
   confirmar('Reabrir la base', `Se reabre${bs.length > 1 ? 'n las ' + bs.length + ' tandas' : ''} ${esc(bs.map((b) => (baseActiva(b.base)?.nombre || prodTitulo(b)) + ' lote ' + loteDe(b)).join(', '))}. Quedan ${fG(Math.max(0, c.queda))} disponibles para cargar el sabor que falta. La merma deja de contar hasta que la vuelvas a cerrar; ahí se recalcula y se reparte entre todos los sabores. El cierre anterior queda registrado.`, 'Reabrir', () => setTimeout(() => verificarIdentidad('Reabrir base', () => {
     const ahora = new Date().toISOString();
-    for (const b of bs) { b.reaperturas = b.reaperturas || []; b.reaperturas.push({ fecha: hoy(), cerrada: b.cerrada, creado: ahora }); delete b.cerrada; }
+    for (const b of bs) { b.reaperturas = b.reaperturas || []; b.reaperturas.push({ fecha: hoy(), cerrada: b.cerrada, creado: ahora }); delete b.cerrada; if (b.mermaCausa) { b.mermaCausaHist = [...(b.mermaCausaHist || []), b.mermaCausa]; delete b.mermaCausa; } }
     guardar(); toast('Base reabierta. Cargá el sabor que faltaba y después cerrala de nuevo.', 'ok'); render();
   }), 80));
 }
 function confirmarCierre(ids, luego) {
   const c = conjuntoBases(ids); const sab = [...new Set(c.miembros.map((m) => heladoPor(m.helado)?.nombre).filter(Boolean))];
-  confirmar('Cerrar la base', c.miembros.length ? `Quedan ${fG(Math.max(0, c.queda))} de ${fG(c.gBase)}. Eso pasa a merma y se reparte entre ${sab.length === 1 ? esc(sab[0]) : sab.length + ' sabores (' + esc(sab.join(', ')) + ')'} según la base que usó cada uno. Después ya no se puede usar para otro sabor.` : `Esta base no se usó en ningún helado: los ${fG(c.gBase)} quedan sin convertir. Si se tiró, conviene anularla.`, 'Cerrar', () => { cerrarBases(c.ids); guardar(); toast('Base cerrada. Merma repartida.', 'ok'); if (luego) luego(); else render(); });
+  const mm = c.miembros.length ? mermaDe(c.miembros[0]) : null, rara = mm && mermaRara(mm.pct);
+  const av = !rara ? '' : `<br><br><b class="crit-t">${mm.merma > 0 ? `Merma fuera de lo común: ${fNum(mm.pct * 100, 1)} %.` : `Salió más helado del que entró: ${fG(-mm.merma)} de más.`}</b><br>Antes de cerrar, fijate si ${mm.merma > 0 ? 'falta cargar un sabor, envases o un resto' : 'hay envases de más, una pesada mal o un agregado sin cargar'}. Si cerrás igual, no entra en el costo normal y queda en Mermas para anotar la causa.`;
+  confirmar('Cerrar la base', c.miembros.length ? `Quedan ${fG(Math.max(0, c.queda))} de ${fG(c.gBase)}. Eso pasa a merma y se reparte entre ${sab.length === 1 ? esc(sab[0]) : sab.length + ' sabores (' + esc(sab.join(', ')) + ')'} según la base que usó cada uno. Después ya no se puede usar para otro sabor.${av}` : `Esta base no se usó en ningún helado: los ${fG(c.gBase)} quedan sin convertir. Si se tiró, conviene anularla.`, rara ? 'Cerrar igual' : 'Cerrar', () => { cerrarBases(c.ids); guardar(); toast('Base cerrada. Merma repartida.', 'ok'); if (luego) luego(); else render(); });
 }
 const LIMON_ID = 'mp-limon', JUGO_ID = 'mp-jugo-de-limon';
 const FRUTAS = [
@@ -2188,7 +2206,7 @@ function precioVigente(env, fecha) {
 const ventasValidas = () => (S.ventas || []).filter((v) => !v.anulada);
 
 /* ----- costos ----- */
-function precioUnitCompra(id) { const c = S.compras.find((x) => x.id === id); return c && c.precio > 0 && c.cantidad > 0 ? c.precio / c.cantidad : null; }
+function precioUnitCompra(id) { const c = S.compras.find((x) => x.id === id); return c && (c.precio > 0 || esGratis(c)) && c.cantidad > 0 ? c.precio / c.cantidad : null; }
 function precioUnitUltimo(mpId) { const p = ultimoPrecio(mpId); return p ? p.porKg / 1000 : null; }
 function costoConsumos(consumos) {
   let total = 0; const faltan = new Set();
@@ -3176,6 +3194,7 @@ V['cierre-ver'] = (st) => {
 };
 
 /* ===== Costo de hoy: un solo método (aprobado por el usuario 29/12/2026) =====
+   Desde v163 la merma medida es la normal: sin las bases fuera de lo común (ver CAUSAS_MERMA).
    Costo del envase = base que lleva × precio de hoy ÷ (1 − merma medida) + agregados realmente cargados × precio de hoy + envase.
    Lo usan la tabla por sabor, el costo único por envase y el precio ideal, para que el mismo envase tenga un solo costo.
    - Precio de hoy = última compra (o precio de referencia más nuevo). Jugos y banana pelada = último precio de la fruta ÷ rendimiento promedio.
@@ -3206,13 +3225,18 @@ function ctxCosto() {
   C.gEnv = (p, env) => { const l = p.pesajesLlenos?.[env], t = promTara(env); if (t && l?.n > 0 && l.g > 0 && !pesadaRara(p, env)) return (l.g - l.n * t.g) / l.n; const h = heladoPor(p.helado); return C.pesoDe(p.helado, env)?.g || h?.pesos?.[env] || ENVASES.find((e) => e.id === env).gProv; };
   C.kg = (p) => ENVASES.reduce((a, e) => a + (p.envases?.[e.id] || 0) * (p.envases?.[e.id] ? C.gEnv(p, e.id) : 0), 0);
   /* Merma medida: todas las bases cerradas del último año, sobre la base hecha */
-  const d0 = [isoMas(hoy(), -365), COSTO_DESDE].sort()[1], vistas = new Set(); let gB = 0, gM = 0, nB = 0;
+  const d0 = [isoMas(hoy(), -365), COSTO_DESDE].sort()[1], vistas = new Set(); let gB = 0, gM = 0, nB = 0, tB = 0, tM = 0, tN = 0; C.raras = [];
   for (const b of prodsValidas()) {
     if (b.tipo !== 'base' || b.fecha < d0 || vistas.has(b.id)) continue;
     const c = conjuntoBases([b.id]); c.ids.forEach((id) => vistas.add(id)); if (c.abierta || !c.miembros.length) continue;
     const sale = c.miembros.reduce((a, m) => a + C.kg(m) + restoG(m), 0), entra = c.gBase + c.miembros.reduce((a, m) => a + extrasGProd(m) + restosUsadosG(m), 0);
+    tB += c.gBase; tM += entra - sale; tN += c.bases.length;
+    const m = mermaDe(c.miembros[0]), cau = causaMerma(c.bases);
+    if (m && mermaRara(m.pct)) { C.raras.push({ c, m, cau, id: c.miembros[0].id, normal: cau?.motivo === CAUSA_NORMAL }); if (cau?.motivo !== CAUSA_NORMAL) continue; }
     gB += c.gBase; gM += entra - sale; nB += c.bases.length;
   }
+  if (!(gB > 0)) { gB = tB; gM = tM; nB = tN; } /* si todas son raras no hay merma normal: se usan todas */
+  C.mermaTotal = tB > 0 ? tM / tB : null;
   C.merma = gB > 0 ? Math.min(0.9, Math.max(0, gM / gB)) : null; C.nBases = nB;
   for (const p of prodsValidas()) if (p.tipo === 'helado') for (const e of ENVASES) if (pesadaRara(p, e.id)) C.avisos.push({ prod: p.id, txt: `${heladoPor(p.helado)?.nombre || '?'} del ${fFecha(p.fecha)}: hay una pesada de ${p.pesajesLlenos[e.id].n} en ${e.nombre}, pero esa producción tiene ${p.envases?.[e.id] || 0}. No se usa para el costo hasta que la corrijas.` });
   return C;
@@ -3248,7 +3272,7 @@ function costoHoy(h, env, C) {
 function preciosRaros() {
   const usados = new Set(); for (const h of S.helados.filter((x) => x.activa !== false)) { const b = baseActiva(h.base); for (const i of [...(b?.ingredientes || []), ...(h.extras || [])]) usados.add(i.mp); }
   const out = [];
-  for (const id of usados) { if (PREPARADOS.includes(id)) continue; const u = ultimoPrecio(id), m = mpPor(id); if (!u || !m) continue;
+  for (const id of usados) { if (PREPARADOS.includes(id)) continue; const u = ultimoPrecio(id), m = mpPor(id); if (!u || u.gratis || !m) continue;
     const cs = S.compras.filter((c) => c.mp === id && !c.anulada && c.precio > 0 && c.cantidad > 0 && c.id !== u.compra).sort((a, b) => (b.fecha + b.creado).localeCompare(a.fecha + a.creado)); if (!cs[0]) continue;
     const ant = (cs[0].precio / cs[0].cantidad) * 1000, r = u.porKg / ant; if (r > 2 || r < 0.5) { const k = m.unidad === 'g' || m.unidad === 'ml' ? 1 : 1000, uR = m.unidad === 'g' ? 'el kilo' : m.unidad === 'ml' ? 'el litro' : 'la unidad'; out.push({ mp: id, txt: `${m.nombre}: se usa ${fPesos(u.porKg / k)} ${uR}, pero la compra del ${fFecha(cs[0].fecha)} da ${fPesos(ant / k)}. Fijate si alguna cantidad está mal.` }); } }
   return out;
@@ -3312,10 +3336,10 @@ V.costos = () => {
     <header class="inf-top solo-print"><img src="icon-192.png" alt="" onerror="this.remove()"><div><p class="inf-marca">Fatto in Casa · Chascomús</p><h2 class="inf-tit">Costos y márgenes</h2><p class="inf-per">Al ${fFecha(hoy())} · precios de venta: ${ENVASES.map((e) => { const pv = precioVigente(e.id, hoy()); return e.col + ' ' + (pv ? fPesos(pv.precio) : 'sin precio'); }).join(' · ')}</p></div></header>
     ${pierde.length ? `<p class="note crit"><b>Se vende por debajo del costo:</b> ${pierde.map((x) => `${esc(x.h.nombre)} en ${esc(x.e.nombre)} (cuesta ${fPesos(x.c.total)}, precio ${fPesos(precioVigente(x.e.id, hoy()).precio)})`).join('; ')}.</p>` : ''}
     ${sinCalc.length ? `<p class="note warn"><b>No se puede calcular:</b> ${[...new Set(sinCalc.map((x) => x.h.nombre))].map((n) => `${esc(n)} (falta el precio de ${esc([...new Set(sinCalc.filter((x) => x.h.nombre === n).flatMap((x) => x.c.faltan))].join(', '))})`).join('; ')}. Se completa al cargar la compra con precio.</p>` : ''}
-    ${C.avisos.length || raros.length ? `<div class="note warn"><b>Datos para revisar</b>${C.avisos.map((x) => `<p style="margin:6px 0 0">${esc(x.txt)} <button type="button" class="linkbtn no-print" data-go="prod-ver" data-id="${x.prod}">Ver la producción</button></p>`).join('')}${raros.map((x) => `<p style="margin:6px 0 0">${esc(x.txt)} <button type="button" class="linkbtn no-print" data-go="mp-edit" data-id="${x.mp}">Ver el insumo</button></p>`).join('')}</div>` : ''}
+    ${C.avisos.length || raros.length || C.raras.some((x) => !x.cau) ? `<div class="note warn"><b>Datos para revisar</b>${(() => { const n = C.raras.filter((x) => !x.cau).length; return n ? `<p style="margin:6px 0 0">${n} ${n === 1 ? 'merma fuera de lo común sin causa anotada: no entra' : 'mermas fuera de lo común sin causa anotada: no entran'} en el costo normal. <button type="button" class="linkbtn no-print" data-go="mermas">Ver en Mermas</button></p>` : ''; })()}${C.avisos.map((x) => `<p style="margin:6px 0 0">${esc(x.txt)} <button type="button" class="linkbtn no-print" data-go="prod-ver" data-id="${x.prod}">Ver la producción</button></p>`).join('')}${raros.map((x) => `<p style="margin:6px 0 0">${esc(x.txt)} <button type="button" class="linkbtn no-print" data-go="mp-edit" data-id="${x.mp}">Ver el insumo</button></p>`).join('')}</div>` : ''}
     ${htmlCostoUnico(cu)}
     <h2 class="sec">Costo por sabor</h2>
-    <p class="hint">Costo de cada presentación <b>con su envase</b>, a precio de hoy: la base que lleva según el peso real, más la merma medida${C.merma != null ? ` (${fNum(C.merma * 100, 1)} %, de ${C.nBases} bases cerradas)` : ''}, más los agregados que cargás de verdad, más el envase. Cambia con cada compra y cada pesada. No incluye energía, mano de obra ni gastos fijos.</p>
+    <p class="hint">Costo de cada presentación <b>con su envase</b>, a precio de hoy: la base que lleva según el peso real, más la merma normal${C.merma != null ? ` (${fNum(C.merma * 100, 1)} %, de ${C.nBases} bases cerradas${C.raras.some((x) => !x.normal) ? `; con las fuera de lo común sería ${fNum(C.mermaTotal * 100, 1)} %` : ''})` : ''}, más los agregados que cargás de verdad, más el envase. Cambia con cada compra y cada pesada. No incluye energía, mano de obra ni gastos fijos.</p>
     <div class="card"><p class="lbl" style="margin-top:0">Precio de compra de los envases vacíos</p>${ENVASES.map((e) => `<div class="row-between"><span>${e.nombre}</span><span class="strong">${cEnv[e.id] != null ? fPesos(cEnv[e.id]) + ' c/u' : '<span class="warn-t">falta cargar la compra con precio</span>'}</span></div>`).join('')}</div>
     ${filas.length ? `<div class="tbl-wrap"><table class="tbl tbl-costos"><thead><tr><th>Sabor</th>${ENVASES.map((e) => `<th class="n">${e.col} con envase</th>`).join('')}</tr></thead><tbody>
     ${filas.map(({ h, c }) => `<tr><td>${esc(h.nombre)}</td>${ENVASES.map((e) => { const x = c[e.id];
@@ -3399,7 +3423,7 @@ V['stock-1dic'] = (st) => {
   const tab = st.tab || 'mp', solo = st.solo || '';
   const lotes = lotesIni(); const loteDe = (id) => lotes.find((c) => c.mp === id);
   const fecha = lotes[0]?.fecha || FECHA_INI;
-  const nCant = lotes.length, nSinP = lotes.filter((c) => c.cantidad > 0 && !(c.precio > 0)).length;
+  const nCant = lotes.length, nSinP = lotes.filter((c) => c.cantidad > 0 && !(c.precio > 0) && !esGratis(c)).length;
   const seg = `<div class="seg" role="tablist"><button role="tab" aria-selected="${tab === 'mp'}" data-tab-set="mp">Materias primas</button><button role="tab" aria-selected="${tab === 'env'}" data-tab-set="env">Envases</button><button role="tab" aria-selected="${tab === 'ref'}" data-tab-set="ref">Precios sin stock</button></div>`;
   let body;
   if (tab === 'ref') {
@@ -3410,11 +3434,11 @@ V['stock-1dic'] = (st) => {
       </tbody></table></div>`;
   } else {
     let ms = S.mps.filter((m) => m.controlStock !== false && (tab === 'env' ? esEnvMP(m.id) : !esEnvMP(m.id) && !PREPARADOS.includes(m.id))).sort((a, b) => a.nombre.localeCompare(b.nombre));
-    if (solo === 'sinp') ms = ms.filter((m) => { const l = loteDe(m.id); return l && l.cantidad > 0 && !(l.precio > 0); });
+    if (solo === 'sinp') ms = ms.filter((m) => { const l = loteDe(m.id); return l && l.cantidad > 0 && !(l.precio > 0) && !esGratis(l); });
     body = `<div class="chips" role="group" aria-label="Mostrar"><button type="button" class="chip" aria-pressed="${!solo}" data-solo="">Todas</button><button type="button" class="chip" aria-pressed="${solo === 'sinp'}" data-solo="sinp">Cargadas sin precio (${nSinP})</button></div>
       <p class="hint">Cantidad que tenías al empezar el día, antes de las compras y producciones de ese día. El precio es lo que pagaste por esa cantidad (total); si no lo sabés, dejalo vacío y completalo después.</p>
       ${ms.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Insumo</th><th class="n">Cantidad</th><th class="n">Precio total $</th></tr></thead><tbody>
-      ${ms.map((m) => { const l = loteDe(m.id); return `<tr><td>${esc(m.nombre)}<br><small class="mut">${uIn(m)}${l && l.cantidad > 0 && !(l.precio > 0) ? ' · <span class="warn-t">sin precio</span>' : ''}</small></td><td class="n"><input class="cnt si-c" data-mp="${m.id}" inputmode="decimal" value="${l ? fNum(deBase(m, l.cantidad), deBase(m, l.cantidad) % 1 ? 3 : 0).replace(/(,\d*?)0+$/, '$1').replace(/,$/, '') : ''}" aria-label="${esc(m.nombre)} cantidad en ${uIn(m)}"></td><td class="n"><input class="cnt si-p" data-mp="${m.id}" inputmode="decimal" value="${l?.precio > 0 || (l && l.precioCargado) ? l.precio || 0 : ''}" aria-label="${esc(m.nombre)} precio total"></td></tr>`; }).join('')}
+      ${ms.map((m) => { const l = loteDe(m.id); return `<tr><td>${esc(m.nombre)}<br><small class="mut">${uIn(m)}${l && l.cantidad > 0 && !(l.precio > 0) && !esGratis(l) ? ' · <span class="warn-t">sin precio</span>' : esGratis(l) ? ' · muestra gratis' : ''}</small></td><td class="n"><input class="cnt si-c" data-mp="${m.id}" inputmode="decimal" value="${l ? fNum(deBase(m, l.cantidad), deBase(m, l.cantidad) % 1 ? 3 : 0).replace(/(,\d*?)0+$/, '$1').replace(/,$/, '') : ''}" aria-label="${esc(m.nombre)} cantidad en ${uIn(m)}"></td><td class="n"><input class="cnt si-p" data-mp="${m.id}" inputmode="decimal" value="${l?.precio > 0 || (l && l.precioCargado) ? l.precio || 0 : ''}" aria-label="${esc(m.nombre)} precio total"></td></tr>`; }).join('')}
       </tbody></table></div>` : '<p class="hint">No hay nada para mostrar con este filtro.</p>'}`;
   }
   return { titulo: 'Stock inicial', html: `${seg}
@@ -3806,7 +3830,22 @@ V.mermas = (st) => {
   const fila = (k, r) => `<div class="li static"><span>${esc(k)}<small class="mut"> · ${r.n} ${r.n === 1 ? 'tanda' : 'tandas'}</small></span><span class="qty">${fPct(r.entra ? r.merma / r.entra : 0)}<small>${fG(r.merma)} de ${fG(r.entra)}</small></span></div>`;
   const nRc = planRecalculo().length;
   const aviso = nRc ? `<button class="li" data-go="recalc-base"><span><b>Recalcular con la regla nueva</b><br><small class="mut">${nRc} ${nRc === 1 ? 'grupo' : 'grupos'} de producciones con la regla anterior</small></span><span class="mut">›</span></button>` : `<button class="li" data-go="recalc-base"><span>Recálculos de base y merma</span><span class="mut">›</span></button>`;
-  return { titulo: 'Mermas', html: aviso + (ps.length ? `
+  const C = ctxCosto(); const rs = C.raras.slice().sort((a, b) => (!!a.cau - !!b.cau) || b.m.pct - a.m.pct);
+  /* Lo perdido de más = lo que pasa de la merma normal, al costo de los ingredientes que llevó esa base. */
+  const deMas = (x) => { const g = x.m.merma - (C.merma || 0) * x.m.gBase; if (x.normal || g <= 0) return null; const cs = x.c.bases.map((b) => costoConsumos(b.consumos)); return { g, p: cs.some((k) => k.faltan.length) || !(x.c.gBase > 0) ? null : (cs.reduce((a, k) => a + k.total, 0) / x.c.gBase) * g }; };
+  const dm = rs.map(deMas).filter(Boolean), sinCau = rs.filter((x) => !x.cau).length;
+  const control = C.merma == null ? '' : `<div class="card"><div class="row-between"><span>Merma normal (la que usa el costo)</span><b style="white-space:nowrap">${fNum(C.merma * 100, 1)} %</b></div><div class="row-between"><span>Con todas las bases</span><span style="white-space:nowrap">${fNum(C.mermaTotal * 100, 1)} %</span></div>${dm.length ? `<div class="row-between"><span>Perdido de más, aparte del costo</span><b style="white-space:nowrap">${fG(dm.reduce((a, x) => a + x.g, 0))} · ${fPesos(dm.reduce((a, x) => a + (x.p || 0), 0))}</b></div>` : ''}
+      <p class="hint" style="margin-bottom:0">Bases cerradas desde el ${fFecha([isoMas(hoy(), -365), COSTO_DESDE].sort()[1])}. Los pesos son materia prima de la base; si fue un error de carga, no es plata perdida.</p></div>
+    <h2 class="sec">Fuera de lo común ${sinCau ? `<span class="warn-t">(${sinCau} sin causa)</span>` : ''}</h2>
+    ${rs.length ? `<div class="card" id="mr">${rs.map((x, k) => { const q = deMas(x); return `<div style="${k ? 'border-top:1px solid var(--line,#ddd);' : ''}padding:8px 0"><div class="row-between"><b>${esc([...new Set(x.c.miembros.map((m) => heladoPor(m.helado)?.nombre || ''))].join(' + '))}</b><b class="crit-t" style="white-space:nowrap">${fNum(x.m.pct * 100, 1)} %</b></div><small class="mut">${fFecha(x.c.bases.map((b) => b.fecha).sort()[0])} · ${x.m.merma < 0 ? `salieron ${fG(-x.m.merma)} más de los que entraron: hay un dato mal` : `${fG(x.m.merma)} de ${fG(x.m.gBase)}${q ? ` · de más ${fG(q.g)}${q.p != null ? ', ' + fPesos(q.p) : ''}` : ''}`}</small>
+      ${x.cau ? `<p style="margin:6px 0 0">✓ <b>${esc(x.cau.motivo)}</b>${x.cau.nota ? ` · ${esc(x.cau.nota)}` : ''}</p>` : ''}<div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap"><button class="chip" data-mr="${k}">${x.cau ? 'Cambiar causa' : 'Anotar causa'}</button><button class="chip" data-go="prod-ver" data-id="${x.id}">Ver la producción</button></div></div>`; }).join('')}</div>` : '<p class="hint">Ninguna.</p>'}
+    <div class="form"><label for="mr-l">Avisar cuando la merma pase de (%)</label><input id="mr-l" inputmode="decimal" autocomplete="off" value="${fNum(mermaLimite() * 100, (mermaLimite() * 100) % 1 ? 1 : 0)}"></div>`;
+  const after = () => {
+    document.querySelectorAll('[data-mr]').forEach((b) => (b.onclick = () => { const x = rs[+b.dataset.mr];
+      confirmar('Causa de la merma', `<label for="mr-m">Causa</label><select id="mr-m" style="width:100%">${CAUSAS_MERMA.map((m) => `<option ${x.cau?.motivo === m ? 'selected' : ''}>${m}</option>`).join('')}</select><label for="mr-n" style="margin-top:8px;display:block">Nota (opcional)</label><input id="mr-n" style="width:100%" autocomplete="off" value="${esc(x.cau?.nota || '')}"><br><small>Solo anota la causa. Si falta cargar algo, corregilo en la producción. Con "Es normal" vuelve a contar en el costo.</small>`, 'Guardar', () => { ponerCausaMerma(x.c.bases, $('#mr-m').value, $('#mr-n').value.trim()); guardar(); toast('Causa guardada', 'ok'); render(); }); }));
+    const l = $('#mr-l'); if (l) l.onchange = () => { const v = numIn(l.value); if (!(v >= 1 && v <= 90)) { toast('Poné un porcentaje entre 1 y 90', 'err'); render(); return; } S.config.mermaLimite = v; guardar(); toast('Límite guardado', 'ok'); render(); };
+  };
+  return { titulo: 'Mermas', after, html: aviso + control + (ps.length ? `
     <p class="hint">Merma = base hecha − base usada (base usada = helado envasado − agregados), de las bases cerradas. El % es sobre la base hecha. Mientras el peso de los envases sea provisorio, el número es aproximado.</p>
     <h2 class="sec">Por sabor</h2><div class="list">${porSabor.map(([k, r]) => fila(k, r)).join('')}</div>
     <h2 class="sec">Por mes</h2><div class="list">${porMes.map(([k, r]) => fila(MESES[+k.slice(5) - 1] + ' ' + k.slice(0, 4), r)).join('')}</div>
@@ -4412,7 +4451,7 @@ function datosResultados(r, F = {}) {
     detalle.forEach((t) => T.tablas.push(t));
     if (mz.fuera.length) T.avisos.push(`No entran en la mezcla (fuera de circulación o sin receta en la app): ${mz.fuera.join(', ')}.`);
   }
-  T.nota = 'Costo de lo vendido = materias primas + envase, con el precio de cada compra que se usó. Incluye la merma de base. El precio ideal usa el costo de hoy, el mismo de Costos y márgenes. No incluye mano de obra ni energía salvo que las cargues como gasto fijo.';
+  T.nota = 'Costo de lo vendido = materias primas + envase, con el precio de cada compra que se usó. Incluye la merma de base. El precio ideal usa el costo de hoy, el mismo de Costos y márgenes, solo con la merma normal. No incluye mano de obra ni energía salvo que las cargues como gasto fijo.';
   return T;
 }
 
@@ -5106,6 +5145,16 @@ function migrar2() {
   S.bases.forEach((b) => b.ingredientes.forEach((i) => { if (i.mp === 'mp-colorante' && i.unidad === 'ml') { i.pendientePesar = true; i.nota = 'Pendiente: pesar en g (el usuario maneja el colorante en g; 6 ml queda como dato histórico, sin convertir)'; } }));
   S.migraciones.push('colorante-g'); guardar();
 }
+/* Licor de chocolate: la botella trae 750 g y se pagó lo que dice el stock inicial (confirmado por el usuario 30/12/2026). Estaba cargado como si
+   los 300 g que quedaban, o un kilo, valieran la botella entera. Se corrige una sola vez y solo si nadie lo cambió; lo anterior queda en el historial. */
+function migrarLicor() {
+  if (S.migraciones?.includes('licor-750')) return false; const m = mpPor('mp-licor-de-chocolate'), g = 750; if (!m) return false;
+  const c = S.compras.find((x) => x.mp === m.id && x.inicial && !x.anulada && x.cantidad === 300 && x.precio > 0 && !(x.historial || []).length); if (!c) return false;
+  const bot = c.precio, ahora = new Date().toISOString(), ant = JSON.parse(JSON.stringify(c));
+  c.historial = [{ ...ant, hasta: ahora, cambios: ['precio'] }]; c.precio = Math.round((bot * c.cantidad / g) * 100) / 100; c.editado = ahora;
+  if (m.precioRef && Math.abs(m.precioRef.porKg - bot) < 0.01) { m.precioRefHist = [...(m.precioRefHist || []), { ...m.precioRef, hasta: ahora, motivo: 'la botella trae 750 g, no un kilo' }]; m.precioRef = { porKg: Math.round((bot / g) * 1e5) / 100, fecha: hoy(), creado: ahora }; }
+  S.migraciones = [...(S.migraciones || []), 'licor-750']; return true;
+}
 function migrar3() {
   S.gastos = S.gastos || []; S.equipos = S.equipos || []; S.ventas = S.ventas || []; S.cierres = S.cierres || []; S.precios = S.precios || [];
   (S.helados || []).forEach((x) => { if (!x.id) x.id = uid('he'); });
@@ -5116,7 +5165,7 @@ function migrar3() {
   if (!mpPor(HUEVOS_ID)) { S.mps.push({ id: HUEVOS_ID, nombre: 'Huevos', alias: ['Huevo', 'Maple de huevos'], unidad: 'unidad', controlStock: true, minimo: 0, unificado: false, nota: 'Stock en unidades (pedido del usuario 3/12/2026). Las recetas siguen en gramos de huevo entero y yema; al producir se convierten a huevos con el promedio del pesaje.' }); for (const t of Object.values(HUEVOS)) { const m = mpPor(t.mp); if (m) { m.controlStock = false; m.nota = ((m.nota || '') + ' Desde 3/12/2026 el stock se lleva en Huevos (unidades).').trim(); } } }
   migrarNutri(); migrarNutriWeb();
   for (const e of ENVASES) if (!mpPor(ENV_MP[e.id].id)) S.mps.push({ ...ENV_MP[e.id], alias: [], unidad: 'unidad', controlStock: true, minimo: 0, unificado: false, nota: 'Envase: se descuenta al producir helado' });
-  migrarChocAmargo();
+  migrarLicor(); migrarChocAmargo();
   migrarBanoGranizado(); migrarNeutroEstEmu(); migrarNeutroFruta();
 }
 /* Chocolate amargo separado del semiamargo (decisión del usuario 7/12/2026: "son distintas materias primas"; el semiamargo va al helado de chocolate,
@@ -5229,9 +5278,9 @@ setTimeout(sacarSplash, 6000);
     try { navigator.serviceWorker.register('sw.js'); } catch (e) {}
   }
   if (!S) { bienvenida(); return; }
-  migrar(); migrar2(); migrar3();
+  const nMig = S.migraciones?.length || 0; migrar(); migrar2(); migrar3();
   HIST = await leerHist();
-  if (!S.actualizado) guardar();
+  if (!S.actualizado || (S.migraciones?.length || 0) !== nMig) guardar();
   render();
   if (driveSinGuardar() && !driveOk() && !(bloqueo() && !DESBLOQUEADA)) setTimeout(() => { if ($('#modal').hidden) modalSalir(true); }, 1500);
 })();
