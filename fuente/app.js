@@ -8,7 +8,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v164';
+const APP_VERSION = '2.1 (etapa 3) · v165';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -1500,6 +1500,11 @@ function ponerIngredientesBase(p, gs, motivo) {
   p.correcciones = [...(p.correcciones || []), { fecha: new Date().toISOString(), motivo: `ingredientes: ${txt}${motivo ? ' (' + motivo + ')' : ''}`, antes }]; p.editado = new Date().toISOString();
   return { txt, dif };
 }
+/* Pesada cargada en un envase que esta producción no tiene, cuando se ve a cuál corresponde (uno solo, hecho y sin pesar). */
+function pesadaMalUbicada(p) {
+  const de = ENVASES.filter((e) => p.pesajesLlenos?.[e.id] && !(p.envases?.[e.id] > 0)), a = ENVASES.filter((e) => p.envases?.[e.id] > 0 && !p.pesajesLlenos?.[e.id]);
+  return de.length === 1 && a.length === 1 && p.pesajesLlenos[de[0].id].n <= p.envases[a[0].id] ? { de: de[0], a: a[0], w: p.pesajesLlenos[de[0].id] } : null;
+}
 /* Agregados del helado terminado (baño, dulce de leche, almendras…): lo que descontó la producción sin contar envases. */
 const agregadosDe = (p) => (p.consumos || []).filter((c) => !c.envase);
 /* Corregir cuánto agregado se usó (pedido del usuario 21/12/2026): gs en el orden de agregadosDe. Reasigna lotes; 0 = no se usó. */
@@ -2001,8 +2006,9 @@ V['prod-ver'] = (st) => {
     <details class="card"><summary><b>Modificar esta producción</b> <small class="mut">(envases, agregados, pesadas, fecha o nota)</small></summary><div class="form">
       <div class="three">${ENVASES.map((e) => `<div><label for="pm-e-${e.id}">${e.corto}</label><input id="pm-e-${e.id}" class="pm-e" data-e="${e.id}" inputmode="numeric" value="${p.envases?.[e.id] || 0}"></div>`).join('')}</div>
       ${agregadosDe(p).length ? `<p class="lbl">Agregados usados <small class="mut">(en total, para toda esta producción)</small></p>${agregadosDe(p).map((c, k) => `<label for="pm-x-${k}">${esc(mpNombre(c.mp))} (${c.unidad === 'unidad' ? 'unidades' : c.unidad})</label><input id="pm-x-${k}" inputmode="decimal" autocomplete="off" value="${String(c.g).replace('.', ',')}">`).join('')}` : ''}
-      ${ENVASES.filter((e) => p.pesajesLlenos?.[e.id]).map((e) => { const w = p.pesajesLlenos[e.id]; return `<p class="lbl">Pesadas de ${e.nombre.toLowerCase()} llenos <small class="mut">(con envase)</small></p><div class="two"><div><label for="pm-wn-${e.id}">Cuántos</label><input id="pm-wn-${e.id}" inputmode="numeric" autocomplete="off" value="${w.n || ''}"></div><div><label for="pm-wg-${e.id}">Peso total (g)</label><input id="pm-wg-${e.id}" inputmode="decimal" autocomplete="off" value="${w.g || ''}"></div></div><label for="pm-wl-${e.id}">o uno por uno (g)</label><input id="pm-wl-${e.id}" inputmode="decimal" autocomplete="off" value="${w.uno?.length === w.n ? esc(w.uno.join(', ')) : ''}" placeholder="ej.: 3250, 3310">`; }).join('')}
-      ${ENVASES.some((e) => p.pesajesLlenos?.[e.id]) ? '<p class="hint">Para borrar una pesada mal hecha, dejá vacíos sus tres casilleros.</p>' : ''}
+      ${(() => { const m = pesadaMalUbicada(p); return m ? `<div class="note warn" id="pm-mal">El peso de ${m.w.n} = ${fG(m.w.g)} está cargado en <b>${m.de.corto.toLowerCase()}</b>, pero esta producción tiene ${p.envases[m.a.id]} ${m.a.corto.toLowerCase()}.<br><button type="button" class="linkbtn" id="pm-pasar">Pasar el peso a ${m.a.corto.toLowerCase()}</button></div>` : ''; })()}
+      ${ENVASES.map((e) => { const w = p.pesajesLlenos?.[e.id] || {}; return `<div id="pm-w-${e.id}" ${w.n || p.envases?.[e.id] > 0 ? '' : 'hidden'}><p class="lbl">Pesadas de ${e.nombre.toLowerCase()} llenos <small class="mut">(con envase)</small></p><div class="two"><div><label for="pm-wn-${e.id}">Cuántos</label><input id="pm-wn-${e.id}" inputmode="numeric" autocomplete="off" value="${w.n || ''}"></div><div><label for="pm-wg-${e.id}">Peso total (g)</label><input id="pm-wg-${e.id}" inputmode="decimal" autocomplete="off" value="${w.g || ''}"></div></div><label for="pm-wl-${e.id}">o uno por uno (g)</label><input id="pm-wl-${e.id}" inputmode="decimal" autocomplete="off" value="${w.uno?.length && w.uno.length === w.n ? esc(w.uno.join(', ')) : ''}" placeholder="ej.: 3250, 3310"></div>`; }).join('')}
+      <p class="hint">Las pesadas son opcionales. Para borrar una mal hecha, dejá vacíos sus tres casilleros.</p>
       <label for="pm-f">Fecha</label><input id="pm-f" type="date" value="${esc(p.fecha)}" max="${hoy()}">
       <label for="pm-n">Nota</label><input id="pm-n" value="${esc(p.nota || '')}" autocomplete="off">
       <p class="hint">Corrige el stock de helado terminado y de envases, los kilos y la merma de la base. Si cambiás los agregados, se corrigen su stock y el costo. La versión anterior queda guardada en "Modificaciones". Si ya hiciste el cierre del lunes después de esta producción, la venta de ese cierre no se recalcula.</p>
@@ -2038,6 +2044,9 @@ V['prod-ver'] = (st) => {
           p.pesajesLlenos = p.pesajesLlenos || {}; const a = p.pesajesLlenos[e.id] || { n: 0, g: 0 }; p.pesajesLlenos[e.id] = { ...a, n: a.n + n, g: a.g + g, ...(xs ? { uno: [...(a.uno || []), ...xs] } : {}) };
           p.pesadasAgregadas = [...(p.pesadasAgregadas || []), { env: e.id, n, g, fecha: new Date().toISOString() }]; k += n; }
         if (!k) { toast('Anotá alguna pesada', 'err'); return; } guardar(); toast(`${k} ${k === 1 ? 'envase pesado' : 'envases pesados'} guardados`, 'ok'); render(); };
+      /* Las pesadas de cada envase aparecen al anotar cuántos se hicieron; una pesada en el envase equivocado se pasa con un toque (31/12/2026). */
+      document.querySelectorAll('.pm-e').forEach((i) => i.addEventListener('input', () => { const b = $('#pm-w-' + i.dataset.e); if (numIn(i.value) > 0) b.hidden = false; else if (![...b.querySelectorAll('input')].some((x) => x.value.trim())) b.hidden = true; }));
+      const pp = $('#pm-pasar'); if (pp) pp.onclick = () => { const m = pesadaMalUbicada(p); $('#pm-w-' + m.a.id).hidden = false; for (const c of ['wn', 'wg', 'wl']) { $(`#pm-${c}-${m.a.id}`).value = $(`#pm-${c}-${m.de.id}`).value; $(`#pm-${c}-${m.de.id}`).value = ''; } $('#pm-mal').innerHTML = `Peso pasado a ${m.a.corto.toLowerCase()}. Tocá <b>Guardar cambios</b> para que quede.`; };
       /* Modificar una producción de helado (pedido del usuario 8/12/2026): versión nueva, la anterior en p.historial. */
       const pm = $('#pm-ok'); if (pm) pm.onclick = () => {
         const env = Object.fromEntries([...document.querySelectorAll('.pm-e')].map((i) => [i.dataset.e, Math.max(0, Math.round(numIn(i.value)))]));
@@ -2045,18 +2054,20 @@ V['prod-ver'] = (st) => {
         const fecha = $('#pm-f').value || p.fecha, nota = $('#pm-n').value.trim();
         /* Corregir o borrar pesadas de envases llenos (pedido del usuario 9/12/2026). */
         const pl = {}; let txtW = '';
-        for (const e of ENVASES) { const w = p.pesajesLlenos?.[e.id]; if (!w) continue; const elW = $('#pm-wl-' + e.id).value; const ul = unoPorUno(elW);
-          const uOld = w.uno?.length === w.n ? w.uno.join(', ') : '';
+        for (const e of ENVASES) { const w = p.pesajesLlenos?.[e.id]; const elW = $('#pm-wl-' + e.id).value; const ul = unoPorUno(elW);
+          const uOld = w?.uno?.length && w.uno.length === w.n ? w.uno.join(', ') : '';
           if (ul && elW.trim() !== uOld) pl[e.id] = { n: ul.n, g: ul.g, uno: ul.xs };
           else { const n = Math.round(numIn($('#pm-wn-' + e.id).value)), g = numIn($('#pm-wg-' + e.id).value);
-            if (!n && !g && !elW.trim()) { txtW += ` ${e.corto}: pesada borrada.`; continue; }
+            if (!n && !g && !elW.trim()) { if (w) txtW += ` ${e.corto}: pesada borrada.`; continue; }
             if (!(n > 0) || !(g > 0)) { toast(`${e.nombre}: anotá cuántos y el peso total, o dejá todo vacío para borrar la pesada`, 'err'); return; }
-            pl[e.id] = n === w.n && g === w.g ? w : { n, g }; }
-          if (pl[e.id] !== w) txtW += ` ${e.corto}: ${w.n} = ${fNum(w.g)} g → ${pl[e.id].n} = ${fNum(pl[e.id].g)} g.`; }
+            pl[e.id] = w && n === w.n && g === w.g ? w : { n, g }; }
+          if (pl[e.id] !== w || (env[e.id] || 0) !== (p.envases?.[e.id] || 0)) {
+            if (pl[e.id].n > (env[e.id] || 0)) { toast(env[e.id] ? `${e.corto}: pesaste ${pl[e.id].n} y la producción tiene ${env[e.id]}. Revisá las cantidades.` : `${e.corto}: hay un peso, pero la producción no tiene ${e.corto.toLowerCase()}. Pasalo al envase que corresponde.`, 'err'); return; }
+            if (pl[e.id] !== w) txtW += ` ${e.corto}: ${w ? `${w.n} = ${fNum(w.g)} g` : 'sin pesar'} → ${pl[e.id].n} = ${fNum(pl[e.id].g)} g.`; } }
         const ags = agregadosDe(p), gA = ags.map((c, k) => { const t = $('#pm-x-' + k).value.trim(); return t ? numIn(t) : NaN; });
         if (gA.some((g) => !(g >= 0))) { toast('Anotá cuánto agregado usaste (0 si no usaste)', 'err'); return; }
         const cambiaA = ags.some((c, k) => gA[k] !== c.g);
-        const cambiaW = ENVASES.some((e) => p.pesajesLlenos?.[e.id] && pl[e.id] !== p.pesajesLlenos[e.id]);
+        const cambiaW = ENVASES.some((e) => pl[e.id] !== p.pesajesLlenos?.[e.id]);
         const cambios = [...(ENVASES.some((e) => (env[e.id] || 0) !== (p.envases?.[e.id] || 0)) ? ['envases'] : []), ...(cambiaA ? ['agregados'] : []), ...(cambiaW ? ['pesadas'] : []), ...(fecha !== p.fecha ? ['fecha'] : []), ...(nota !== (p.nota || '') ? ['nota'] : [])];
         if (!cambios.length) { toast('No cambiaste nada'); return; }
         const txt = ENVASES.filter((e) => (env[e.id] || 0) !== (p.envases?.[e.id] || 0)).map((e) => `${e.corto}: ${p.envases?.[e.id] || 0} → ${env[e.id] || 0}`).concat(ags.map((c, k) => (gA[k] !== c.g ? `${mpNombre(c.mp)}: ${fCant(c.g, c.unidad)} → ${fCant(gA[k], c.unidad)}` : '')).filter(Boolean)).join(', ');
