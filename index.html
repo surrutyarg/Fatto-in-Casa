@@ -218,7 +218,7 @@ const ENVASES = [
   { id: 'balde', nombre: 'Balde 3 kg', corto: 'Baldes 3 kg', col: '3 kg', gProv: 3000 },
   { id: 'potecito', nombre: 'Potecito 180 g', corto: 'Potecitos 180 g', col: '180 g', gProv: 180 },
 ];
-const APP_VERSION = '2.1 (etapa 3) · v165';
+const APP_VERSION = '2.1 (etapa 3) · v166';
 
 /* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -341,7 +341,9 @@ function stockHelado(hId, env) {
 /* Muestra gratis (esencia de menta, confirmado por el usuario 30/12/2026): stock inicial cargado a mano con precio 0.
    Vale $ 0,00 hasta la primera compra con precio. Un precio vacío, o un 0 en una compra común, sigue siendo "sin precio". */
 const esGratis = (c) => !!c && c.inicial === true && c.precioCargado === true && c.precio === 0 && c.cantidad > 0;
+let PRECIO_SIM = null; /* {materia prima: $ por kg}: solo para comparar el costo con el precio anterior (aviso de subas) */
 function ultimoPrecio(mpId) {
+  if (PRECIO_SIM && mpId in PRECIO_SIM) return { porKg: PRECIO_SIM[mpId], fecha: '', marca: '' };
   const cs = S.compras.filter((c) => c.mp === mpId && !c.anulada && (c.precio > 0 || esGratis(c)) && c.cantidad > 0).sort((a, b) => (b.fecha + b.creado).localeCompare(a.fecha + a.creado));
   const c = cs[0] ? { porKg: (cs[0].precio / cs[0].cantidad) * 1000, fecha: cs[0].fecha, marca: cs[0].marca, compra: cs[0].id, ...(esGratis(cs[0]) ? { gratis: true } : {}) } : null;
   /* Precio de referencia (sin compra): vale hasta que haya una compra con precio de esa fecha o posterior */
@@ -521,6 +523,7 @@ V.inicio = () => {
     ${DRV.otro ? `<button class="aviso" id="in-drive"><b>Otro equipo guardó cambios en Drive.</b> Tocá para sincronizar antes de seguir cargando.</button>` : S.config.drive?.conectado && !driveOk() ? `<button class="aviso" id="in-drive">${S.config.drive.pendiente ? '<b>Hay cambios sin guardar en Drive.</b> Tocá para guardarlos; después se guarda solo mientras la app esté abierta.' : '<b>Drive sin conectar en esta sesión.</b> Tocá para conectar y que se guarde solo.'}</button>` : ''}
     ${conteoMpPendiente() ? `<button class="aviso" data-go="conteo-mp"><b>Falta el conteo mensual de materias primas</b> (${fFecha(conteoMpPendiente())}).</button>` : ''}
     ${basesPend ? `<button class="aviso" data-go="producir" data-tab="helado"><b>${basesPend} ${basesPend === 1 ? 'base hecha espera' : 'bases hechas esperan'}</b> convertirse en helado.</button>` : ''}
+    ${avisoSubas()}
     <h2 class="sec">Recetas y datos</h2>
     <div class="list">
       <button class="li" data-go="mps"><span>Materias primas</span><span class="mut">envases, equivalencias y precios</span></button>
@@ -535,6 +538,7 @@ V.inicio = () => {
     <details class="in-mas" id="in-mas"${localStorage.getItem('fatto-inicio-mas') === '1' ? ' open' : ''}><summary class="sec" style="cursor:pointer">Más ▾ <small class="mut" style="text-transform:none;letter-spacing:0;font-weight:400">tocá para ver costos, precios, pesajes, mermas y más</small></summary>
     <div class="list">
       <button class="li" data-go="costos"><span>Costos y márgenes</span><span class="mut">por sabor y envase</span></button>
+      <button class="li" data-go="subas"><span>Subas de precio y ganancia</span><span class="mut">qué sabores dejan poco</span></button>
       <button class="li" data-go="nutri"><span>Información nutricional</span><span class="mut">rótulo y balance técnico</span></button>
       <button class="li" data-go="precios"><span>Precios de venta</span><span class="mut">${(() => { const p = precioVigente('pote', hoy()); return p ? 'Pote ' + fPesos(p.precio) : 'sin cargar'; })()}</span></button>
       <button class="li" data-go="hist-ventas"><span>Historial de ventas 2021-2026</span><span class="mut">${HIST ? fNum(HIST.filas.length) + ' registros' : 'sin importar'}</span></button>
@@ -3439,13 +3443,14 @@ V.costos = () => {
   /* Reporte para ver o imprimir (pedido del usuario 18/12/2026): "Guardar PDF" en hoja horizontal, con encabezado y fecha. */
   const cu = costoUnicoEnvase(C);
   const enUso = filas.flatMap(({ h, c }) => ENVASES.filter((e) => c[e.id].metodo).map((e) => ({ h, e, c: c[e.id] })));
-  const sinCalc = enUso.filter((x) => x.c.total == null); const pierde = enUso.filter((x) => x.c.total != null && precioVigente(x.e.id, hoy())?.precio < x.c.total);
+  const sinCalc = enUso.filter((x) => x.c.total == null); const pierde = enUso.filter((x) => x.c.total != null && !margenOk(x.h.id, x.e.id) && precioVigente(x.e.id, hoy())?.precio < x.c.total);
   return { titulo: 'Costos y márgenes', after() { $('#co-pdf').onclick = () => imprimirHorizontal(`Fatto in Casa - Costos y margenes ${fFecha(hoy())}`); const cm = $('#cu-m'); if (cm) cm.onchange = () => { S.config.mezclaCU = cm.value; guardar(); render(); }; }, html: `
     <button class="btn primary wide no-print" id="co-pdf">Guardar PDF (reporte de costos y márgenes)</button>
     <header class="inf-top solo-print"><img src="icon-192.png" alt="" onerror="this.remove()"><div><p class="inf-marca">Fatto in Casa · Chascomús</p><h2 class="inf-tit">Costos y márgenes</h2><p class="inf-per">Al ${fFecha(hoy())} · precios de venta: ${ENVASES.map((e) => { const pv = precioVigente(e.id, hoy()); return e.col + ' ' + (pv ? fPesos(pv.precio) : 'sin precio'); }).join(' · ')}</p></div></header>
     ${pierde.length ? `<p class="note crit"><b>Se vende por debajo del costo:</b> ${pierde.map((x) => `${esc(x.h.nombre)} en ${esc(x.e.nombre)} (cuesta ${fPesos(x.c.total)}, precio ${fPesos(precioVigente(x.e.id, hoy()).precio)})`).join('; ')}.</p>` : ''}
     ${sinCalc.length ? `<p class="note warn"><b>No se puede calcular:</b> ${[...new Set(sinCalc.map((x) => x.h.nombre))].map((n) => `${esc(n)} (falta el precio de ${esc([...new Set(sinCalc.filter((x) => x.h.nombre === n).flatMap((x) => x.c.faltan))].join(', '))})`).join('; ')}. Se completa al cargar la compra con precio.</p>` : ''}
     ${C.avisos.length || raros.length || C.raras.some((x) => !x.cau) ? `<div class="note warn"><b>Datos para revisar</b>${(() => { const n = C.raras.filter((x) => !x.cau).length; return n ? `<p style="margin:6px 0 0">${n} ${n === 1 ? 'merma fuera de lo común sin causa anotada: no entra' : 'mermas fuera de lo común sin causa anotada: no entran'} en el costo normal. <button type="button" class="linkbtn no-print" data-go="mermas">Ver en Mermas</button></p>` : ''; })()}${C.avisos.map((x) => `<p style="margin:6px 0 0">${esc(x.txt)} <button type="button" class="linkbtn no-print" data-go="prod-ver" data-id="${x.prod}">Ver la producción</button></p>`).join('')}${raros.map((x) => `<p style="margin:6px 0 0">${esc(x.txt)} <button type="button" class="linkbtn no-print" data-go="mp-edit" data-id="${x.mp}">Ver el insumo</button></p>`).join('')}</div>` : ''}
+    <button class="btn ghost wide no-print" data-go="subas">Subas de precio y ganancia por sabor</button>
     ${htmlCostoUnico(cu)}
     <h2 class="sec">Costo por sabor</h2>
     <p class="hint">Costo de cada presentación <b>con su envase</b>, a precio de hoy: la base que lleva según el peso real, más la merma normal${C.merma != null ? ` (${fNum(C.merma * 100, 1)} %, de ${C.nBases} bases cerradas${C.raras.some((x) => !x.normal) ? `; con las fuera de lo común sería ${fNum(C.mermaTotal * 100, 1)} %` : ''})` : ''}, más los agregados que cargás de verdad, más el envase. Cambia con cada compra y cada pesada. No incluye energía, mano de obra ni gastos fijos.</p>
@@ -3464,6 +3469,71 @@ V.costos = () => {
     ${sinPrecio.length ? `<p class="note warn"><b>Sin precio todavía:</b> ${esc(sinPrecio.join(', '))}. Se completa al registrar la primera compra de cada una.</p>` : ''}` };
 };
 
+/* ===== Subas de precio y ganancia (v166, aprobado por el usuario 31/12/2026) =====
+   Suba = el precio que usa la app hoy contra el de la compra anterior del mismo insumo. El efecto se mide con el mismo costo de Costos y márgenes,
+   cambiando solo ese precio. Ganancia = (precio − costo − gastos fijos por unidad) ÷ precio, contra la ganancia buscada del precio ideal.
+   No cambia precios ni compras: solo avisa. "Ya lo vi" queda en S.config.subasVistas y los sabores que se dejan así en S.config.margenOk. */
+const SUBA_MIN = 0.02;
+const margenOk = (hid, env) => !!S.config?.margenOk?.[hid + '|' + env];
+function subasPrecio() {
+  const usa = new Set(ENVASES.map((e) => ENV_MP[e.id].id)); for (const h of S.helados.filter((x) => x.activa !== false)) for (const i of [...(baseActiva(h.base)?.ingredientes || []), ...(h.extras || [])]) { const f = FRUTAS.find((x) => x.jugo.id === i.mp); usa.add(f ? f.fruta.id : Object.values(HUEVOS).some((t) => t.mp === i.mp) ? HUEVOS_ID : i.mp); }
+  const out = [];
+  for (const id of usa) { const m = mpPor(id), u = ultimoPrecio(id); if (!m || !u || !(u.porKg > 0)) continue;
+    const cs = S.compras.filter((c) => c.mp === id && !c.anulada && (c.precio > 0 || esGratis(c)) && c.cantidad > 0 && c.id !== u.compra).sort((a, b) => (b.fecha + b.creado).localeCompare(a.fecha + a.creado)); if (!cs[0]) continue;
+    const ant = (cs[0].precio / cs[0].cantidad) * 1000, pct = ant > 0 ? u.porKg / ant - 1 : null; if (pct != null && pct < SUBA_MIN) continue;
+    const key = u.compra || 'ref-' + u.fecha + '-' + u.porKg; out.push({ m, u, ant, antFecha: cs[0].fecha, pct, key, vista: S.config?.subasVistas?.[id] === key }); }
+  return out.sort((a, b) => b.u.fecha.localeCompare(a.u.fecha) || (b.pct ?? 9) - (a.pct ?? 9));
+}
+/* Ganancia de cada sabor y envase con los precios de hoy, y el precio que daría la ganancia buscada (redondeado a $ 100 para arriba, como el precio ideal). */
+function gananciaSabores(C = ctxCosto()) {
+  const g = gananciaObj() / 100, fKg = fijoPorKg(), out = [];
+  for (const h of S.helados.filter((x) => x.activa !== false)) for (const e of ENVASES) { const x = costoHoy(h, e.id, C), pv = precioVigente(e.id, hoy())?.precio; if (x.total == null || !(pv > 0)) continue;
+    const fijo = fKg != null ? (fKg * pesoEnvase(h, e.id).g) / 1000 : 0, gan = (pv - x.total - fijo) / pv; out.push({ h, e, pv, costo: x.total, fijo, gan, baja: gan < g - 1e-9, ok: margenOk(h.id, e.id), sug: Math.ceil((x.total + fijo) / (1 - g) / 100) * 100, prov: x.metodo === 'formula' }); }
+  return out.sort((a, b) => a.gan - b.gan);
+}
+/* Cuánto sube cada sabor por esta suba: el costo de hoy menos el mismo costo con el precio anterior de ese insumo. */
+function efectoSuba(s, C, G) {
+  let D; try { PRECIO_SIM = { [s.m.id]: s.ant }; const C0 = { ...C, real: {} }; D = G.map((x) => ({ x, d: x.costo - (costoHoy(x.h, x.e.id, C0).total ?? x.costo) })); } finally { PRECIO_SIM = null; }
+  return D.filter((y) => y.d > 0.005).map((y) => ({ ...y, cruzo: y.x.baja && !y.x.ok && y.x.gan + y.d / y.x.pv >= gananciaObj() / 100 - 1e-9 })).sort((a, b) => b.d - a.d);
+}
+function avisoSubas() {
+  const d0 = isoMas(hoy(), -60), ns = subasPrecio().filter((s) => !s.vista && s.u.fecha >= d0); if (!ns.length) return '';
+  const C = ctxCosto(), G = gananciaSabores(C); const caen = new Set(ns.flatMap((s) => efectoSuba(s, C, G)).filter((y) => y.x.baja && !y.x.ok).map((y) => y.x.h.id)).size;
+  return `<button class="aviso" data-go="subas"><b>${ns.length === 1 ? 'Subió ' + esc(ns[0].m.nombre) : `Subieron ${ns.length} insumos`}.</b> ${caen ? `${caen} ${caen === 1 ? 'sabor queda' : 'sabores quedan'} con poca ganancia.` : 'Ningún sabor quedó con poca ganancia.'} Tocá para ver.</button>`;
+}
+V.subas = () => {
+  const C = ctxCosto(), G = gananciaSabores(C), ss = subasPrecio(), nv = ss.filter((s) => !s.vista), vi = ss.filter((s) => s.vista); const F = fijosMes();
+  const bajos = G.filter((x) => x.baja && !x.ok), oks = G.filter((x) => x.ok); const uP = (m, pk) => fPesos(m.unidad === 'g' || m.unidad === 'ml' ? pk : pk / 1000);
+  const gan = (x) => `<span class="${x.baja && !x.ok ? 'crit-t' : ''}">${fNum(x.gan * 100, 1)} %</span>`;
+  const ideal = datosResultados(rangoRep('mes', hoy())).tablas.find((t) => t.nombre === 'Precio ideal')?.filas || [];
+  const tarjeta = (s) => { const ef = efectoSuba(s, C, G), cr = ef.filter((y) => y.cruzo); const tb = (xs) => `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Sabor y envase</th><th class="n">Cuesta más</th><th class="n">Ganancia hoy</th></tr></thead><tbody>${xs.map((y) => `<tr><td>${esc(y.x.h.nombre)} · ${esc(y.x.e.nombre)}</td><td class="n">${fPesos(y.d)}</td><td class="n">${gan(y.x)}</td></tr>`).join('')}</tbody></table></div>`;
+    return `<div class="card"><div class="row-between"><b>${esc(s.m.nombre)}</b><b class="warn-t" style="white-space:nowrap">${s.pct == null ? 'antes gratis' : '+' + fNum(s.pct * 100, 1) + ' %'}</b></div>
+      <p class="mut" style="margin:4px 0 8px">De ${uP(s.m, s.ant)} (${fFecha(s.antFecha)}) a ${uP(s.m, s.u.porKg)} por ${uRef(s.m)} (${fFecha(s.u.fecha)}${s.u.ref ? ', referencia' : ''})</p>
+      ${!ef.length ? '<p class="hint" style="margin:0">No cambia el costo de ningún sabor con costo calculado.</p>' : `<p style="margin:0 0 6px">${cr.length ? `<b class="crit-t">Por esta suba quedaron con poca ganancia:</b> ${esc(cr.map((y) => y.x.h.nombre + ' (' + y.x.e.corto.toLowerCase() + ')').join(', '))}.` : 'Ningún sabor pasó a tener poca ganancia por esta suba.'}</p>${tb(ef.slice(0, 3))}${ef.length > 3 ? `<details class="no-print-open"><summary class="lbl" style="cursor:pointer">Ver los otros ${ef.length - 3}</summary>${tb(ef.slice(3))}</details>` : ''}`}
+      ${s.vista ? '' : `<button type="button" class="chip no-print sb-ok" data-id="${s.m.id}">Ya lo vi</button>`}</div>`; };
+  return { titulo: 'Subas de precio y ganancia', html: `
+    <button class="btn primary wide no-print" id="sb-pdf">Guardar PDF (hoja horizontal)</button>
+    <header class="inf-top solo-print"><img src="icon-192.png" alt="" onerror="this.remove()"><div><p class="inf-marca">Fatto in Casa · Chascomús</p><h2 class="inf-tit">Subas de precio y ganancia</h2><p class="inf-per">Al ${fFecha(hoy())} · ganancia buscada ${fNum(gananciaObj(), gananciaObj() % 1 ? 1 : 0)} %</p></div></header>
+    ${F.faltan.length ? `<div class="note warn"><b>La ganancia real es menor que la que ves:</b> faltan gastos fijos (${esc(F.faltan.join(', ').toLowerCase())}). <button type="button" class="linkbtn no-print" data-go="gastos">Cargarlos</button></div>` : ''}
+    <h2 class="sec">Sabores con poca ganancia</h2>
+    <div class="form no-print"><label for="sb-g">Avisar cuando la ganancia sea menor que (%)</label><input id="sb-g" inputmode="decimal" autocomplete="off" value="${String(gananciaObj()).replace('.', ',')}"></div>
+    <p class="hint">Es la misma ganancia buscada del precio ideal. Ganancia = precio − costo${F.total > 0 ? ' − gastos fijos' : ''}, sobre el precio.</p>
+    ${bajos.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Sabor y envase</th><th class="n">Ganancia</th><th class="n">Le corres-<br>pondería</th></tr></thead><tbody>${bajos.map((x) => `<tr><td>${esc(x.h.nombre)} · ${esc(x.e.nombre)}${x.prov ? ' <small class="warn-t">(provisorio)</small>' : ''}<br><button type="button" class="linkbtn no-print sb-dejar" data-k="${x.h.id}|${x.e.id}">Dejarlo así</button></td><td class="n">${gan(x)}<br><small class="mut">${fPesos(x.pv - x.costo - x.fijo)}</small></td><td class="n"><b>${fPesos(x.sug)}</b><br><small class="mut">hoy ${fPesos(x.pv)}</small></td></tr>`).join('')}</tbody></table></div>` : `<p style="margin:0 0 8px">✓ Ningún sabor está por debajo del ${fNum(gananciaObj(), gananciaObj() % 1 ? 1 : 0)} %.</p>`}
+    ${oks.length ? `<p class="hint">Los dejás así a propósito: ${oks.map((x) => `${esc(x.h.nombre)} · ${esc(x.e.nombre)} (${fNum(x.gan * 100, 1)} %) <button type="button" class="linkbtn no-print sb-volver" data-k="${x.h.id}|${x.e.id}">Volver a avisar</button>`).join(', ')}.</p>` : ''}
+    <h2 class="sec">Subas nuevas</h2>
+    ${nv.length ? nv.map(tarjeta).join('') + (nv.length > 1 ? '<button type="button" class="btn ghost wide no-print" id="sb-todas">Ya las vi todas</button>' : '') : '<p class="hint">No hay subas sin ver.</p>'}
+    ${ideal.length ? `<h2 class="sec">Un solo precio por envase</h2><p class="hint">Como vendés todos los sabores al mismo precio, este es el que daría la ganancia buscada con tu mezcla de ventas. Es el precio ideal de la Hoja de resultados. Si vendés más caro, no hace falta bajar: es el mínimo para llegar a esa ganancia.</p><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Envase</th><th class="n">Precio ideal</th><th class="n">Hoy</th></tr></thead><tbody>${ideal.map((x) => `<tr><td>${esc(x[0])}</td><td class="n"><b>${x[3] !== '' ? fPesos(x[3]) : '–'}</b></td><td class="n">${x[4] !== '' ? fPesos(x[4]) : '–'}${x[5] !== '' ? `<br><small class="mut">ganancia ${fNum(x[5], 1)} %</small>` : ''}</td></tr>`).join('')}</tbody></table></div>` : ''}
+    ${G.length ? `<details class="no-print-open"><summary class="lbl" style="cursor:pointer">Ganancia de todos los sabores</summary><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Sabor y envase</th><th class="n">Ganancia</th><th class="n">Costo${F.total > 0 ? ' con fijos' : ''}</th></tr></thead><tbody>${G.map((x) => `<tr><td>${esc(x.h.nombre)} · ${esc(x.e.nombre)}</td><td class="n">${gan(x)}</td><td class="n">${fPesos(x.costo + x.fijo)}</td></tr>`).join('')}</tbody></table></div></details>` : ''}
+    ${vi.length ? `<details class="no-print"><summary class="lbl" style="cursor:pointer">Subas ya vistas (${vi.length})</summary>${vi.map(tarjeta).join('')}</details>` : ''}`,
+    after() {
+      $('#sb-pdf').onclick = () => imprimirHorizontal(`Fatto in Casa - Subas y ganancia ${fFecha(hoy())}`);
+      const ver = (xs) => { S.config.subasVistas = { ...(S.config.subasVistas || {}), ...Object.fromEntries(xs.map((s) => [s.m.id, s.key])) }; guardar(); render(); };
+      document.querySelectorAll('.sb-ok').forEach((b) => (b.onclick = () => ver(nv.filter((s) => s.m.id === b.dataset.id)))); const t = $('#sb-todas'); if (t) t.onclick = () => ver(nv);
+      const marca = (k, v) => { S.config.margenOk = { ...(S.config.margenOk || {}), [k]: v }; guardar(); render(); };
+      document.querySelectorAll('.sb-dejar').forEach((b) => (b.onclick = () => marca(b.dataset.k, true))); document.querySelectorAll('.sb-volver').forEach((b) => (b.onclick = () => marca(b.dataset.k, false)));
+      $('#sb-g').onchange = (e) => { const v = numIn(e.target.value); if (e.target.value.trim() === '' || !(v >= 0 && v < 90)) { toast('Poné un porcentaje entre 0 y 89', 'err'); render(); return; } S.config.gananciaObj = v; guardar(); toast('Ganancia buscada guardada', 'ok'); render(); };
+    } };
+};
 /* ----- Historial de ventas importado ----- */
 const MESES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 const KG_ENV = { pote: 0.5, balde: 3, potecito: 0.18 };
@@ -4421,7 +4491,7 @@ function datosReporte(tipo, r, F = {}) {
   return T;
 }
 /* ===================== Hoja de resultados (solo lectura) ===================== */
-const GASTO_CAT = ['Luz', 'Gas', 'Agua', 'Alquiler', 'Sueldos', 'Impuestos y tasas', 'Mantenimiento', 'Limpieza', 'Transporte', 'Otros'];
+const GASTO_CAT = ['Luz', 'Gas', 'Agua', 'Alquiler', 'Internet y teléfono', 'Sueldos', 'Impuestos y tasas', 'Mantenimiento', 'Limpieza', 'Transporte', 'Otros'];
 const gastosValidos = () => (S.gastos || []).filter((g) => !g.anulado);
 /* Parte que absorbe el negocio (los gastos de la casa se cargan enteros con el % que corresponde a la heladería) */
 const gananciaObj = () => S.config?.gananciaObj ?? 20;
@@ -4659,32 +4729,47 @@ V.equipos = (st) => {
 /* ----- Gastos fijos ----- */
 const pctDe = (cat) => S.config?.gastoPct?.[cat] ?? 100;
 V.gastos = (st) => {
-  const gs = gastosValidos().sort((a, b) => b.fecha.localeCompare(a.fecha) || b.creado.localeCompare(a.creado));
+  const gs = gastosValidos().sort(ordGasto); const ed = st.id && gs.find((g) => g.id === st.id);
+  const F = fijosMes(), fKg = fijoPorKg(F), no = S.config?.fijosNo || {}; const OPC = ['Sueldos', 'Otros', 'Mantenimiento', 'Transporte'];
+  const filaT = (c) => { const xs = F.items.filter((x) => x.cat === c); if (!xs.length && OPC.includes(c)) return '';
+    return `<tr><td>${xs.length ? '✓ ' : ''}${esc(c)}${xs.map((x) => `<br><small class="mut">${x.txt !== c ? esc(x.txt) + ' · ' : ''}${fFecha(x.g.fecha)}</small> <button type="button" class="linkbtn" data-go="gastos" data-cat="${esc(c)}" data-rep="${esc(x.g.id)}">Actualizar</button> <button type="button" class="linkbtn ga-fin" data-id="${x.g.id}">Ya no lo pago</button>`).join('')}</td>
+      <td class="n">${xs.length ? `<b>${fPesos(xs.reduce((a, x) => a + x.mes, 0))}</b>` : no[c] ? `<span class="mut">no tengo</span><br><button type="button" class="linkbtn ga-no" data-c="${esc(c)}" data-v="">Sí tengo</button>` : `<span class="warn-t">falta</span><br><button type="button" class="linkbtn" data-go="gastos" data-cat="${esc(c)}">Cargar</button> <button type="button" class="linkbtn ga-no" data-c="${esc(c)}" data-v="1">No tengo</button>`}</td></tr>`; };
+  const eqs = equiposValidos(); const rep = !ed && st.rep && gs.find((g) => g.id === st.rep);
+  const resumen = `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Gasto</th><th class="n">Por mes, del negocio</th></tr></thead><tbody>${GASTO_CAT.map(filaT).join('')}${F.unicos ? `<tr><td>Gastos de una sola vez<br><small class="mut">últimos 12 meses ÷ 12</small></td><td class="n"><b>${fPesos(F.unicos)}</b></td></tr>` : ''}
+      <tr><td>${eqs.length ? '✓ ' : ''}Desgaste de equipos<br><small class="mut">${eqs.length ? esc(eqs.map((e) => e.nombre + (e.cantidad > 1 ? ' × ' + e.cantidad : '')).join(', ')) : 'freezers, exhibidora, máquinas'}</small></td><td class="n">${eqs.length ? `<b>${fPesos(F.desg)}</b>` : '<span class="warn-t">falta</span>'}<br><button type="button" class="linkbtn" data-go="equipos">${eqs.length ? 'Ver' : 'Cargar'}</button></td></tr></tbody>
+      <tfoot><tr><td>Total por mes</td><td class="n"><b>${fPesos(F.total)}</b></td></tr></tfoot></table></div>
+    <p class="${F.faltan.length ? 'note warn' : 'hint'}">${F.faltan.length ? `<b>Faltan ${F.faltan.length}:</b> ${esc(F.faltan.join(', ').toLowerCase())}. ` : '✓ Está todo cargado. '}${F.total > 0 && fKg != null ? `Son ${fPesos(fKg)} por kilo vendido.` : ''}</p>`;
   const meses = {}; gs.forEach((g) => { const k = g.fecha.slice(0, 7); (meses[k] = meses[k] || []).push(g); });
   return { titulo: 'Gastos fijos', html: `
+    ${ed || rep ? '' : resumen}
     <button class="btn ghost wide" data-go="equilibrio">Ver punto de equilibrio</button>
     <p class="hint">Luz, gas, impuestos, limpieza y todo lo que no es materia prima ni envase. Si el gasto es de la casa, cargá la factura entera y el porcentaje que le toca a la heladería: en la Hoja de resultados se resta solo esa parte.</p>
-    <form id="f-ga" class="form">
-      <div class="two"><div><label for="ga-f">Fecha</label><input id="ga-f" type="date" value="${hoy()}" required></div>
+    <form id="f-ga" class="form"><h2 class="sec">${ed ? 'Modificar gasto' : rep ? 'Actualizar ' + esc(rep.concepto || rep.categoria) : 'Cargar un gasto'}</h2>
+      <div class="two"><div><label for="ga-f">Fecha</label><input id="ga-f" type="date" value="${ed ? ed.fecha : hoy()}" required></div>
       <div><label for="ga-c">Tipo</label><select id="ga-c">${GASTO_CAT.map((c) => `<option ${c === st.cat ? 'selected' : ''}>${c}</option>`).join('')}</select></div></div>
       <div class="two"><div><label for="ga-s">¿Cuál?</label><select id="ga-s"></select><input id="ga-d" autocomplete="off" placeholder="nombre, ej.: EDEA" aria-label="Nombre del gasto nuevo"></div>
       <div><label for="ga-r">¿Cada cuánto se paga?</label><select id="ga-r">${GASTO_CADA.map(([n, t]) => `<option value="${n}">${t}</option>`).join('')}</select></div></div>
       <p class="hint">Si ya lo cargaste antes, elegilo de la lista: para el gasto por mes la app usa el último.</p>
-      <div class="two"><div><label for="ga-m">Monto total ($)</label><input id="ga-m" inputmode="decimal" required autocomplete="off"></div>
-      <div><label for="ga-p">Parte del negocio (%)</label><input id="ga-p" inputmode="decimal" autocomplete="off" value="${pctDe(st.cat || GASTO_CAT[0])}"></div></div>
+      <div class="two"><div><label for="ga-m">Monto total ($)</label><input id="ga-m" inputmode="decimal" required autocomplete="off" value="${ed ? String(ed.monto).replace('.', ',') : ''}"></div>
+      <div><label for="ga-p">Parte del negocio (%)</label><input id="ga-p" inputmode="decimal" autocomplete="off" value="${String(ed ? ed.pct ?? 100 : rep ? rep.pct ?? 100 : pctDe(st.cat || GASTO_CAT[0])).replace('.', ',')}"></div></div>
       <p class="hint" id="ga-hint"></p>
-      <button class="btn primary wide" type="submit">Guardar gasto</button>
+      <button class="btn primary wide" type="submit">${ed ? 'Guardar cambios' : 'Guardar gasto'}</button>${ed || rep ? '<button type="button" class="btn ghost wide" id="ga-x">Cancelar</button>' : ''}
     </form>
-    ${Object.entries(meses).map(([k, xs]) => `<h2 class="sec">${MESES[+k.slice(5) - 1]} ${k.slice(0, 4)} · ${fPesos(xs.reduce((a, g) => a + gastoNeg(g), 0))} del negocio</h2><div class="list">${xs.map((g) => `<div class="li static"><span>${esc(g.categoria)}<small class="mut"> · ${fFecha(g.fecha)}${g.concepto ? ' · ' + esc(g.concepto) : ''}${g.cada > 1 ? ` · cubre ${g.cada} meses` : g.cada === 0 ? ' · una sola vez' : ''}</small></span><span class="qty">${fPesos(gastoNeg(g))}${(g.pct ?? 100) !== 100 ? `<br><small class="mut">${fNum(g.pct, g.pct % 1 ? 1 : 0)} % de ${fPesos(g.monto)}</small>` : ''} <button type="button" class="linkbtn ga-del" data-id="${g.id}" aria-label="Anular gasto">Anular</button></span></div>`).join('')}</div>`).join('') || '<p class="hint">Todavía no cargaste gastos.</p>'}`,
+    ${Object.entries(meses).map(([k, xs]) => `<h2 class="sec">${MESES[+k.slice(5) - 1]} ${k.slice(0, 4)} · ${fPesos(xs.reduce((a, g) => a + gastoNeg(g), 0))} del negocio</h2><div class="list">${xs.map((g) => `<div class="li static"><span>${esc(g.categoria)}<small class="mut"> · ${fFecha(g.fecha)}${g.concepto ? ' · ' + esc(g.concepto) : ''}${g.cada > 1 ? ` · cubre ${g.cada} meses` : g.cada === 0 ? ' · una sola vez' : ''}</small></span><span class="qty">${fPesos(gastoNeg(g))}${(g.pct ?? 100) !== 100 ? `<br><small class="mut">${fNum(g.pct, g.pct % 1 ? 1 : 0)} % de ${fPesos(g.monto)}</small>` : ''} ${g.historial?.length ? '<small class="mut">modificado</small> ' : ''}<button type="button" class="linkbtn" data-go="gastos" data-cat="${esc(g.categoria)}" data-id="${g.id}">Modificar</button> <button type="button" class="linkbtn ga-del" data-id="${g.id}" aria-label="Anular gasto">Anular</button></span></div>`).join('')}</div>`).join('') || '<p class="hint">Todavía no cargaste gastos.</p>'}`,
     after() {
       $('#f-ga').onsubmit = (e) => { e.preventDefault(); const monto = numIn($('#ga-m').value); if (!(monto > 0)) { toast('Anotá el monto', 'err'); return; }
         S.gastos = S.gastos || []; const cat = $('#ga-c').value;
         const pct = $('#ga-p').value.trim() === '' ? 100 : numIn($('#ga-p').value); if (!(pct > 0 && pct <= 100)) { toast('El porcentaje va de 1 a 100', 'err'); return; }
         S.config.gastoPct = { ...(S.config.gastoPct || {}), [cat]: pct };
-        S.gastos.push({ id: uid('ga'), fecha: $('#ga-f').value || hoy(), categoria: cat, concepto: ($('#ga-s').value || $('#ga-d').value).trim(), cada: +$('#ga-r').value, monto, pct, creado: new Date().toISOString() }); guardar(); toast('Gasto guardado', 'ok'); reemplazar('gastos', { cat }); };
+        const d = { fecha: $('#ga-f').value || hoy(), categoria: cat, concepto: ($('#ga-s').value || $('#ga-d').value).trim(), cada: +$('#ga-r').value, monto, pct }, ahora = new Date().toISOString();
+        if (ed) { const { historial, ...antes } = ed; Object.assign(ed, d, { editado: ahora, historial: [...(historial || []), { ...antes, hasta: ahora }] }); } else S.gastos.push({ id: uid('ga'), ...d, creado: ahora }); guardar(); toast(ed ? 'Cambios guardados' : 'Gasto guardado', 'ok'); reemplazar('gastos', {}); };
       const cuales = () => { const cat = $('#ga-c').value, xs = gastosQueSeRepiten().filter((g) => g.categoria === cat && g.concepto); $('#ga-s').innerHTML = xs.map((g) => `<option value="${esc(g.concepto)}" data-n="${g.cada}">${esc(g.concepto)}</option>`).join('') + '<option value="">Otro (nuevo)</option>'; $('#ga-s').hidden = !xs.length; cual(); };
-      const cual = () => { const o = $('#ga-s').selectedOptions[0]; $('#ga-d').hidden = !!$('#ga-s').value; if (o?.dataset.n) $('#ga-r').value = o.dataset.n; };
+      const cual = () => { const o = $('#ga-s').selectedOptions[0]; $('#ga-d').hidden = !!$('#ga-s').value; $('#ga-r').value = o?.dataset.n || ($('#ga-c').value === 'Mantenimiento' ? '0' : '1'); };
       $('#ga-s').onchange = cual; cuales();
+      if (ed || rep) { const g = ed || rep, op = [...$('#ga-s').options].find((o) => o.value && o.value.toLowerCase() === (g.concepto || '').toLowerCase()); $('#ga-s').value = op ? op.value : ''; cual(); $('#ga-d').value = op ? '' : g.concepto || ''; $('#ga-r').value = String(g.cada ?? 1); setTimeout(() => $('#ga-m')?.focus(), 50); }
+      const gx = $('#ga-x'); if (gx) gx.onclick = () => reemplazar('gastos', {});
+      document.querySelectorAll('.ga-no').forEach((b) => (b.onclick = () => { S.config.fijosNo = { ...(S.config.fijosNo || {}), [b.dataset.c]: !!b.dataset.v }; guardar(); render(); }));
+      document.querySelectorAll('.ga-fin').forEach((b) => (b.onclick = () => { const g = S.gastos.find((x) => x.id === b.dataset.id); confirmar('Ya no lo pago', `${esc(g.concepto || g.categoria)} deja de contar en los gastos fijos por mes. Lo ya cargado queda en el registro.`, 'Ya no lo pago', () => { g.fin = hoy(); g.editado = new Date().toISOString(); guardar(); render(); }); }));
       const calc = () => { const m = numIn($('#ga-m').value), q = numIn($('#ga-p').value); $('#ga-hint').textContent = m > 0 && q > 0 && q < 100 ? `Se cuentan ${fPesos((m * q) / 100)} para la heladería.` : ''; };
       $('#ga-m').oninput = calc; $('#ga-p').oninput = calc; $('#ga-c').onchange = () => { $('#ga-p').value = pctDe($('#ga-c').value); cuales(); calc(); };
       document.querySelectorAll('.ga-del').forEach((b) => (b.onclick = () => confirmar('Anular gasto', 'Deja de contar en los resultados. Queda en el registro como anulado.', 'Anular', () => { const g = S.gastos.find((x) => x.id === b.dataset.id); if (g) { g.anulado = true; g.editado = new Date().toISOString(); } guardar(); render(); }, true)));
@@ -5239,6 +5324,11 @@ function migrar2() {
 }
 /* Licor de chocolate: la botella trae 750 g y se pagó lo que dice el stock inicial (confirmado por el usuario 30/12/2026). Estaba cargado como si
    los 300 g que quedaban, o un kilo, valieran la botella entera. Se corrige una sola vez y solo si nadie lo cambió; lo anterior queda en el historial. */
+/* El Pistacho es caro a propósito y atrae clientes (dicho por el usuario 30/12/2026): no se marca como problema. Se puede volver a activar en Subas. */
+function migrarPistachoOk() {
+  if (!S.migraciones || S.migraciones.includes('pistacho-ok')) return; const h = heladoPorNombre('Pistacho'); if (!h) return;
+  S.config = S.config || {}; S.config.margenOk = { ...(S.config.margenOk || {}), ...Object.fromEntries(ENVASES.map((e) => [h.id + '|' + e.id, true])) }; S.migraciones.push('pistacho-ok');
+}
 function migrarLicor() {
   if (S.migraciones?.includes('licor-750')) return false; const m = mpPor('mp-licor-de-chocolate'), g = 750; if (!m) return false;
   const c = S.compras.find((x) => x.mp === m.id && x.inicial && !x.anulada && x.cantidad === 300 && x.precio > 0 && !(x.historial || []).length); if (!c) return false;
@@ -5279,7 +5369,7 @@ function migrar3() {
   if (!mpPor(HUEVOS_ID)) { S.mps.push({ id: HUEVOS_ID, nombre: 'Huevos', alias: ['Huevo', 'Maple de huevos'], unidad: 'unidad', controlStock: true, minimo: 0, unificado: false, nota: 'Stock en unidades (pedido del usuario 3/12/2026). Las recetas siguen en gramos de huevo entero y yema; al producir se convierten a huevos con el promedio del pesaje.' }); for (const t of Object.values(HUEVOS)) { const m = mpPor(t.mp); if (m) { m.controlStock = false; m.nota = ((m.nota || '') + ' Desde 3/12/2026 el stock se lleva en Huevos (unidades).').trim(); } } }
   migrarNutri(); migrarNutriWeb();
   for (const e of ENVASES) if (!mpPor(ENV_MP[e.id].id)) S.mps.push({ ...ENV_MP[e.id], alias: [], unidad: 'unidad', controlStock: true, minimo: 0, unificado: false, nota: 'Envase: se descuenta al producir helado' });
-  migrarLicor(); migrarEnvases(); migrarChocAmargo();
+  migrarLicor(); migrarPistachoOk(); migrarEnvases(); migrarChocAmargo();
   migrarBanoGranizado(); migrarNeutroEstEmu(); migrarNeutroFruta();
 }
 /* Chocolate amargo separado del semiamargo (decisión del usuario 7/12/2026: "son distintas materias primas"; el semiamargo va al helado de chocolate,
